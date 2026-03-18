@@ -1,0 +1,33 @@
+Act as an expert Full-Stack Web Developer. I want to build an internal company portal to manage Department Policies, Procedures, KPIs, and OKRs. 
+
+Please use a modern stack: Next.js (React), Tailwind CSS, and a PostgreSQL database (using Prisma or Drizzle as the ORM). 
+
+Here are the core requirements, focusing heavily on Role-Based Access Control (RBAC) and gamified performance tracking:
+
+1. User Authentication & Roles:
+- Registration: Users sign up with Username and Email.
+- Verification: Implement an email OTP (One-Time Password) system for account verification before login.
+- Roles: Implement three distinct roles: "Super Admin", "Manager", and "Employee". 
+
+2. Role Permissions & Dashboards:
+- SUPER ADMIN: Has full global access. Can create/edit/delete any department (starting with HR). Can manage all data fields. Can view all users across the company, approve accounts, change user roles (e.g., promote to Manager), and assign them to specific departments.
+- MANAGER: Has department-level access. A manager can only see and manage the Users, Policies, Procedures, KPIs, and OKRs strictly within their assigned department. They have a dashboard to track their specific team's performance.
+- EMPLOYEE: Has read-only access to their specific department's Policies and Procedures. They have a dashboard to view and track their own assigned KPIs and OKRs.
+
+3. Gamification (Employee View):
+- Make the KPI and OKR tracking feel like a game. Display progress using game-like UI elements (e.g., RPG-style health/experience bars, percentage rings, and level-up badges when they hit targets). Do NOT include any social media or feed features.
+
+4. Database Models (Strict requirements for ORM):
+- User: id, username, email, role (Enum: SUPER_ADMIN, MANAGER, EMPLOYEE), departmentId, isVerified.
+- Department: id, name (e.g., "HR"), description.
+- Document: id, title, content, type (Enum: POLICY, PROCEDURE), departmentId.
+- Objective: id, title, type (Enum: KPI, OKR), targetValue, currentValue, departmentId, assignedUserId.
+
+Please build this step-by-step:
+Step 1: Set up the Next.js project, configure Tailwind, and set up the Database schema with the Roles Enum. 
+Step 2: Create a database seed script that automatically generates a "Super Admin" user and an "HR Department" so I have master access immediately.
+Step 3: Build the Auth system and Email OTP workflow.
+Step 4: Build the Super Admin Dashboard (global management) and Manager Dashboard (department-level management).
+Step 5: Build the gamified Employee view for KPIs/OKRs and Document viewing.
+
+Do not write all the code at once. Start with Step 1 and ask for my confirmation before moving to the next step.
