@@ -1,0 +1,174 @@
+import { Router, type IRouter } from "express";
+import { db, conversations, messages } from "@workspace/db";
+import { CreateConversationBody, SendMessageBody } from "@workspace/api-zod";
+import { eq, and } from "drizzle-orm";
+import { openai } from "@workspace/integrations-openai-ai-server";
+import { requireAuth } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+router.get("/openai/conversations", requireAuth, async (req, res) => {
+  try {
+    const userId = (req as any).user.id;
+    const convos = await db.select().from(conversations).where(eq(conversations.userId, userId));
+    res.json(convos.map(c => ({
+      id: c.id,
+      title: c.title,
+      userId: c.userId,
+      createdAt: c.createdAt.toISOString(),
+    })));
+  } catch (error: any) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post("/openai/conversations", requireAuth, async (req, res) => {
+  try {
+    const body = CreateConversationBody.parse(req.body);
+    const userId = (req as any).user.id;
+
+    const [convo] = await db.insert(conversations).values({
+      title: body.title,
+      userId,
+    }).returning();
+
+    res.status(201).json({
+      id: convo.id,
+      title: convo.title,
+      userId: convo.userId,
+      createdAt: convo.createdAt.toISOString(),
+    });
+  } catch (error: any) {
+    res.status(400).json({ message: error.message });
+  }
+});
+
+router.get("/openai/conversations/:id", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const userId = (req as any).user.id;
+
+    const [convo] = await db.select().from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
+      .limit(1);
+
+    if (!convo) {
+      res.status(404).json({ message: "Conversation not found" });
+      return;
+    }
+
+    const msgs = await db.select().from(messages).where(eq(messages.conversationId, id));
+
+    res.json({
+      id: convo.id,
+      title: convo.title,
+      userId: convo.userId,
+      createdAt: convo.createdAt.toISOString(),
+      messages: msgs.map(m => ({
+        id: m.id,
+        conversationId: m.conversationId,
+        role: m.role,
+        content: m.content,
+        createdAt: m.createdAt.toISOString(),
+      })),
+    });
+  } catch (error: any) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.delete("/openai/conversations/:id", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const userId = (req as any).user.id;
+
+    const [convo] = await db.select().from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
+      .limit(1);
+
+    if (!convo) {
+      res.status(404).json({ message: "Conversation not found" });
+      return;
+    }
+
+    await db.delete(conversations).where(eq(conversations.id, id));
+    res.json({ message: "Conversation deleted" });
+  } catch (error: any) {
+    res.status(500).json({ message: error.message });
+  }
+});
+
+router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const userId = (req as any).user.id;
+    const body = SendMessageBody.parse(req.body);
+
+    const [convo] = await db.select().from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
+      .limit(1);
+
+    if (!convo) {
+      res.status(404).json({ message: "Conversation not found" });
+      return;
+    }
+
+    await db.insert(messages).values({
+      conversationId: id,
+      role: "user",
+      content: body.content,
+    });
+
+    const allMsgs = await db.select().from(messages).where(eq(messages.conversationId, id));
+
+    const chatMessages = allMsgs.map(m => ({
+      role: m.role as "user" | "assistant" | "system",
+      content: m.content,
+    }));
+
+    chatMessages.unshift({
+      role: "system",
+      content: "You are a helpful AI assistant for an internal company portal. You help employees with questions about policies, procedures, KPIs, OKRs, and general work-related queries. Be professional, concise, and helpful.",
+    });
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    let fullResponse = "";
+
+    const stream = await openai.chat.completions.create({
+      model: "gpt-5.2",
+      max_completion_tokens: 8192,
+      messages: chatMessages,
+      stream: true,
+    });
+
+    for await (const chunk of stream) {
+      const content = chunk.choices[0]?.delta?.content;
+      if (content) {
+        fullResponse += content;
+        res.write(`data: ${JSON.stringify({ content })}\n\n`);
+      }
+    }
+
+    await db.insert(messages).values({
+      conversationId: id,
+      role: "assistant",
+      content: fullResponse,
+    });
+
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    res.end();
+  } catch (error: any) {
+    console.error("AI chat error:", error);
+    if (!res.headersSent) {
+      res.status(500).json({ message: error.message || "AI chat failed" });
+    } else {
+      res.write(`data: ${JSON.stringify({ error: error.message || "AI chat failed" })}\n\n`);
+      res.end();
+    }
+  }
+});
+
+export default router;

@@ -1,0 +1,171 @@
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;800&family=Inter:wght@400;500;600;700&display=swap');
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: 'Inter', sans-serif;
+  --font-display: 'Cinzel', serif;
+
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-card-foreground: hsl(var(--card-foreground));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-secondary: hsl(var(--secondary));
+  --color-secondary-foreground: hsl(var(--secondary-foreground));
+  --color-accent: hsl(var(--accent));
+  --color-accent-foreground: hsl(var(--accent-foreground));
+  --color-destructive: hsl(var(--destructive));
+  --color-destructive-foreground: hsl(var(--destructive-foreground));
+  --color-border: hsl(var(--border));
+  --color-input: hsl(var(--input));
+  --color-ring: hsl(var(--ring));
+}
+
+:root {
+  /* Dark Fantasy / RPG Theme */
+  --background: 240 20% 6%;
+  --foreground: 220 20% 90%;
+  
+  --card: 240 20% 10%;
+  --card-foreground: 220 20% 90%;
+  
+  /* Primary: Neon Cyan / Magic */
+  --primary: 190 90% 50%;
+  --primary-foreground: 240 20% 6%;
+  
+  /* Secondary: Crimson / Health */
+  --secondary: 350 80% 50%;
+  --secondary-foreground: 0 0% 100%;
+  
+  /* Accent: Gold / XP */
+  --accent: 45 90% 55%;
+  --accent-foreground: 240 20% 6%;
+  
+  /* Destructive: Deep Red */
+  --destructive: 0 80% 40%;
+  --destructive-foreground: 0 0% 100%;
+  
+  --border: 240 20% 20%;
+  --input: 240 20% 12%;
+  --ring: 190 90% 50%;
+}
+
+@layer base {
+  body {
+    @apply bg-background text-foreground antialiased font-sans min-h-screen selection:bg-primary/30 selection:text-primary;
+    background-image: radial-gradient(circle at 50% 0%, hsl(var(--primary)/0.05) 0%, transparent 70%);
+    background-attachment: fixed;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    @apply font-bold tracking-wide;
+    text-shadow: 0 2px 10px rgba(0,0,0,0.5);
+  }
+}
+
+@layer components {
+  .rpg-panel {
+    @apply bg-card border border-white/5 rounded-xl shadow-2xl relative overflow-hidden;
+    box-shadow: 0 8px 32px -8px rgba(0,0,0,0.8), inset 0 1px 1px rgba(255,255,255,0.05);
+  }
+
+  .rpg-panel::before {
+    content: '';
+    @apply absolute inset-0 opacity-0 transition-opacity duration-500 pointer-events-none;
+    box-shadow: inset 0 0 20px hsl(var(--primary)/0.1);
+  }
+  
+  .rpg-panel:hover::before {
+    @apply opacity-100;
+  }
+
+  .rpg-button {
+    @apply relative px-6 py-3 rounded-md font-display font-bold uppercase tracking-wider text-sm overflow-hidden transition-all duration-300;
+    background: linear-gradient(to bottom, hsl(var(--card)), hsl(240, 20%, 6%));
+    border: 1px solid hsl(var(--border));
+    box-shadow: 0 4px 6px rgba(0,0,0,0.5);
+  }
+
+  .rpg-button::after {
+    content: '';
+    @apply absolute inset-0 opacity-0 transition-opacity duration-300;
+    background: linear-gradient(to bottom, transparent, hsl(var(--primary)/0.2));
+  }
+
+  .rpg-button:hover {
+    border-color: hsl(var(--primary)/0.5);
+    box-shadow: 0 0 15px hsl(var(--primary)/0.2), 0 4px 6px rgba(0,0,0,0.5);
+    text-shadow: 0 0 8px hsl(var(--primary)/0.5);
+    transform: translateY(-1px);
+  }
+
+  .rpg-button:hover::after {
+    @apply opacity-100;
+  }
+
+  .rpg-button:active {
+    transform: translateY(1px);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.5);
+  }
+
+  .rpg-button-primary {
+    @apply text-black;
+    background: linear-gradient(to bottom, hsl(var(--primary)), hsl(var(--primary)/0.8));
+    border: 1px solid hsl(var(--primary)/0.5);
+    box-shadow: 0 0 20px hsl(var(--primary)/0.3);
+  }
+
+  .rpg-button-primary:hover {
+    background: linear-gradient(to bottom, hsl(var(--primary)/1.2), hsl(var(--primary)));
+    box-shadow: 0 0 30px hsl(var(--primary)/0.5);
+    text-shadow: none;
+    border-color: white;
+  }
+
+  .rpg-input {
+    @apply w-full bg-input border border-border rounded-md px-4 py-3 text-foreground font-sans focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all duration-300;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.5);
+  }
+
+  .glow-text-primary {
+    color: hsl(var(--primary));
+    text-shadow: 0 0 10px hsl(var(--primary)/0.5);
+  }
+
+  .glow-text-accent {
+    color: hsl(var(--accent));
+    text-shadow: 0 0 10px hsl(var(--accent)/0.5);
+  }
+
+  /* Gamified Progress Bars */
+  .bar-container {
+    @apply h-4 rounded-full bg-black/60 border border-white/10 overflow-hidden relative shadow-inner;
+  }
+
+  .bar-fill {
+    @apply h-full transition-all duration-1000 ease-out relative;
+  }
+
+  .bar-fill::after {
+    content: '';
+    @apply absolute top-0 left-0 right-0 bottom-1/2 opacity-30;
+    background: linear-gradient(to bottom, white, transparent);
+  }
+
+  .health-bar {
+    background: linear-gradient(to right, hsl(350, 80%, 40%), hsl(350, 80%, 60%));
+    box-shadow: 0 0 10px hsl(350, 80%, 50%, 0.5);
+  }
+
+  .xp-bar {
+    background: linear-gradient(to right, hsl(45, 90%, 40%), hsl(45, 90%, 60%));
+    box-shadow: 0 0 10px hsl(45, 90%, 50%, 0.5);
+  }
+
+  .mana-bar {
+    background: linear-gradient(to right, hsl(190, 90%, 40%), hsl(190, 90%, 60%));
+    box-shadow: 0 0 10px hsl(190, 90%, 50%, 0.5);
+  }
+}

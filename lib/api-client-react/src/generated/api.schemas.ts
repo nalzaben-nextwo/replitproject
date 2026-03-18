@@ -8,3 +8,216 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface ErrorResponse {
+  message: string;
+}
+
+export interface MessageResponse {
+  message: string;
+}
+
+export interface RegisterBody {
+  /** @minLength 3 */
+  username: string;
+  email: string;
+  /** @minLength 6 */
+  password: string;
+}
+
+export interface VerifyOtpBody {
+  email: string;
+  code: string;
+}
+
+export interface LoginBody {
+  email: string;
+  password: string;
+}
+
+export type UserRole = (typeof UserRole)[keyof typeof UserRole];
+
+export const UserRole = {
+  SUPER_ADMIN: "SUPER_ADMIN",
+  MANAGER: "MANAGER",
+  EMPLOYEE: "EMPLOYEE",
+} as const;
+
+export interface User {
+  id: number;
+  username: string;
+  email: string;
+  role: UserRole;
+  departmentId?: number | null;
+  isVerified: boolean;
+  createdAt: string;
+}
+
+export interface AuthResponse {
+  message: string;
+  otp?: string;
+  user?: User;
+}
+
+export interface UserResponse {
+  user: User;
+}
+
+export interface UpdateUserBody {
+  role?: UserRole;
+  departmentId?: number | null;
+  isVerified?: boolean;
+}
+
+export interface Department {
+  id: number;
+  name: string;
+  description?: string | null;
+  createdAt: string;
+}
+
+export interface CreateDepartmentBody {
+  /** @minLength 1 */
+  name: string;
+  description?: string;
+}
+
+export interface UpdateDepartmentBody {
+  name?: string;
+  description?: string;
+}
+
+export type DocumentType = (typeof DocumentType)[keyof typeof DocumentType];
+
+export const DocumentType = {
+  POLICY: "POLICY",
+  PROCEDURE: "PROCEDURE",
+} as const;
+
+export interface Document {
+  id: number;
+  title: string;
+  content: string;
+  type: DocumentType;
+  departmentId: number;
+  createdAt: string;
+}
+
+export interface CreateDocumentBody {
+  /** @minLength 1 */
+  title: string;
+  content: string;
+  type: DocumentType;
+  departmentId: number;
+}
+
+export interface UpdateDocumentBody {
+  title?: string;
+  content?: string;
+  type?: DocumentType;
+}
+
+export type ObjectiveType = (typeof ObjectiveType)[keyof typeof ObjectiveType];
+
+export const ObjectiveType = {
+  KPI: "KPI",
+  OKR: "OKR",
+} as const;
+
+export interface Objective {
+  id: number;
+  title: string;
+  type: ObjectiveType;
+  targetValue: number;
+  currentValue: number;
+  departmentId: number;
+  assignedUserId?: number | null;
+  createdAt: string;
+}
+
+export interface CreateObjectiveBody {
+  /** @minLength 1 */
+  title: string;
+  type: ObjectiveType;
+  targetValue: number;
+  currentValue?: number;
+  departmentId: number;
+  assignedUserId?: number;
+}
+
+export interface UpdateObjectiveBody {
+  title?: string;
+  targetValue?: number;
+  currentValue?: number;
+  assignedUserId?: number;
+}
+
+export interface Conversation {
+  id: number;
+  title: string;
+  userId: number;
+  createdAt: string;
+}
+
+export interface CreateConversationBody {
+  title: string;
+}
+
+export type MessageRole = (typeof MessageRole)[keyof typeof MessageRole];
+
+export const MessageRole = {
+  user: "user",
+  assistant: "assistant",
+} as const;
+
+export interface Message {
+  id: number;
+  conversationId: number;
+  role: MessageRole;
+  content: string;
+  createdAt: string;
+}
+
+export interface ConversationWithMessages {
+  id: number;
+  title: string;
+  userId: number;
+  createdAt: string;
+  messages: Message[];
+}
+
+export interface SendMessageBody {
+  /** @minLength 1 */
+  content: string;
+}
+
+export type ListUsersParams = {
+  departmentId?: number;
+};
+
+export type ListDocumentsParams = {
+  departmentId?: number;
+  type?: ListDocumentsType;
+};
+
+export type ListDocumentsType =
+  (typeof ListDocumentsType)[keyof typeof ListDocumentsType];
+
+export const ListDocumentsType = {
+  POLICY: "POLICY",
+  PROCEDURE: "PROCEDURE",
+} as const;
+
+export type ListObjectivesParams = {
+  departmentId?: number;
+  type?: ListObjectivesType;
+  assignedUserId?: number;
+};
+
+export type ListObjectivesType =
+  (typeof ListObjectivesType)[keyof typeof ListObjectivesType];
+
+export const ListObjectivesType = {
+  KPI: "KPI",
+  OKR: "OKR",
+} as const;

@@ -14,3 +14,446 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary Register a new user
+ */
+export const registerBodyUsernameMin = 3;
+
+export const registerBodyPasswordMin = 6;
+
+export const RegisterBody = zod.object({
+  username: zod.string().min(registerBodyUsernameMin),
+  email: zod.string().email(),
+  password: zod.string().min(registerBodyPasswordMin),
+});
+
+/**
+ * @summary Verify OTP code
+ */
+export const VerifyOtpBody = zod.object({
+  email: zod.string().email(),
+  code: zod.string(),
+});
+
+export const VerifyOtpResponse = zod.object({
+  message: zod.string(),
+  otp: zod.string().optional(),
+  user: zod
+    .object({
+      id: zod.number(),
+      username: zod.string(),
+      email: zod.string(),
+      role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
+      departmentId: zod.number().nullish(),
+      isVerified: zod.boolean(),
+      createdAt: zod.date(),
+    })
+    .optional(),
+});
+
+/**
+ * @summary Login
+ */
+export const LoginBody = zod.object({
+  email: zod.string().email(),
+  password: zod.string(),
+});
+
+export const LoginResponse = zod.object({
+  user: zod.object({
+    id: zod.number(),
+    username: zod.string(),
+    email: zod.string(),
+    role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
+    departmentId: zod.number().nullish(),
+    isVerified: zod.boolean(),
+    createdAt: zod.date(),
+  }),
+});
+
+/**
+ * @summary Logout
+ */
+export const LogoutResponse = zod.object({
+  message: zod.string(),
+});
+
+/**
+ * @summary Get current session
+ */
+export const GetSessionResponse = zod.object({
+  user: zod.object({
+    id: zod.number(),
+    username: zod.string(),
+    email: zod.string(),
+    role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
+    departmentId: zod.number().nullish(),
+    isVerified: zod.boolean(),
+    createdAt: zod.date(),
+  }),
+});
+
+/**
+ * @summary List users
+ */
+export const ListUsersQueryParams = zod.object({
+  departmentId: zod.coerce.number().optional(),
+});
+
+export const ListUsersResponseItem = zod.object({
+  id: zod.number(),
+  username: zod.string(),
+  email: zod.string(),
+  role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
+  departmentId: zod.number().nullish(),
+  isVerified: zod.boolean(),
+  createdAt: zod.date(),
+});
+export const ListUsersResponse = zod.array(ListUsersResponseItem);
+
+/**
+ * @summary Get user by ID
+ */
+export const GetUserParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetUserResponse = zod.object({
+  id: zod.number(),
+  username: zod.string(),
+  email: zod.string(),
+  role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
+  departmentId: zod.number().nullish(),
+  isVerified: zod.boolean(),
+  createdAt: zod.date(),
+});
+
+/**
+ * @summary Update user
+ */
+export const UpdateUserParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateUserBody = zod.object({
+  role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]).optional(),
+  departmentId: zod.number().nullish(),
+  isVerified: zod.boolean().optional(),
+});
+
+export const UpdateUserResponse = zod.object({
+  id: zod.number(),
+  username: zod.string(),
+  email: zod.string(),
+  role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
+  departmentId: zod.number().nullish(),
+  isVerified: zod.boolean(),
+  createdAt: zod.date(),
+});
+
+/**
+ * @summary Delete user
+ */
+export const DeleteUserParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const DeleteUserResponse = zod.object({
+  message: zod.string(),
+});
+
+/**
+ * @summary List departments
+ */
+export const ListDepartmentsResponseItem = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  description: zod.string().nullish(),
+  createdAt: zod.date(),
+});
+export const ListDepartmentsResponse = zod.array(ListDepartmentsResponseItem);
+
+/**
+ * @summary Create department
+ */
+
+export const CreateDepartmentBody = zod.object({
+  name: zod.string().min(1),
+  description: zod.string().optional(),
+});
+
+/**
+ * @summary Get department by ID
+ */
+export const GetDepartmentParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetDepartmentResponse = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  description: zod.string().nullish(),
+  createdAt: zod.date(),
+});
+
+/**
+ * @summary Update department
+ */
+export const UpdateDepartmentParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateDepartmentBody = zod.object({
+  name: zod.string().optional(),
+  description: zod.string().optional(),
+});
+
+export const UpdateDepartmentResponse = zod.object({
+  id: zod.number(),
+  name: zod.string(),
+  description: zod.string().nullish(),
+  createdAt: zod.date(),
+});
+
+/**
+ * @summary Delete department
+ */
+export const DeleteDepartmentParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const DeleteDepartmentResponse = zod.object({
+  message: zod.string(),
+});
+
+/**
+ * @summary List documents
+ */
+export const ListDocumentsQueryParams = zod.object({
+  departmentId: zod.coerce.number().optional(),
+  type: zod.enum(["POLICY", "PROCEDURE"]).optional(),
+});
+
+export const ListDocumentsResponseItem = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  content: zod.string(),
+  type: zod.enum(["POLICY", "PROCEDURE"]),
+  departmentId: zod.number(),
+  createdAt: zod.date(),
+});
+export const ListDocumentsResponse = zod.array(ListDocumentsResponseItem);
+
+/**
+ * @summary Create document
+ */
+
+export const CreateDocumentBody = zod.object({
+  title: zod.string().min(1),
+  content: zod.string(),
+  type: zod.enum(["POLICY", "PROCEDURE"]),
+  departmentId: zod.number(),
+});
+
+/**
+ * @summary Get document by ID
+ */
+export const GetDocumentParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetDocumentResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  content: zod.string(),
+  type: zod.enum(["POLICY", "PROCEDURE"]),
+  departmentId: zod.number(),
+  createdAt: zod.date(),
+});
+
+/**
+ * @summary Update document
+ */
+export const UpdateDocumentParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateDocumentBody = zod.object({
+  title: zod.string().optional(),
+  content: zod.string().optional(),
+  type: zod.enum(["POLICY", "PROCEDURE"]).optional(),
+});
+
+export const UpdateDocumentResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  content: zod.string(),
+  type: zod.enum(["POLICY", "PROCEDURE"]),
+  departmentId: zod.number(),
+  createdAt: zod.date(),
+});
+
+/**
+ * @summary Delete document
+ */
+export const DeleteDocumentParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const DeleteDocumentResponse = zod.object({
+  message: zod.string(),
+});
+
+/**
+ * @summary List objectives
+ */
+export const ListObjectivesQueryParams = zod.object({
+  departmentId: zod.coerce.number().optional(),
+  type: zod.enum(["KPI", "OKR"]).optional(),
+  assignedUserId: zod.coerce.number().optional(),
+});
+
+export const ListObjectivesResponseItem = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  type: zod.enum(["KPI", "OKR"]),
+  targetValue: zod.number(),
+  currentValue: zod.number(),
+  departmentId: zod.number(),
+  assignedUserId: zod.number().nullish(),
+  createdAt: zod.date(),
+});
+export const ListObjectivesResponse = zod.array(ListObjectivesResponseItem);
+
+/**
+ * @summary Create objective
+ */
+
+export const CreateObjectiveBody = zod.object({
+  title: zod.string().min(1),
+  type: zod.enum(["KPI", "OKR"]),
+  targetValue: zod.number(),
+  currentValue: zod.number().optional(),
+  departmentId: zod.number(),
+  assignedUserId: zod.number().optional(),
+});
+
+/**
+ * @summary Get objective by ID
+ */
+export const GetObjectiveParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetObjectiveResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  type: zod.enum(["KPI", "OKR"]),
+  targetValue: zod.number(),
+  currentValue: zod.number(),
+  departmentId: zod.number(),
+  assignedUserId: zod.number().nullish(),
+  createdAt: zod.date(),
+});
+
+/**
+ * @summary Update objective
+ */
+export const UpdateObjectiveParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateObjectiveBody = zod.object({
+  title: zod.string().optional(),
+  targetValue: zod.number().optional(),
+  currentValue: zod.number().optional(),
+  assignedUserId: zod.number().optional(),
+});
+
+export const UpdateObjectiveResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  type: zod.enum(["KPI", "OKR"]),
+  targetValue: zod.number(),
+  currentValue: zod.number(),
+  departmentId: zod.number(),
+  assignedUserId: zod.number().nullish(),
+  createdAt: zod.date(),
+});
+
+/**
+ * @summary Delete objective
+ */
+export const DeleteObjectiveParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const DeleteObjectiveResponse = zod.object({
+  message: zod.string(),
+});
+
+/**
+ * @summary List user conversations
+ */
+export const ListConversationsResponseItem = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  userId: zod.number(),
+  createdAt: zod.date(),
+});
+export const ListConversationsResponse = zod.array(
+  ListConversationsResponseItem,
+);
+
+/**
+ * @summary Create a new conversation
+ */
+export const CreateConversationBody = zod.object({
+  title: zod.string(),
+});
+
+/**
+ * @summary Get conversation with messages
+ */
+export const GetConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetConversationResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  userId: zod.number(),
+  createdAt: zod.date(),
+  messages: zod.array(
+    zod.object({
+      id: zod.number(),
+      conversationId: zod.number(),
+      role: zod.enum(["user", "assistant"]),
+      content: zod.string(),
+      createdAt: zod.date(),
+    }),
+  ),
+});
+
+/**
+ * @summary Delete conversation
+ */
+export const DeleteConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const DeleteConversationResponse = zod.object({
+  message: zod.string(),
+});
+
+/**
+ * @summary Send a message to the AI (streaming SSE response)
+ */
+export const SendMessageParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const SendMessageBody = zod.object({
+  content: zod.string().min(1),
+});

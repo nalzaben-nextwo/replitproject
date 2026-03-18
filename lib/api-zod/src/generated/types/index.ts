@@ -6,4 +6,36 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./authResponse";
+export * from "./conversation";
+export * from "./conversationWithMessages";
+export * from "./createConversationBody";
+export * from "./createDepartmentBody";
+export * from "./createDocumentBody";
+export * from "./createObjectiveBody";
+export * from "./department";
+export * from "./document";
+export * from "./documentType";
+export * from "./errorResponse";
 export * from "./healthStatus";
+export * from "./listDocumentsParams";
+export * from "./listDocumentsType";
+export * from "./listObjectivesParams";
+export * from "./listObjectivesType";
+export * from "./listUsersParams";
+export * from "./loginBody";
+export * from "./message";
+export * from "./messageResponse";
+export * from "./messageRole";
+export * from "./objective";
+export * from "./objectiveType";
+export * from "./registerBody";
+export * from "./sendMessageBody";
+export * from "./updateDepartmentBody";
+export * from "./updateDocumentBody";
+export * from "./updateObjectiveBody";
+export * from "./updateUserBody";
+export * from "./user";
+export * from "./userResponse";
+export * from "./userRole";
+export * from "./verifyOtpBody";

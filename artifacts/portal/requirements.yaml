@@ -1,0 +1,25 @@
+packages:
+  "framer-motion": "For smooth page transitions, list animations, and level-up popups"
+  "canvas-confetti": "For gamified celebration effects when objectives are completed"
+  "@types/canvas-confetti": "Types for canvas-confetti"
+  "react-hook-form": "For robust form state management"
+  "@hookform/resolvers": "For integrating Zod validation with react-hook-form"
+  "clsx": "For conditional class name merging"
+  "tailwind-merge": "For merging Tailwind utility classes without conflicts"
+  "date-fns": "For formatting dates in chat and lists"
+
+images:
+  - path: "artifacts/portal/public/images/hero-bg.png"
+    description: "A dark fantasy gothic grand hall with subtle glowing mystical runes, deep shadows, and cinematic lighting, high quality concept art"
+    aspect_ratio: "16:9"
+  - path: "artifacts/portal/public/images/logo.png"
+    description: "A glowing mystical crest or rune symbol, neon cyan and gold accents, dark background, suitable for a fantasy guild emblem"
+    aspect_ratio: "1:1"
+  - path: "artifacts/portal/public/images/avatar-default.png"
+    description: "A mysterious cowled figure silhouette in dark armor, rim-lit with magical cyan light, fantasy RPG portrait style"
+    aspect_ratio: "1:1"
+
+notes:
+  - "Assuming @workspace/api-client-react provides all standard TanStack Query hooks generated from OpenAPI"
+  - "Using raw fetch for the AI chat SSE stream as instructed"
+  - "Assuming role-based access is primarily enforced by backend, but UI will hide/show elements accordingly"
