@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, objectivesTable, type Objective } from "@workspace/db";
+import { db, objectivesTable, usersTable, type Objective } from "@workspace/db";
 import { CreateObjectiveBody, UpdateObjectiveBody } from "@workspace/api-zod";
 import { eq, and, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
@@ -65,9 +65,18 @@ router.post("/objectives", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     const body = CreateObjectiveBody.parse(req.body);
     const currentUser = req.user!;
 
-    if (currentUser.role === "MANAGER" && body.departmentId !== currentUser.departmentId) {
-      res.status(403).json({ message: "Can only create objectives for your department" });
-      return;
+    if (currentUser.role === "MANAGER") {
+      if (body.departmentId !== currentUser.departmentId) {
+        res.status(403).json({ message: "Can only create objectives for your department" });
+        return;
+      }
+      if (body.assignedUserId) {
+        const [targetUser] = await db.select().from(usersTable).where(eq(usersTable.id, body.assignedUserId)).limit(1);
+        if (!targetUser || targetUser.departmentId !== currentUser.departmentId) {
+          res.status(403).json({ message: "Can only assign objectives to users in your department" });
+          return;
+        }
+      }
     }
 
     const [objective] = await db.insert(objectivesTable).values({
@@ -136,9 +145,18 @@ router.patch("/objectives/:id", requireAuth, async (req, res) => {
       return;
     }
 
-    if (currentUser.role === "MANAGER" && existing.departmentId !== currentUser.departmentId) {
-      res.status(403).json({ message: "Insufficient permissions" });
-      return;
+    if (currentUser.role === "MANAGER") {
+      if (existing.departmentId !== currentUser.departmentId) {
+        res.status(403).json({ message: "Insufficient permissions" });
+        return;
+      }
+      if (body.assignedUserId !== undefined && body.assignedUserId !== null) {
+        const [targetUser] = await db.select().from(usersTable).where(eq(usersTable.id, body.assignedUserId)).limit(1);
+        if (!targetUser || targetUser.departmentId !== currentUser.departmentId) {
+          res.status(403).json({ message: "Can only assign objectives to users in your department" });
+          return;
+        }
+      }
     }
 
     const updateData: Partial<Pick<Objective, "title" | "targetValue" | "currentValue" | "assignedUserId">> = {};
