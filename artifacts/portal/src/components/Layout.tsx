@@ -52,7 +52,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       label: "Quests", // Objectives
       icon: Target, 
       href: "/objectives",
-      show: user.role === "SUPER_ADMIN" || user.role === "MANAGER" 
+      show: true 
     },
     { 
       label: "Oracle", // AI Chat

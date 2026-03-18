@@ -4,7 +4,7 @@ import {
   useListObjectives, useCreateObjective, useUpdateObjective, useDeleteObjective,
   useListDepartments, useListUsers, ObjectiveType, type Objective
 } from "@workspace/api-client-react";
-import { Loader2, Plus, Trash2, Edit, Target, Flame } from "lucide-react";
+import { Loader2, Plus, Trash2, Edit, Target, Flame, Pencil, Check, X } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -24,9 +24,16 @@ const objSchema = z.object({
 export function ObjectivesPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "SUPER_ADMIN";
-  const deptFilter = !isAdmin && user?.departmentId ? user.departmentId : undefined;
+  const isManager = user?.role === "MANAGER";
+  const isEmployee = user?.role === "EMPLOYEE";
+  const canManage = isAdmin || isManager;
+  const deptFilter = isEmployee ? undefined : (!isAdmin && user?.departmentId ? user.departmentId : undefined);
+  const userFilter = isEmployee ? user?.id : undefined;
   
-  const { data: objectives, isLoading, refetch } = useListObjectives({ departmentId: deptFilter });
+  const { data: objectives, isLoading, refetch } = useListObjectives({ 
+    departmentId: deptFilter, 
+    assignedUserId: userFilter 
+  });
   const { data: departments } = useListDepartments();
   const { data: users } = useListUsers({ departmentId: deptFilter });
   
@@ -36,6 +43,8 @@ export function ObjectivesPage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingObj, setEditingObj] = useState<Objective | null>(null);
+  const [inlineEditId, setInlineEditId] = useState<number | null>(null);
+  const [inlineValue, setInlineValue] = useState<string>("");
 
   const { register, handleSubmit, reset, formState: { errors }, watch } = useForm<z.infer<typeof objSchema>>({
     resolver: zodResolver(objSchema)
@@ -94,18 +103,37 @@ export function ObjectivesPage() {
     }
   };
 
+  const startInlineEdit = (obj: Objective) => {
+    setInlineEditId(obj.id);
+    setInlineValue(String(obj.currentValue));
+  };
+
+  const saveInlineProgress = async (obj: Objective) => {
+    const newValue = Number(inlineValue);
+    if (isNaN(newValue) || newValue < 0) return;
+    try {
+      await updateMutation.mutateAsync({ id: obj.id, data: { currentValue: newValue } });
+      setInlineEditId(null);
+      refetch();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   if (isLoading) return <div className="flex justify-center p-20"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>;
 
   return (
     <div className="space-y-6 animate-in fade-in">
       <div className="flex justify-between items-center border-b border-border/50 pb-4">
         <div>
-          <h1 className="text-3xl font-display glow-text-secondary">Quests & Bounties</h1>
+          <h1 className="text-3xl font-display glow-text-secondary">{isEmployee ? "My Quests" : "Quests & Bounties"}</h1>
           <p className="text-sm text-muted-foreground uppercase tracking-widest mt-1">KPIs & OKRs</p>
         </div>
-        <button onClick={openCreate} className="rpg-button flex items-center gap-2 text-secondary hover:border-secondary hover:shadow-[0_0_15px_rgba(255,0,85,0.3)] hover:text-white">
-          <Plus size={16} /> Assign Quest
-        </button>
+        {canManage && (
+          <button onClick={openCreate} className="rpg-button flex items-center gap-2 text-secondary hover:border-secondary hover:shadow-[0_0_15px_rgba(255,0,85,0.3)] hover:text-white">
+            <Plus size={16} /> Assign Quest
+          </button>
+        )}
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
@@ -134,19 +162,42 @@ export function ObjectivesPage() {
                   </div>
                 </div>
                 
-                <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/40 p-1 rounded-lg border border-white/5">
-                  <button onClick={() => openEdit(obj)} className="text-muted-foreground hover:text-white p-1"><Edit size={16}/></button>
-                  <button onClick={() => handleDelete(obj.id)} className="text-muted-foreground hover:text-destructive p-1"><Trash2 size={16}/></button>
-                </div>
+                {canManage ? (
+                  <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/40 p-1 rounded-lg border border-white/5">
+                    <button onClick={() => openEdit(obj)} className="text-muted-foreground hover:text-white p-1"><Edit size={16}/></button>
+                    <button onClick={() => handleDelete(obj.id)} className="text-muted-foreground hover:text-destructive p-1"><Trash2 size={16}/></button>
+                  </div>
+                ) : (
+                  <button onClick={() => startInlineEdit(obj)} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors uppercase tracking-widest opacity-0 group-hover:opacity-100">
+                    <Pencil size={12} /> Update
+                  </button>
+                )}
               </div>
               
-              <div className="mt-auto">
+              <div className="mt-auto space-y-3">
                 <RPGProgressBar 
                   current={obj.currentValue} 
                   target={obj.targetValue} 
                   type={obj.type === 'KPI' ? 'health' : 'xp'} 
                   showConfettiOnComplete={false} 
                 />
+                {inlineEditId === obj.id && (
+                  <div className="flex items-center gap-2 pt-2 border-t border-white/5">
+                    <span className="text-xs text-muted-foreground uppercase tracking-widest">Progress:</span>
+                    <input
+                      type="number"
+                      value={inlineValue}
+                      onChange={(e) => setInlineValue(e.target.value)}
+                      className="rpg-input w-24 text-sm py-1 px-2"
+                      min={0}
+                      max={obj.targetValue}
+                      autoFocus
+                    />
+                    <span className="text-xs text-muted-foreground">/ {obj.targetValue}</span>
+                    <button onClick={() => saveInlineProgress(obj)} disabled={updateMutation.isPending} className="p-1 text-green-400 hover:text-green-300"><Check size={14} /></button>
+                    <button onClick={() => setInlineEditId(null)} className="p-1 text-muted-foreground hover:text-destructive"><X size={14} /></button>
+                  </div>
+                )}
               </div>
             </div>
           )

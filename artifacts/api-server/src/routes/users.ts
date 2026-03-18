@@ -160,9 +160,23 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
   }
 });
 
-router.delete("/users/:id", requireAuth, requireRole("SUPER_ADMIN"), async (req, res) => {
+router.delete("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const id = Number(req.params.id);
+    const currentUser = req.user!;
+
+    if (currentUser.role === "MANAGER") {
+      const [targetUser] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
+      if (!targetUser || targetUser.departmentId !== currentUser.departmentId) {
+        res.status(403).json({ message: "Managers can only remove members from their own faction" });
+        return;
+      }
+      if (targetUser.role === "SUPER_ADMIN" || targetUser.role === "MANAGER") {
+        res.status(403).json({ message: "Managers cannot remove other managers or admins" });
+        return;
+      }
+    }
+
     const [deleted] = await db.delete(usersTable).where(eq(usersTable.id, id)).returning();
     if (!deleted) {
       res.status(404).json({ message: "User not found" });

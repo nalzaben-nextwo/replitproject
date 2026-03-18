@@ -98,10 +98,10 @@ router.post("/auth/verify-otp", async (req, res) => {
       return;
     }
 
-    const [otpRecord] = await db.select().from(otpCodesTable)
+    const otpRecords = await db.select().from(otpCodesTable)
       .where(eq(otpCodesTable.userId, user.id))
-      .orderBy(otpCodesTable.createdAt)
-      .limit(1);
+      .orderBy(otpCodesTable.createdAt);
+    const otpRecord = otpRecords[otpRecords.length - 1];
 
     if (!otpRecord || otpRecord.code !== body.code) {
       res.status(400).json({ message: "Invalid OTP code" });

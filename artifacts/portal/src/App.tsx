@@ -65,7 +65,7 @@ function Router() {
 
       <Route path="/objectives">
         <Layout>
-          <ProtectedRoute component={ObjectivesPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} />
+          <ProtectedRoute component={ObjectivesPage} />
         </Layout>
       </Route>
 
