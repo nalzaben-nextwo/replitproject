@@ -1,9 +1,10 @@
 import type { Request, Response, NextFunction } from "express";
 import { db, usersTable } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import "../types";
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const userId = (req.session as any)?.userId;
+  const userId = req.session?.userId;
   if (!userId) {
     res.status(401).json({ message: "Authentication required" });
     return;
@@ -15,13 +16,13 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return;
   }
 
-  (req as any).user = user;
+  req.user = user;
   next();
 }
 
 export function requireRole(...roles: string[]) {
   return (req: Request, res: Response, next: NextFunction) => {
-    const user = (req as any).user;
+    const user = req.user;
     if (!user || !roles.includes(user.role)) {
       res.status(403).json({ message: "Insufficient permissions" });
       return;

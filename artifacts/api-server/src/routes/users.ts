@@ -1,12 +1,13 @@
 import { Router, type IRouter } from "express";
-import { db, usersTable } from "@workspace/db";
+import { db, usersTable, type User } from "@workspace/db";
 import { UpdateUserBody } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import "../types";
 
 const router: IRouter = Router();
 
-function formatUser(user: any) {
+function formatUser(user: User) {
   return {
     id: user.id,
     username: user.username,
@@ -20,8 +21,8 @@ function formatUser(user: any) {
 
 router.get("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
-    const currentUser = (req as any).user;
-    let users;
+    const currentUser = req.user!;
+    let users: User[];
 
     if (currentUser.role === "SUPER_ADMIN") {
       const departmentId = req.query.departmentId ? Number(req.query.departmentId) : undefined;
@@ -30,13 +31,16 @@ router.get("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (
       } else {
         users = await db.select().from(usersTable);
       }
-    } else {
+    } else if (currentUser.departmentId) {
       users = await db.select().from(usersTable).where(eq(usersTable.departmentId, currentUser.departmentId));
+    } else {
+      users = [];
     }
 
     res.json(users.map(formatUser));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
@@ -49,7 +53,7 @@ router.get("/users/:id", requireAuth, async (req, res) => {
       return;
     }
 
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
     if (currentUser.role === "MANAGER" && user.departmentId !== currentUser.departmentId) {
       res.status(403).json({ message: "Insufficient permissions" });
       return;
@@ -60,8 +64,9 @@ router.get("/users/:id", requireAuth, async (req, res) => {
     }
 
     res.json(formatUser(user));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
@@ -69,7 +74,7 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
   try {
     const id = Number(req.params.id);
     const body = UpdateUserBody.parse(req.body);
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
 
     if (currentUser.role === "MANAGER") {
       const [targetUser] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
@@ -87,8 +92,8 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
       }
     }
 
-    const updateData: any = {};
-    if (body.role !== undefined) updateData.role = body.role;
+    const updateData: Partial<Pick<User, "role" | "departmentId" | "isVerified">> = {};
+    if (body.role !== undefined) updateData.role = body.role as User["role"];
     if (body.departmentId !== undefined) updateData.departmentId = body.departmentId;
     if (body.isVerified !== undefined) updateData.isVerified = body.isVerified;
 
@@ -99,8 +104,9 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     }
 
     res.json(formatUser(updated));
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 
@@ -113,8 +119,9 @@ router.delete("/users/:id", requireAuth, requireRole("SUPER_ADMIN"), async (req,
       return;
     }
     res.json({ message: "User deleted" });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 

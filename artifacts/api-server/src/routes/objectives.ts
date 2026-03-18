@@ -1,12 +1,13 @@
 import { Router, type IRouter } from "express";
-import { db, objectivesTable } from "@workspace/db";
+import { db, objectivesTable, type Objective } from "@workspace/db";
 import { CreateObjectiveBody, UpdateObjectiveBody } from "@workspace/api-zod";
-import { eq, and } from "drizzle-orm";
+import { eq, and, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import "../types";
 
 const router: IRouter = Router();
 
-function formatObjective(o: any) {
+function formatObjective(o: Objective) {
   return {
     id: o.id,
     title: o.title,
@@ -21,12 +22,12 @@ function formatObjective(o: any) {
 
 router.get("/objectives", requireAuth, async (req, res) => {
   try {
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
     const departmentId = req.query.departmentId ? Number(req.query.departmentId) : undefined;
     const type = req.query.type as string | undefined;
     const assignedUserId = req.query.assignedUserId ? Number(req.query.assignedUserId) : undefined;
 
-    let conditions: any[] = [];
+    const conditions: SQL[] = [];
 
     if (currentUser.role === "EMPLOYEE") {
       conditions.push(eq(objectivesTable.assignedUserId, currentUser.id));
@@ -39,7 +40,7 @@ router.get("/objectives", requireAuth, async (req, res) => {
     }
 
     if (type) {
-      conditions.push(eq(objectivesTable.type, type as any));
+      conditions.push(eq(objectivesTable.type, type as "KPI" | "OKR"));
     }
     if (assignedUserId) {
       conditions.push(eq(objectivesTable.assignedUserId, assignedUserId));
@@ -53,15 +54,16 @@ router.get("/objectives", requireAuth, async (req, res) => {
     }
 
     res.json(objectives.map(formatObjective));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
 router.post("/objectives", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const body = CreateObjectiveBody.parse(req.body);
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
 
     if (currentUser.role === "MANAGER" && body.departmentId !== currentUser.departmentId) {
       res.status(403).json({ message: "Can only create objectives for your department" });
@@ -70,7 +72,7 @@ router.post("/objectives", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
 
     const [objective] = await db.insert(objectivesTable).values({
       title: body.title,
-      type: body.type as any,
+      type: body.type as "KPI" | "OKR",
       targetValue: body.targetValue,
       currentValue: body.currentValue ?? 0,
       departmentId: body.departmentId,
@@ -78,8 +80,9 @@ router.post("/objectives", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     }).returning();
 
     res.status(201).json(formatObjective(objective));
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 
@@ -92,7 +95,7 @@ router.get("/objectives/:id", requireAuth, async (req, res) => {
       return;
     }
 
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
     if (currentUser.role === "EMPLOYEE" && objective.assignedUserId !== currentUser.id) {
       res.status(403).json({ message: "Insufficient permissions" });
       return;
@@ -103,20 +106,33 @@ router.get("/objectives/:id", requireAuth, async (req, res) => {
     }
 
     res.json(formatObjective(objective));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
-router.patch("/objectives/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.patch("/objectives/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const body = UpdateObjectiveBody.parse(req.body);
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
 
     const [existing] = await db.select().from(objectivesTable).where(eq(objectivesTable.id, id)).limit(1);
     if (!existing) {
       res.status(404).json({ message: "Objective not found" });
+      return;
+    }
+
+    if (currentUser.role === "EMPLOYEE") {
+      if (existing.assignedUserId !== currentUser.id) {
+        res.status(403).json({ message: "Insufficient permissions" });
+        return;
+      }
+      const updateData: Partial<Pick<Objective, "currentValue">> = {};
+      if (body.currentValue !== undefined) updateData.currentValue = body.currentValue;
+      const [updated] = await db.update(objectivesTable).set(updateData).where(eq(objectivesTable.id, id)).returning();
+      res.json(formatObjective(updated));
       return;
     }
 
@@ -125,7 +141,7 @@ router.patch("/objectives/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
       return;
     }
 
-    const updateData: any = {};
+    const updateData: Partial<Pick<Objective, "title" | "targetValue" | "currentValue" | "assignedUserId">> = {};
     if (body.title !== undefined) updateData.title = body.title;
     if (body.targetValue !== undefined) updateData.targetValue = body.targetValue;
     if (body.currentValue !== undefined) updateData.currentValue = body.currentValue;
@@ -133,15 +149,16 @@ router.patch("/objectives/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
 
     const [updated] = await db.update(objectivesTable).set(updateData).where(eq(objectivesTable.id, id)).returning();
     res.json(formatObjective(updated));
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 
 router.delete("/objectives/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
 
     const [existing] = await db.select().from(objectivesTable).where(eq(objectivesTable.id, id)).limit(1);
     if (!existing) {
@@ -156,8 +173,9 @@ router.delete("/objectives/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
 
     await db.delete(objectivesTable).where(eq(objectivesTable.id, id));
     res.json({ message: "Objective deleted" });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 

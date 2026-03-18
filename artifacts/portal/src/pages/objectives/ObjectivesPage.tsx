@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
 import { 
   useListObjectives, useCreateObjective, useUpdateObjective, useDeleteObjective,
-  useListDepartments, useListUsers, ObjectiveType
+  useListDepartments, useListUsers, ObjectiveType, type Objective
 } from "@workspace/api-client-react";
 import { Loader2, Plus, Trash2, Edit, Target, Flame } from "lucide-react";
 import { Modal } from "@/components/Modal";
@@ -18,7 +18,7 @@ const objSchema = z.object({
   targetValue: z.coerce.number().min(1, "Target > 0"),
   currentValue: z.coerce.number().min(0).default(0),
   departmentId: z.coerce.number().min(1, "Department required"),
-  assignedUserId: z.coerce.number().optional().nullable()
+  assignedUserId: z.coerce.number().optional()
 });
 
 export function ObjectivesPage() {
@@ -35,7 +35,7 @@ export function ObjectivesPage() {
   const deleteMutation = useDeleteObjective();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingObj, setEditingObj] = useState<any>(null);
+  const [editingObj, setEditingObj] = useState<Objective | null>(null);
 
   const { register, handleSubmit, reset, formState: { errors }, watch } = useForm<z.infer<typeof objSchema>>({
     resolver: zodResolver(objSchema)
@@ -51,20 +51,20 @@ export function ObjectivesPage() {
       targetValue: 100, 
       currentValue: 0,
       departmentId: user?.departmentId || (departments?.[0]?.id ?? 0),
-      assignedUserId: null
+      assignedUserId: undefined
     });
     setIsModalOpen(true);
   };
 
-  const openEdit = (obj: any) => {
+  const openEdit = (obj: Objective) => {
     setEditingObj(obj);
     reset({
       title: obj.title,
-      type: obj.type,
+      type: obj.type as "KPI" | "OKR",
       targetValue: obj.targetValue,
       currentValue: obj.currentValue,
       departmentId: obj.departmentId,
-      assignedUserId: obj.assignedUserId || null
+      assignedUserId: obj.assignedUserId ?? undefined
     });
     setIsModalOpen(true);
   };
@@ -72,7 +72,11 @@ export function ObjectivesPage() {
   const onSubmit = async (data: z.infer<typeof objSchema>) => {
     try {
       if (editingObj) {
-        await updateMutation.mutateAsync({ id: editingObj.id, data });
+        const { title, targetValue, currentValue, assignedUserId } = data;
+        await updateMutation.mutateAsync({ 
+          id: editingObj.id, 
+          data: { title, targetValue, currentValue, assignedUserId } 
+        });
       } else {
         await createMutation.mutateAsync({ data });
       }

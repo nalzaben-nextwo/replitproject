@@ -8,13 +8,11 @@ export function EmployeeDashboard() {
   const { user } = useAuth();
   
   const { data: objectives, isLoading: objLoading } = useListObjectives(
-    { assignedUserId: user?.id },
-    { query: { enabled: !!user?.id } }
+    { assignedUserId: user?.id }
   );
 
   const { data: department } = useGetDepartment(
-    user?.departmentId || 0,
-    { query: { enabled: !!user?.departmentId } }
+    user?.departmentId || 0
   );
 
   if (objLoading) {

@@ -19,7 +19,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { data: sessionData, isLoading, isError, refetch } = useGetSession({
     query: {
       retry: false,
-    }
+      queryKey: ["/api/auth/session"],
+    },
   });
   const logoutMutation = useLogout();
 

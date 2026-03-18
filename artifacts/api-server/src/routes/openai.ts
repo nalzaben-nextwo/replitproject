@@ -4,12 +4,13 @@ import { CreateConversationBody, SendMessageBody } from "@workspace/api-zod";
 import { eq, and } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
+import "../types";
 
 const router: IRouter = Router();
 
 router.get("/openai/conversations", requireAuth, async (req, res) => {
   try {
-    const userId = (req as any).user.id;
+    const userId = req.user!.id;
     const convos = await db.select().from(conversations).where(eq(conversations.userId, userId));
     res.json(convos.map(c => ({
       id: c.id,
@@ -17,15 +18,16 @@ router.get("/openai/conversations", requireAuth, async (req, res) => {
       userId: c.userId,
       createdAt: c.createdAt.toISOString(),
     })));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
 router.post("/openai/conversations", requireAuth, async (req, res) => {
   try {
     const body = CreateConversationBody.parse(req.body);
-    const userId = (req as any).user.id;
+    const userId = req.user!.id;
 
     const [convo] = await db.insert(conversations).values({
       title: body.title,
@@ -38,15 +40,16 @@ router.post("/openai/conversations", requireAuth, async (req, res) => {
       userId: convo.userId,
       createdAt: convo.createdAt.toISOString(),
     });
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 
 router.get("/openai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const userId = (req as any).user.id;
+    const userId = req.user!.id;
 
     const [convo] = await db.select().from(conversations)
       .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
@@ -72,15 +75,16 @@ router.get("/openai/conversations/:id", requireAuth, async (req, res) => {
         createdAt: m.createdAt.toISOString(),
       })),
     });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
 router.delete("/openai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const userId = (req as any).user.id;
+    const userId = req.user!.id;
 
     const [convo] = await db.select().from(conversations)
       .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
@@ -93,15 +97,16 @@ router.delete("/openai/conversations/:id", requireAuth, async (req, res) => {
 
     await db.delete(conversations).where(eq(conversations.id, id));
     res.json({ message: "Conversation deleted" });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
 router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const userId = (req as any).user.id;
+    const userId = req.user!.id;
     const body = SendMessageBody.parse(req.body);
 
     const [convo] = await db.select().from(conversations)
@@ -160,12 +165,13 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
 
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     res.end();
-  } catch (error: any) {
+  } catch (error: unknown) {
+    const errorMessage = error instanceof Error ? error.message : "AI chat failed";
     console.error("AI chat error:", error);
     if (!res.headersSent) {
-      res.status(500).json({ message: error.message || "AI chat failed" });
+      res.status(500).json({ message: errorMessage });
     } else {
-      res.write(`data: ${JSON.stringify({ error: error.message || "AI chat failed" })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
       res.end();
     }
   }

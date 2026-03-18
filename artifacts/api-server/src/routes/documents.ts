@@ -1,12 +1,13 @@
 import { Router, type IRouter } from "express";
-import { db, documentsTable } from "@workspace/db";
+import { db, documentsTable, type Document } from "@workspace/db";
 import { CreateDocumentBody, UpdateDocumentBody } from "@workspace/api-zod";
-import { eq, and } from "drizzle-orm";
+import { eq, and, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import "../types";
 
 const router: IRouter = Router();
 
-function formatDocument(d: any) {
+function formatDocument(d: Document) {
   return {
     id: d.id,
     title: d.title,
@@ -19,11 +20,11 @@ function formatDocument(d: any) {
 
 router.get("/documents", requireAuth, async (req, res) => {
   try {
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
     const departmentId = req.query.departmentId ? Number(req.query.departmentId) : undefined;
     const type = req.query.type as string | undefined;
 
-    let conditions: any[] = [];
+    const conditions: SQL[] = [];
 
     if (currentUser.role !== "SUPER_ADMIN") {
       if (currentUser.departmentId) {
@@ -37,7 +38,7 @@ router.get("/documents", requireAuth, async (req, res) => {
     }
 
     if (type) {
-      conditions.push(eq(documentsTable.type, type as any));
+      conditions.push(eq(documentsTable.type, type as "POLICY" | "PROCEDURE"));
     }
 
     let docs;
@@ -48,15 +49,16 @@ router.get("/documents", requireAuth, async (req, res) => {
     }
 
     res.json(docs.map(formatDocument));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
 router.post("/documents", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const body = CreateDocumentBody.parse(req.body);
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
 
     if (currentUser.role === "MANAGER" && body.departmentId !== currentUser.departmentId) {
       res.status(403).json({ message: "Can only create documents for your department" });
@@ -66,13 +68,14 @@ router.post("/documents", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), as
     const [doc] = await db.insert(documentsTable).values({
       title: body.title,
       content: body.content,
-      type: body.type as any,
+      type: body.type as "POLICY" | "PROCEDURE",
       departmentId: body.departmentId,
     }).returning();
 
     res.status(201).json(formatDocument(doc));
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 
@@ -85,15 +88,16 @@ router.get("/documents/:id", requireAuth, async (req, res) => {
       return;
     }
 
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
     if (currentUser.role !== "SUPER_ADMIN" && doc.departmentId !== currentUser.departmentId) {
       res.status(403).json({ message: "Insufficient permissions" });
       return;
     }
 
     res.json(formatDocument(doc));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
@@ -101,7 +105,7 @@ router.patch("/documents/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
   try {
     const id = Number(req.params.id);
     const body = UpdateDocumentBody.parse(req.body);
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
 
     const [existing] = await db.select().from(documentsTable).where(eq(documentsTable.id, id)).limit(1);
     if (!existing) {
@@ -114,22 +118,23 @@ router.patch("/documents/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
       return;
     }
 
-    const updateData: any = {};
+    const updateData: Partial<Pick<Document, "title" | "content" | "type">> = {};
     if (body.title !== undefined) updateData.title = body.title;
     if (body.content !== undefined) updateData.content = body.content;
-    if (body.type !== undefined) updateData.type = body.type;
+    if (body.type !== undefined) updateData.type = body.type as "POLICY" | "PROCEDURE";
 
     const [updated] = await db.update(documentsTable).set(updateData).where(eq(documentsTable.id, id)).returning();
     res.json(formatDocument(updated));
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 
 router.delete("/documents/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const currentUser = (req as any).user;
+    const currentUser = req.user!;
 
     const [existing] = await db.select().from(documentsTable).where(eq(documentsTable.id, id)).limit(1);
     if (!existing) {
@@ -144,8 +149,9 @@ router.delete("/documents/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
 
     await db.delete(documentsTable).where(eq(documentsTable.id, id));
     res.json({ message: "Document deleted" });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 

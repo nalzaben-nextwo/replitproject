@@ -14,8 +14,13 @@ app.use(express.urlencoded({ extended: true }));
 
 const isProduction = process.env.NODE_ENV === "production";
 
+const sessionSecret = process.env.SESSION_SECRET;
+if (isProduction && !sessionSecret) {
+  throw new Error("SESSION_SECRET environment variable is required in production");
+}
+
 app.use(session({
-  secret: process.env.SESSION_SECRET || "company-portal-secret-key-change-in-production",
+  secret: sessionSecret || "dev-only-session-secret-not-for-production",
   resave: false,
   saveUninitialized: false,
   cookie: {
