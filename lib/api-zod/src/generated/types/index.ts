@@ -13,6 +13,7 @@ export * from "./createConversationBody";
 export * from "./createDepartmentBody";
 export * from "./createDocumentBody";
 export * from "./createObjectiveBody";
+export * from "./createUserBody";
 export * from "./department";
 export * from "./document";
 export * from "./documentType";

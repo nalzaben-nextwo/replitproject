@@ -113,6 +113,21 @@ export const ListUsersResponseItem = zod.object({
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
 
 /**
+ * @summary Create a new user (admin provisioning)
+ */
+export const createUserBodyUsernameMin = 3;
+
+export const createUserBodyPasswordMin = 6;
+
+export const CreateUserBody = zod.object({
+  username: zod.string().min(createUserBodyUsernameMin),
+  email: zod.string().email(),
+  password: zod.string().min(createUserBodyPasswordMin),
+  role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
+  departmentId: zod.number().nullish(),
+});
+
+/**
  * @summary Get user by ID
  */
 export const GetUserParams = zod.object({

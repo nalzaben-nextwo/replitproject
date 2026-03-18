@@ -34,8 +34,8 @@ export function Login() {
       await loginMutation.mutateAsync({ data });
       // reload page to trigger auth context refresh
       window.location.href = import.meta.env.BASE_URL;
-    } catch (err: any) {
-      setError(err.message || "Failed to enter the realm.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to enter the realm.");
     }
   };
 

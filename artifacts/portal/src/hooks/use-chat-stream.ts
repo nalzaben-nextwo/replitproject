@@ -88,9 +88,9 @@ export function useChatStream(conversationId: number) {
           }
         }
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error("Chat error:", err);
-      setError(err.message || "Failed to communicate with AI.");
+      setError(err instanceof Error ? err.message : "Failed to communicate with AI.");
     } finally {
       setIsStreaming(false);
     }

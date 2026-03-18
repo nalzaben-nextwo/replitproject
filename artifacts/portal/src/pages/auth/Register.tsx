@@ -34,8 +34,8 @@ export function Register() {
       const res = await registerMutation.mutateAsync({ data });
       // Pass email via query string for the verify page
       setLocation(`/verify?email=${encodeURIComponent(data.email)}&dev_otp=${res.otp || ''}`);
-    } catch (err: any) {
-      setError(err.message || "Failed to join.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to join.");
     }
   };
 

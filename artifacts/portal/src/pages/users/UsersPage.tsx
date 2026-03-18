@@ -1,55 +1,91 @@
 import React, { useState } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
 import { 
-  useListUsers, useUpdateUser, useDeleteUser, useListDepartments, UserRole 
+  useListUsers, useCreateUser, useUpdateUser, useDeleteUser, useListDepartments, UserRole,
+  type User
 } from "@workspace/api-client-react";
-import { Loader2, ShieldAlert, Trash2, Edit, ShieldCheck, User as UserIcon } from "lucide-react";
+import { Loader2, ShieldAlert, Trash2, Edit, ShieldCheck, User as UserIcon, Plus } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
 import { cn } from "@/lib/utils";
 
-const userSchema = z.object({
+const editUserSchema = z.object({
   role: z.enum([UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.EMPLOYEE]),
   departmentId: z.coerce.number().optional().nullable(),
   isVerified: z.boolean()
+});
+
+const createUserSchema = z.object({
+  username: z.string().min(3, "Username must be at least 3 characters"),
+  email: z.string().email("Valid email required"),
+  password: z.string().min(6, "Password must be at least 6 characters"),
+  role: z.enum([UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.EMPLOYEE]),
+  departmentId: z.coerce.number().optional().nullable(),
 });
 
 export function UsersPage() {
   const { user: currentUser } = useAuth();
   const isAdmin = currentUser?.role === "SUPER_ADMIN";
   
-  // Managers only see their dept users
   const deptFilter = !isAdmin && currentUser?.departmentId ? currentUser.departmentId : undefined;
   
   const { data: users, isLoading, refetch } = useListUsers({ departmentId: deptFilter });
   const { data: departments } = useListDepartments();
   
+  const createMutation = useCreateUser();
   const updateMutation = useUpdateUser();
   const deleteMutation = useDeleteUser();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingUser, setEditingUser] = useState<any>(null);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState<User | null>(null);
 
-  const { register, handleSubmit, reset } = useForm<z.infer<typeof userSchema>>({
-    resolver: zodResolver(userSchema)
+  const { register, handleSubmit, reset } = useForm<z.infer<typeof editUserSchema>>({
+    resolver: zodResolver(editUserSchema)
   });
 
-  const openEdit = (u: any) => {
+  const createForm = useForm<z.infer<typeof createUserSchema>>({
+    resolver: zodResolver(createUserSchema)
+  });
+
+  const openCreate = () => {
+    createForm.reset({
+      username: "",
+      email: "",
+      password: "",
+      role: UserRole.EMPLOYEE,
+      departmentId: currentUser?.departmentId || null,
+    });
+    setIsCreateModalOpen(true);
+  };
+
+  const openEdit = (u: User) => {
     setEditingUser(u);
     reset({
-      role: u.role,
+      role: u.role as z.infer<typeof editUserSchema>["role"],
       departmentId: u.departmentId || null,
       isVerified: u.isVerified
     });
     setIsModalOpen(true);
   };
 
-  const onSubmit = async (data: z.infer<typeof userSchema>) => {
+  const onSubmit = async (data: z.infer<typeof editUserSchema>) => {
+    if (!editingUser) return;
     try {
       await updateMutation.mutateAsync({ id: editingUser.id, data });
       setIsModalOpen(false);
+      refetch();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const onCreateSubmit = async (data: z.infer<typeof createUserSchema>) => {
+    try {
+      await createMutation.mutateAsync({ data });
+      setIsCreateModalOpen(false);
       refetch();
     } catch (err) {
       console.error(err);
@@ -67,9 +103,14 @@ export function UsersPage() {
 
   return (
     <div className="space-y-6 animate-in fade-in">
-      <div className="border-b border-border/50 pb-4">
-        <h1 className="text-3xl font-display glow-text-primary">Guild Members</h1>
-        <p className="text-sm text-muted-foreground uppercase tracking-widest mt-1">Manage Ranks & Factions</p>
+      <div className="flex justify-between items-center border-b border-border/50 pb-4">
+        <div>
+          <h1 className="text-3xl font-display glow-text-primary">Guild Members</h1>
+          <p className="text-sm text-muted-foreground uppercase tracking-widest mt-1">Manage Ranks & Factions</p>
+        </div>
+        <button onClick={openCreate} className="rpg-button flex items-center gap-2 hover:text-primary">
+          <Plus size={16} /> Recruit Hero
+        </button>
       </div>
 
       <div className="rpg-panel overflow-x-auto">
@@ -165,6 +206,56 @@ export function UsersPage() {
             <button type="button" onClick={() => setIsModalOpen(false)} className="rpg-button">Cancel</button>
             <button type="submit" disabled={updateMutation.isPending} className="rpg-button rpg-button-primary">
               {updateMutation.isPending ? "Updating..." : "Confirm Changes"}
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal isOpen={isCreateModalOpen} onClose={() => setIsCreateModalOpen(false)} title="Recruit New Hero">
+        <form onSubmit={createForm.handleSubmit(onCreateSubmit)} className="space-y-4">
+          <div>
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Hero Name</label>
+            <input {...createForm.register("username")} className="rpg-input" placeholder="Enter username" />
+            {createForm.formState.errors.username && <p className="text-destructive text-xs mt-1">{createForm.formState.errors.username.message}</p>}
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Arcane Mail (Email)</label>
+            <input {...createForm.register("email")} type="email" className="rpg-input" placeholder="hero@company.com" />
+            {createForm.formState.errors.email && <p className="text-destructive text-xs mt-1">{createForm.formState.errors.email.message}</p>}
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Secret Passphrase</label>
+            <input {...createForm.register("password")} type="password" className="rpg-input" placeholder="Min 6 characters" />
+            {createForm.formState.errors.password && <p className="text-destructive text-xs mt-1">{createForm.formState.errors.password.message}</p>}
+          </div>
+
+          <div>
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Rank</label>
+            <select {...createForm.register("role")} className="rpg-input bg-card appearance-none">
+              <option value={UserRole.EMPLOYEE}>Employee (Initiate)</option>
+              <option value={UserRole.MANAGER}>Manager (Captain)</option>
+              {isAdmin && <option value={UserRole.SUPER_ADMIN}>Super Admin (Guildmaster)</option>}
+            </select>
+          </div>
+
+          {isAdmin && (
+            <div>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Faction (Department)</label>
+              <select {...createForm.register("departmentId")} className="rpg-input bg-card appearance-none">
+                <option value="">Unaligned</option>
+                {departments?.map(d => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+            <button type="button" onClick={() => setIsCreateModalOpen(false)} className="rpg-button">Cancel</button>
+            <button type="submit" disabled={createMutation.isPending} className="rpg-button rpg-button-primary">
+              {createMutation.isPending ? "Summoning..." : "Summon Hero"}
             </button>
           </div>
         </form>

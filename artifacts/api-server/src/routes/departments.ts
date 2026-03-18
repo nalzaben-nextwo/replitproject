@@ -1,22 +1,27 @@
 import { Router, type IRouter } from "express";
-import { db, departmentsTable } from "@workspace/db";
+import { db, departmentsTable, type Department } from "@workspace/db";
 import { CreateDepartmentBody, UpdateDepartmentBody } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 
 const router: IRouter = Router();
 
+function formatDepartment(d: Department) {
+  return {
+    id: d.id,
+    name: d.name,
+    description: d.description,
+    createdAt: d.createdAt.toISOString(),
+  };
+}
+
 router.get("/departments", requireAuth, async (_req, res) => {
   try {
     const departments = await db.select().from(departmentsTable);
-    res.json(departments.map(d => ({
-      id: d.id,
-      name: d.name,
-      description: d.description,
-      createdAt: d.createdAt.toISOString(),
-    })));
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    res.json(departments.map(formatDepartment));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
@@ -28,14 +33,10 @@ router.post("/departments", requireAuth, requireRole("SUPER_ADMIN"), async (req,
       description: body.description,
     }).returning();
 
-    res.status(201).json({
-      id: department.id,
-      name: department.name,
-      description: department.description,
-      createdAt: department.createdAt.toISOString(),
-    });
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
+    res.status(201).json(formatDepartment(department));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 
@@ -47,14 +48,10 @@ router.get("/departments/:id", requireAuth, async (req, res) => {
       res.status(404).json({ message: "Department not found" });
       return;
     }
-    res.json({
-      id: department.id,
-      name: department.name,
-      description: department.description,
-      createdAt: department.createdAt.toISOString(),
-    });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+    res.json(formatDepartment(department));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 
@@ -63,7 +60,7 @@ router.patch("/departments/:id", requireAuth, requireRole("SUPER_ADMIN"), async 
     const id = Number(req.params.id);
     const body = UpdateDepartmentBody.parse(req.body);
 
-    const updateData: any = {};
+    const updateData: Partial<Pick<Department, "name" | "description">> = {};
     if (body.name !== undefined) updateData.name = body.name;
     if (body.description !== undefined) updateData.description = body.description;
 
@@ -73,14 +70,10 @@ router.patch("/departments/:id", requireAuth, requireRole("SUPER_ADMIN"), async 
       return;
     }
 
-    res.json({
-      id: updated.id,
-      name: updated.name,
-      description: updated.description,
-      createdAt: updated.createdAt.toISOString(),
-    });
-  } catch (error: any) {
-    res.status(400).json({ message: error.message });
+    res.json(formatDepartment(updated));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 
@@ -93,8 +86,9 @@ router.delete("/departments/:id", requireAuth, requireRole("SUPER_ADMIN"), async
       return;
     }
     res.json({ message: "Department deleted" });
-  } catch (error: any) {
-    res.status(500).json({ message: error.message });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
   }
 });
 

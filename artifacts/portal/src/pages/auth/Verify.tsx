@@ -33,8 +33,8 @@ export function Verify() {
       setError("");
       await verifyMutation.mutateAsync({ data: { email, code: data.code } });
       window.location.href = import.meta.env.BASE_URL;
-    } catch (err: any) {
-      setError(err.message || "Invalid magic code.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Invalid magic code.");
     }
   };
 

@@ -63,6 +63,16 @@ export interface UserResponse {
   user: User;
 }
 
+export interface CreateUserBody {
+  /** @minLength 3 */
+  username: string;
+  email: string;
+  /** @minLength 6 */
+  password: string;
+  role: UserRole;
+  departmentId?: number | null;
+}
+
 export interface UpdateUserBody {
   role?: UserRole;
   departmentId?: number | null;

@@ -21,7 +21,7 @@ export function DepartmentsPage() {
   const deleteMutation = useDeleteDepartment();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingDept, setEditingDept] = useState<any>(null);
+  const [editingDept, setEditingDept] = useState<{ id: number; name: string; description?: string | null } | null>(null);
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<z.infer<typeof deptSchema>>({
     resolver: zodResolver(deptSchema)
@@ -33,7 +33,7 @@ export function DepartmentsPage() {
     setIsModalOpen(true);
   };
 
-  const openEdit = (dept: any) => {
+  const openEdit = (dept: { id: number; name: string; description?: string | null }) => {
     setEditingDept(dept);
     reset({ name: dept.name, description: dept.description || "" });
     setIsModalOpen(true);

@@ -1,11 +1,18 @@
 import { Router, type IRouter } from "express";
 import { db, usersTable, type User } from "@workspace/db";
-import { UpdateUserBody } from "@workspace/api-zod";
+import { CreateUserBody, UpdateUserBody } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import crypto from "crypto";
 import "../types";
 
 const router: IRouter = Router();
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
 
 function formatUser(user: User) {
   return {
@@ -41,6 +48,49 @@ router.get("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Internal server error";
     res.status(500).json({ message });
+  }
+});
+
+router.post("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const body = CreateUserBody.parse(req.body);
+    const currentUser = req.user!;
+
+    if (currentUser.role === "MANAGER") {
+      if (body.role === "SUPER_ADMIN") {
+        res.status(403).json({ message: "Managers cannot create Super Admin users" });
+        return;
+      }
+      if (body.departmentId && body.departmentId !== currentUser.departmentId) {
+        res.status(403).json({ message: "Managers can only create users in their own department" });
+        return;
+      }
+      if (!body.departmentId) {
+        body.departmentId = currentUser.departmentId;
+      }
+    }
+
+    const existing = await db.select().from(usersTable).where(eq(usersTable.email, body.email)).limit(1);
+    if (existing.length > 0) {
+      res.status(400).json({ message: "Email already in use" });
+      return;
+    }
+
+    const passwordHash = hashPassword(body.password);
+
+    const [newUser] = await db.insert(usersTable).values({
+      username: body.username,
+      email: body.email,
+      passwordHash,
+      role: body.role as User["role"],
+      departmentId: body.departmentId ?? null,
+      isVerified: true,
+    }).returning();
+
+    res.status(201).json(formatUser(newUser));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
   }
 });
 

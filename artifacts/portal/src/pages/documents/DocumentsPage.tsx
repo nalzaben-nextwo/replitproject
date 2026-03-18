@@ -34,7 +34,7 @@ export function DocumentsPage() {
   const deleteMutation = useDeleteDocument();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingDoc, setEditingDoc] = useState<any>(null);
+  const [editingDoc, setEditingDoc] = useState<{ id: number; title: string; content: string; type: string; departmentId: number } | null>(null);
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<z.infer<typeof docSchema>>({
     resolver: zodResolver(docSchema)
@@ -51,12 +51,12 @@ export function DocumentsPage() {
     setIsModalOpen(true);
   };
 
-  const openEdit = (doc: any) => {
+  const openEdit = (doc: { id: number; title: string; content: string; type: string; departmentId: number }) => {
     setEditingDoc(doc);
     reset({
       title: doc.title,
       content: doc.content,
-      type: doc.type,
+      type: doc.type as "POLICY" | "PROCEDURE",
       departmentId: doc.departmentId
     });
     setIsModalOpen(true);
