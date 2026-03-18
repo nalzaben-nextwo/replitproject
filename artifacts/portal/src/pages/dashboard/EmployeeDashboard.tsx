@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
 import { useListObjectives, useUpdateObjective, useGetDepartment, type Objective } from "@workspace/api-client-react";
 import { RPGProgressBar } from "@/components/RPGProgressBar";
-import { Loader2, Trophy, Flame, Pencil, Check, X } from "lucide-react";
+import { Loader2, TrendingUp, Briefcase, Pencil, Check, X } from "lucide-react";
 import { Link } from "wouter";
 
 export function EmployeeDashboard() {
@@ -55,7 +55,7 @@ export function EmployeeDashboard() {
   const renderObjectiveRow = (obj: Objective, type: "health" | "xp") => (
     <div key={obj.id} className="space-y-2">
       <div className="flex items-center justify-between">
-        <span className="text-sm font-bold text-foreground">{obj.title}</span>
+        <span className="text-sm font-semibold text-foreground">{obj.title}</span>
         {editingId === obj.id ? (
           <div className="flex items-center gap-2">
             <input
@@ -103,32 +103,32 @@ export function EmployeeDashboard() {
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       
       <div className="rpg-panel p-8 relative overflow-hidden bg-gradient-to-br from-card to-background">
-        <div className="absolute right-0 top-0 opacity-10 pointer-events-none scale-150 -translate-y-1/4 translate-x-1/4">
-          <Trophy size={400} />
+        <div className="absolute right-0 top-0 opacity-[0.04] pointer-events-none scale-150 -translate-y-1/4 translate-x-1/4">
+          <TrendingUp size={400} />
         </div>
         
         <div className="relative z-10">
-          <h1 className="text-4xl font-display text-white mb-2">Welcome, <span className="glow-text-primary">{user?.username}</span></h1>
-          <p className="text-muted-foreground flex items-center gap-2 font-bold tracking-wide uppercase text-sm">
-            <Flame className="text-accent w-4 h-4" /> 
-            {department?.name || "Unaligned"} Faction
+          <h1 className="text-4xl font-display text-white mb-2">Welcome, <span className="text-primary">{user?.username}</span></h1>
+          <p className="text-muted-foreground flex items-center gap-2 font-semibold tracking-wide uppercase text-sm">
+            <Briefcase className="text-primary w-4 h-4" /> 
+            {department?.name || "Unassigned"} Department
           </p>
 
           <div className="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-black/40 border border-white/5 rounded-lg p-4 text-center">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Quests Completed</p>
-              <p className="text-3xl font-display glow-text-accent">{completedCount} <span className="text-muted-foreground text-xl">/ {totalCount}</span></p>
+            <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Completed</p>
+              <p className="text-3xl font-display text-accent">{completedCount} <span className="text-muted-foreground text-xl">/ {totalCount}</span></p>
             </div>
-            <div className="bg-black/40 border border-white/5 rounded-lg p-4 text-center">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">KPIs Tracked</p>
-              <p className="text-3xl font-display glow-text-secondary">{kpis.length}</p>
+            <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">KPIs Tracked</p>
+              <p className="text-3xl font-display text-primary">{kpis.length}</p>
             </div>
-            <div className="bg-black/40 border border-white/5 rounded-lg p-4 text-center">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">OKRs Active</p>
-              <p className="text-3xl font-display glow-text-primary">{okrs.length}</p>
+            <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">OKRs Active</p>
+              <p className="text-3xl font-display text-primary">{okrs.length}</p>
             </div>
-            <div className="bg-black/40 border border-white/5 rounded-lg p-4 text-center">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Success Rate</p>
+            <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Success Rate</p>
               <p className="text-3xl font-display text-white">{totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0}%</p>
             </div>
           </div>
@@ -137,30 +137,30 @@ export function EmployeeDashboard() {
 
       <div className="grid md:grid-cols-2 gap-8">
         <div className="space-y-4">
-          <h2 className="text-2xl font-display text-white border-b border-white/10 pb-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(255,0,85,0.8)]" />
-            Vitals (KPIs)
+          <h2 className="text-2xl font-display text-white border-b border-white/[0.06] pb-2 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-primary" />
+            My KPIs
           </h2>
           
           {kpis.length === 0 ? (
-            <p className="text-muted-foreground text-sm italic">No vitals tracked currently.</p>
+            <p className="text-muted-foreground text-sm">No KPIs assigned currently.</p>
           ) : (
-            <div className="space-y-6 bg-black/20 p-6 rounded-xl border border-white/5">
+            <div className="space-y-6 bg-black/15 p-6 rounded-xl border border-white/[0.04]">
               {kpis.map(kpi => renderObjectiveRow(kpi, "health"))}
             </div>
           )}
         </div>
 
         <div className="space-y-4">
-          <h2 className="text-2xl font-display text-white border-b border-white/10 pb-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-accent shadow-[0_0_8px_rgba(255,215,0,0.8)]" />
-            Milestones (OKRs)
+          <h2 className="text-2xl font-display text-white border-b border-white/[0.06] pb-2 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-accent" />
+            My OKRs
           </h2>
           
           {okrs.length === 0 ? (
-            <p className="text-muted-foreground text-sm italic">No milestones assigned currently.</p>
+            <p className="text-muted-foreground text-sm">No OKRs assigned currently.</p>
           ) : (
-            <div className="space-y-6 bg-black/20 p-6 rounded-xl border border-white/5">
+            <div className="space-y-6 bg-black/15 p-6 rounded-xl border border-white/[0.04]">
               {okrs.map(okr => renderObjectiveRow(okr, "xp"))}
             </div>
           )}
@@ -168,8 +168,8 @@ export function EmployeeDashboard() {
       </div>
 
       <div className="text-center">
-        <Link href="/objectives" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-bold">
-          View All Quests &rarr;
+        <Link href="/objectives" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-semibold">
+          View All Objectives &rarr;
         </Link>
       </div>
     </div>

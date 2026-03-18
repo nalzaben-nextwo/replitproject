@@ -34,39 +34,35 @@ export function Verify() {
       await verifyMutation.mutateAsync({ data: { email, code: data.code } });
       window.location.href = import.meta.env.BASE_URL;
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Invalid magic code.");
+      setError(err instanceof Error ? err.message : "Invalid verification code.");
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden">
+    <div className="min-h-screen flex items-center justify-center relative overflow-hidden bg-background">
       <div className="absolute inset-0 z-0">
-        <img 
-          src={`${import.meta.env.BASE_URL}images/hero-bg.png`}
-          alt="Dark Fantasy Hall" 
-          className="w-full h-full object-cover opacity-30"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.04] via-transparent to-accent/[0.03]" />
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-primary/[0.06] rounded-full blur-[120px]" />
       </div>
 
-      <div className="rpg-panel w-full max-w-md p-8 z-10 m-4 backdrop-blur-sm bg-card/80">
+      <div className="rpg-panel w-full max-w-md p-8 z-10 m-4 backdrop-blur-sm bg-card/90">
         <div className="flex flex-col items-center mb-8 text-center">
-          <h1 className="text-3xl font-display glow-text-primary">Seal the Bond</h1>
+          <h1 className="text-3xl font-display text-foreground">Verify Email</h1>
           <p className="text-muted-foreground mt-4 text-sm leading-relaxed">
-            A raven was sent to <span className="text-foreground font-bold">{email}</span>.
-            <br/>Speak the magic words to enter.
+            A verification code was sent to <span className="text-foreground font-semibold">{email}</span>.
+            <br/>Enter it below to complete registration.
           </p>
           {devOtp && (
-            <div className="mt-4 p-3 border border-accent/30 bg-accent/5 rounded-md text-xs">
-              <p className="text-muted-foreground uppercase tracking-widest font-bold mb-1">Developer Insight</p>
-              <p className="text-accent font-mono text-lg tracking-widest">{devOtp}</p>
+            <div className="mt-4 p-3 border border-primary/20 bg-primary/5 rounded-lg text-xs">
+              <p className="text-muted-foreground uppercase tracking-widest font-semibold mb-1">Dev Mode Code</p>
+              <p className="text-primary font-mono text-lg tracking-widest">{devOtp}</p>
             </div>
           )}
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
           {error && (
-            <div className="p-3 border border-destructive/50 bg-destructive/10 text-destructive text-sm rounded-md text-center">
+            <div className="p-3 border border-destructive/50 bg-destructive/10 text-destructive text-sm rounded-lg text-center">
               {error}
             </div>
           )}
@@ -87,7 +83,7 @@ export function Verify() {
             disabled={verifyMutation.isPending}
             className="rpg-button rpg-button-primary w-full flex justify-center items-center h-12"
           >
-            {verifyMutation.isPending ? <Loader2 className="animate-spin" /> : "Awaken"}
+            {verifyMutation.isPending ? <Loader2 className="animate-spin" /> : "Verify"}
           </button>
         </form>
       </div>

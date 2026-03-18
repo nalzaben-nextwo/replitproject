@@ -2,8 +2,8 @@ import React from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth-context";
 import { 
-  Sword, Shield, Scroll, Target, Users, Building, 
-  LogOut, MessageSquare, Loader2, Sparkles
+  LayoutDashboard, FolderOpen, Target, Users, Building, 
+  LogOut, MessageSquare, Loader2, Bot
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -26,7 +26,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const navItems = [
     { 
       label: "Dashboard", 
-      icon: Sword, 
+      icon: LayoutDashboard, 
       href: "/",
       show: true 
     },
@@ -43,20 +43,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
       show: user.role === "SUPER_ADMIN" || user.role === "MANAGER" 
     },
     { 
-      label: "Guild Lore", // Documents
-      icon: Scroll, 
+      label: "Documents",
+      icon: FolderOpen, 
       href: "/documents",
       show: true 
     },
     { 
-      label: "Quests", // Objectives
+      label: "Objectives",
       icon: Target, 
       href: "/objectives",
       show: true 
     },
     { 
-      label: "Oracle", // AI Chat
-      icon: Sparkles, 
+      label: "AI Assistant",
+      icon: Bot, 
       href: "/chat",
       show: true 
     }
@@ -64,21 +64,22 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-background">
-      {/* Sidebar */}
       <aside className="w-full md:w-64 bg-card border-r border-border/50 flex flex-col shrink-0 relative z-20">
-        <div className="p-6 border-b border-border/50 flex items-center gap-3">
+        <div className="p-5 border-b border-border/50 flex items-center gap-3">
           <img 
-            src={`${import.meta.env.BASE_URL}images/logo.png`} 
-            alt="Logo" 
-            className="w-10 h-10 object-contain drop-shadow-[0_0_8px_rgba(0,255,255,0.5)]"
+            src={`${import.meta.env.BASE_URL}images/nextwo-logo.jpg`} 
+            alt="Nextwo" 
+            className="w-9 h-9 object-contain rounded-lg"
           />
           <div>
-            <h1 className="font-display font-bold text-lg glow-text-primary leading-tight">Nexus</h1>
-            <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold">Guild Portal</p>
+            <h1 className="font-display font-bold text-lg leading-tight">
+              <span className="text-primary">Nex</span><span className="text-secondary">two</span>
+            </h1>
+            <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-semibold">Portal</p>
           </div>
         </div>
 
-        <div className="p-4 flex-1 flex flex-col gap-2 overflow-y-auto">
+        <div className="p-3 flex-1 flex flex-col gap-1 overflow-y-auto">
           {navItems.filter(i => i.show).map((item) => {
             const isActive = location === item.href;
             return (
@@ -86,42 +87,39 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 key={item.href} 
                 href={item.href}
                 className={cn(
-                  "flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-300 font-bold text-sm tracking-wide group",
+                  "flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all duration-200 font-medium text-sm group",
                   isActive 
-                    ? "bg-primary/10 text-primary border border-primary/20 shadow-[inset_0_0_20px_rgba(0,255,255,0.05)]" 
-                    : "text-muted-foreground hover:bg-white/5 hover:text-foreground"
+                    ? "bg-primary/10 text-primary border border-primary/15" 
+                    : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
                 )}
               >
-                <item.icon className={cn("w-5 h-5", isActive ? "text-primary drop-shadow-[0_0_5px_rgba(0,255,255,0.8)]" : "group-hover:text-primary")} />
+                <item.icon className={cn("w-[18px] h-[18px]", isActive ? "text-primary" : "group-hover:text-primary/70")} />
                 {item.label}
               </Link>
             );
           })}
         </div>
 
-        <div className="p-4 border-t border-border/50 bg-black/20">
-          <div className="flex items-center gap-3 mb-4 px-2">
-            <img 
-              src={`${import.meta.env.BASE_URL}images/avatar-default.png`} 
-              alt="Avatar" 
-              className="w-10 h-10 rounded-full border border-primary/30 shadow-[0_0_10px_rgba(0,255,255,0.2)] object-cover"
-            />
+        <div className="p-4 border-t border-border/50 bg-black/15">
+          <div className="flex items-center gap-3 mb-3 px-2">
+            <div className="w-9 h-9 rounded-full bg-primary/15 border border-primary/20 flex items-center justify-center text-primary font-display font-bold text-sm">
+              {user.username.charAt(0).toUpperCase()}
+            </div>
             <div className="overflow-hidden">
-              <p className="text-sm font-bold text-foreground truncate">{user.username}</p>
-              <p className="text-[10px] uppercase tracking-widest text-primary font-display">{user.role.replace('_', ' ')}</p>
+              <p className="text-sm font-semibold text-foreground truncate">{user.username}</p>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium">{user.role.replace('_', ' ')}</p>
             </div>
           </div>
           <button 
             onClick={logout}
-            className="flex items-center gap-2 w-full px-4 py-2 text-sm text-destructive hover:bg-destructive/10 rounded-lg transition-colors font-bold tracking-wide"
+            className="flex items-center gap-2 w-full px-4 py-2 text-sm text-destructive hover:bg-destructive/10 rounded-lg transition-colors font-medium"
           >
             <LogOut className="w-4 h-4" />
-            Abandon Quest
+            Sign Out
           </button>
         </div>
       </aside>
 
-      {/* Main Content */}
       <main className="flex-1 overflow-y-auto relative z-10 pb-20 md:pb-0">
         <div className="max-w-6xl mx-auto p-4 md:p-8">
           {children}

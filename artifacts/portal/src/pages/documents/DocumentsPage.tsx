@@ -4,7 +4,7 @@ import {
   useListDocuments, useCreateDocument, useUpdateDocument, useDeleteDocument,
   useListDepartments, DocumentType
 } from "@workspace/api-client-react";
-import { Loader2, Plus, BookOpen, Trash2, Edit } from "lucide-react";
+import { Loader2, Plus, FileText, Trash2, Edit } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -23,7 +23,6 @@ export function DocumentsPage() {
   const isManager = user?.role === "MANAGER";
   const canEdit = isAdmin || isManager;
 
-  // Managers only see their dept docs, Employees only see theirs, Admins see all
   const deptFilter = !isAdmin && user?.departmentId ? user.departmentId : undefined;
   
   const { data: documents, isLoading, refetch } = useListDocuments({ departmentId: deptFilter });
@@ -77,7 +76,7 @@ export function DocumentsPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (confirm("Destroy this scroll permanently?")) {
+    if (confirm("Delete this document permanently?")) {
       await deleteMutation.mutateAsync({ id });
       refetch();
     }
@@ -89,33 +88,33 @@ export function DocumentsPage() {
     <div className="space-y-6 animate-in fade-in duration-500">
       <div className="flex justify-between items-center border-b border-border/50 pb-4">
         <div>
-          <h1 className="text-3xl font-display glow-text-primary">Guild Lore</h1>
+          <h1 className="text-3xl font-display text-primary">Documents</h1>
           <p className="text-sm text-muted-foreground uppercase tracking-widest mt-1">Policies & Procedures</p>
         </div>
         {canEdit && (
-          <button onClick={openCreate} className="rpg-button flex items-center gap-2 hover:text-primary">
-            <Plus size={16} /> Forge Scroll
+          <button onClick={openCreate} className="rpg-button rpg-button-primary flex items-center gap-2">
+            <Plus size={16} /> New Document
           </button>
         )}
       </div>
 
       <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
         {documents?.map(doc => (
-          <div key={doc.id} className="rpg-panel p-6 flex flex-col hover:border-primary/30 transition-colors group">
+          <div key={doc.id} className="rpg-panel p-6 flex flex-col hover:border-primary/20 transition-colors group">
             <div className="flex justify-between items-start mb-4">
-              <div className="bg-primary/10 p-3 rounded-lg border border-primary/20">
-                <BookOpen className="text-primary w-6 h-6 drop-shadow-[0_0_8px_rgba(0,255,255,0.8)]" />
+              <div className="bg-primary/10 p-3 rounded-xl border border-primary/15">
+                <FileText className="text-primary w-6 h-6" />
               </div>
               {canEdit && (
                 <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <button onClick={() => openEdit(doc)} className="text-muted-foreground hover:text-accent p-1"><Edit size={16}/></button>
+                  <button onClick={() => openEdit(doc)} className="text-muted-foreground hover:text-primary p-1"><Edit size={16}/></button>
                   <button onClick={() => handleDelete(doc.id)} className="text-muted-foreground hover:text-destructive p-1"><Trash2 size={16}/></button>
                 </div>
               )}
             </div>
             
             <div className="mb-2">
-              <span className="text-[10px] uppercase tracking-widest px-2 py-0.5 rounded bg-white/5 text-muted-foreground border border-white/10 mr-2">
+              <span className="text-[10px] uppercase tracking-widest px-2 py-0.5 rounded bg-white/[0.04] text-muted-foreground border border-white/[0.06] mr-2">
                 {doc.type}
               </span>
             </div>
@@ -123,7 +122,7 @@ export function DocumentsPage() {
             <h3 className="font-display font-bold text-lg text-white mb-2">{doc.title}</h3>
             <p className="text-sm text-muted-foreground line-clamp-3 mb-4 flex-1">{doc.content}</p>
             
-            <div className="text-xs font-mono text-muted-foreground/50 mt-auto pt-4 border-t border-white/5">
+            <div className="text-xs font-mono text-muted-foreground/50 mt-auto pt-4 border-t border-white/[0.04]">
               Dept ID: {doc.departmentId} | Created: {new Date(doc.createdAt).toLocaleDateString()}
             </div>
           </div>
@@ -131,12 +130,12 @@ export function DocumentsPage() {
 
         {documents?.length === 0 && (
           <div className="col-span-full py-12 text-center text-muted-foreground border border-dashed border-border/50 rounded-xl">
-            No lore scrolls have been transcribed yet.
+            No documents have been created yet.
           </div>
         )}
       </div>
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingDoc ? "Edit Scroll" : "Forge Scroll"}>
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingDoc ? "Edit Document" : "New Document"}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
             <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Title</label>
@@ -154,9 +153,9 @@ export function DocumentsPage() {
 
           {isAdmin && (
             <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Faction (Department)</label>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Department</label>
               <select {...register("departmentId")} className="rpg-input bg-card appearance-none">
-                <option value="">Select Faction...</option>
+                <option value="">Select Department...</option>
                 {departments?.map(d => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -171,10 +170,10 @@ export function DocumentsPage() {
             {errors.content && <p className="text-destructive text-xs mt-1">{errors.content.message}</p>}
           </div>
 
-          <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
+          <div className="flex justify-end gap-3 pt-4 border-t border-white/[0.06]">
             <button type="button" onClick={() => setIsModalOpen(false)} className="rpg-button">Cancel</button>
             <button type="submit" disabled={createMutation.isPending || updateMutation.isPending} className="rpg-button rpg-button-primary">
-              {(createMutation.isPending || updateMutation.isPending) ? "Transcribing..." : "Seal Scroll"}
+              {(createMutation.isPending || updateMutation.isPending) ? "Saving..." : "Save Document"}
             </button>
           </div>
         </form>

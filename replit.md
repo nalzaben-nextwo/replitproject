@@ -25,7 +25,7 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 artifacts-monorepo/
 ├── artifacts/
 │   ├── api-server/         # Express API server (auth, CRUD, AI chat)
-│   ├── portal/             # React Vite frontend (RPG-themed company portal)
+│   ├── portal/             # React Vite frontend (Nextwo-branded company portal)
 │   └── mockup-sandbox/     # Component preview server
 ├── lib/
 │   ├── api-spec/           # OpenAPI spec + Orval codegen config
@@ -42,16 +42,23 @@ artifacts-monorepo/
 └── package.json
 ```
 
-## Application: Nexus Portal
+## Application: Nextwo Portal
 
-Internal company portal with dark fantasy RPG theme ("Nexus Portal").
+Internal company portal branded as **Nextwo** (matching nextwo.com design).
+
+### Design
+- **Brand**: Nextwo logo (NT mark), "Nex" in blue + "two" in grey
+- **Fonts**: Manrope (display/headings), Outfit (body text)
+- **Colors**: Dark navy background (#0f1825), steel blue primary (#4EA8C8), grey secondary, teal accent
+- **Style**: Modern corporate dark theme with subtle gradients, rounded cards, clean shadows
+- **Gamification**: Progress bars with smooth animations and confetti on completion (KPI/OKR tracking)
 
 ### Features
 - **Auth**: Email/password login with scrypt hashing, express-session, OTP email verification (dev: OTP returned in response)
 - **RBAC**: Three roles — SUPER_ADMIN (global access), MANAGER (department-scoped), EMPLOYEE (own data only)
-- **Gamified Dashboard**: RPG-styled KPI/OKR tracking with health/XP progress bars, confetti animations on completion, level badges
+- **Dashboard**: Role-specific dashboards with KPI/OKR progress bars, stat cards, completion rates
 - **Documents**: Department document management (policies & procedures)
-- **AI Chat (Oracle)**: OpenAI-powered chat with SSE streaming via Replit AI Integrations
+- **AI Chat**: OpenAI-powered chat with SSE streaming via Replit AI Integrations
 - **User Management**: Role-based user CRUD (admin/manager only)
 - **Department Management**: Admin-only department CRUD
 
@@ -68,12 +75,12 @@ Internal company portal with dark fantasy RPG theme ("Nexus Portal").
 
 ### Frontend Routes
 - `/login`, `/register`, `/verify` — Auth pages
-- `/` — Dashboard (gamified KPI/OKR view)
-- `/documents` — Guild Lore (all roles)
-- `/objectives` — Quests (admin/manager)
+- `/` — Dashboard (role-specific KPI/OKR view)
+- `/documents` — Documents (all roles)
+- `/objectives` — Objectives (all roles, employees see "My Objectives")
 - `/departments` — Departments (admin only)
 - `/users` — User management (admin/manager)
-- `/chat` — Oracle AI chat (all roles)
+- `/chat` — AI Assistant chat (all roles)
 
 ### Database Schema (PostgreSQL + Drizzle)
 - `departments` — id, name, description
@@ -103,10 +110,11 @@ Every package extends `tsconfig.base.json` which sets `composite: true`. The roo
 - Session cookies use `sameSite: "lax"`, `secure` based on NODE_ENV
 - OTP is only returned in API response in development mode
 - Managers cannot change user roles or department assignments (RBAC hardened)
+- Manager objective create/update validates assignedUserId belongs to same department
 - OpenAI uses env vars `AI_INTEGRATIONS_OPENAI_BASE_URL` and `AI_INTEGRATIONS_OPENAI_API_KEY` (auto-set by Replit)
 - Model: `gpt-5.2`
 - custom-fetch includes `credentials: "include"` for session cookie support
-- Frontend uses RPG theming: neon cyan glows, runic backgrounds, fantasy fonts
+- Frontend uses Nextwo corporate branding: dark navy, steel blue accents, Manrope/Outfit fonts
 
 ## Packages
 
@@ -114,7 +122,7 @@ Every package extends `tsconfig.base.json` which sets `composite: true`. The roo
 Express 5 API server with auth, RBAC middleware, CRUD routes, and OpenAI streaming chat.
 
 ### `artifacts/portal` (`@workspace/portal`)
-React Vite frontend with dark fantasy RPG theme, gamified dashboard, and role-based navigation.
+React Vite frontend with Nextwo branding, gamified dashboard, and role-based navigation.
 
 ### `lib/db` (`@workspace/db`)
 Database layer using Drizzle ORM with PostgreSQL.

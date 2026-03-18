@@ -22,7 +22,6 @@ export function Login() {
     resolver: zodResolver(loginSchema),
   });
 
-  // Redirect if already logged in
   if (!isLoading && user) {
     setLocation("/");
     return null;
@@ -32,56 +31,52 @@ export function Login() {
     try {
       setError("");
       await loginMutation.mutateAsync({ data });
-      // reload page to trigger auth context refresh
       window.location.href = import.meta.env.BASE_URL;
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to enter the realm.");
+      setError(err instanceof Error ? err.message : "Login failed. Please try again.");
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden">
-      {/* Background Image */}
+    <div className="min-h-screen flex items-center justify-center relative overflow-hidden bg-background">
       <div className="absolute inset-0 z-0">
-        <img 
-          src={`${import.meta.env.BASE_URL}images/hero-bg.png`}
-          alt="Dark Fantasy Hall" 
-          className="w-full h-full object-cover opacity-30"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/80 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-br from-primary/[0.04] via-transparent to-accent/[0.03]" />
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-primary/[0.06] rounded-full blur-[120px]" />
       </div>
 
-      <div className="rpg-panel w-full max-w-md p-8 z-10 m-4 backdrop-blur-sm bg-card/80">
+      <div className="rpg-panel w-full max-w-md p-8 z-10 m-4 backdrop-blur-sm bg-card/90">
         <div className="flex flex-col items-center mb-8">
           <img 
-            src={`${import.meta.env.BASE_URL}images/logo.png`} 
-            alt="Logo" 
-            className="w-20 h-20 mb-4 drop-shadow-[0_0_15px_rgba(0,255,255,0.6)]"
+            src={`${import.meta.env.BASE_URL}images/nextwo-logo.jpg`} 
+            alt="Nextwo" 
+            className="w-20 h-20 mb-5 rounded-2xl shadow-lg"
           />
-          <h1 className="text-3xl font-display glow-text-primary text-center">Nexus Portal</h1>
-          <p className="text-muted-foreground mt-2 text-sm tracking-widest uppercase">Enter your credentials</p>
+          <h1 className="text-3xl font-display text-center">
+            <span className="text-primary">Nex</span><span className="text-secondary">two</span> <span className="text-foreground">Portal</span>
+          </h1>
+          <p className="text-muted-foreground mt-2 text-sm tracking-wide">Sign in to your account</p>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+        <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
           {error && (
-            <div className="p-3 border border-destructive/50 bg-destructive/10 text-destructive text-sm rounded-md text-center">
+            <div className="p-3 border border-destructive/50 bg-destructive/10 text-destructive text-sm rounded-lg text-center">
               {error}
             </div>
           )}
           
-          <div className="space-y-2">
-            <label className="text-xs uppercase tracking-widest text-muted-foreground font-bold ml-1">Email Scroll</label>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-widest text-muted-foreground font-semibold ml-1">Email</label>
             <input 
               {...register("email")}
               type="email" 
               className="rpg-input"
-              placeholder="mage@guild.com"
+              placeholder="you@nextwo.com"
             />
             {errors.email && <p className="text-destructive text-xs mt-1 ml-1">{errors.email.message}</p>}
           </div>
 
-          <div className="space-y-2">
-            <label className="text-xs uppercase tracking-widest text-muted-foreground font-bold ml-1">Secret Word</label>
+          <div className="space-y-1.5">
+            <label className="text-xs uppercase tracking-widest text-muted-foreground font-semibold ml-1">Password</label>
             <input 
               {...register("password")}
               type="password" 
@@ -96,13 +91,13 @@ export function Login() {
             disabled={loginMutation.isPending}
             className="rpg-button rpg-button-primary w-full flex justify-center items-center h-12"
           >
-            {loginMutation.isPending ? <Loader2 className="animate-spin" /> : "Enter Realm"}
+            {loginMutation.isPending ? <Loader2 className="animate-spin" /> : "Sign In"}
           </button>
         </form>
 
         <div className="mt-6 text-center">
           <p className="text-sm text-muted-foreground">
-            A new recruit? <Link href="/register" className="text-primary hover:text-primary/80 font-bold transition-colors">Join the Guild</Link>
+            New here? <Link href="/register" className="text-primary hover:text-primary/80 font-semibold transition-colors">Create Account</Link>
           </p>
         </div>
       </div>

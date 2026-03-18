@@ -96,7 +96,7 @@ export function UsersPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (confirm("Banish this soul from the guild?")) {
+    if (confirm("Remove this member permanently?")) {
       await deleteMutation.mutateAsync({ id });
       refetch();
     }
@@ -108,11 +108,11 @@ export function UsersPage() {
     <div className="space-y-6 animate-in fade-in">
       <div className="flex justify-between items-center border-b border-border/50 pb-4">
         <div>
-          <h1 className="text-3xl font-display glow-text-primary">Guild Members</h1>
-          <p className="text-sm text-muted-foreground uppercase tracking-widest mt-1">Manage Ranks & Factions</p>
+          <h1 className="text-3xl font-display text-primary">Team Members</h1>
+          <p className="text-sm text-muted-foreground uppercase tracking-widest mt-1">Manage Roles & Departments</p>
         </div>
-        <button onClick={openCreate} className="rpg-button flex items-center gap-2 hover:text-primary">
-          <Plus size={16} /> Recruit Hero
+        <button onClick={openCreate} className="rpg-button rpg-button-primary flex items-center gap-2">
+          <Plus size={16} /> Add Member
         </button>
       </div>
 
@@ -120,9 +120,9 @@ export function UsersPage() {
         <table className="w-full text-sm text-left">
           <thead className="text-xs uppercase tracking-widest text-muted-foreground bg-black/40 border-b border-white/5">
             <tr>
-              <th className="px-6 py-4">Hero</th>
-              <th className="px-6 py-4">Rank</th>
-              <th className="px-6 py-4">Faction</th>
+              <th className="px-6 py-4">Name</th>
+              <th className="px-6 py-4">Role</th>
+              <th className="px-6 py-4">Department</th>
               <th className="px-6 py-4">Status</th>
               <th className="px-6 py-4 text-right">Actions</th>
             </tr>
@@ -133,7 +133,7 @@ export function UsersPage() {
               return (
                 <tr key={u.id} className="hover:bg-white/[0.02] transition-colors">
                   <td className="px-6 py-4 font-bold text-foreground flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shadow-[0_0_8px_rgba(0,255,255,0.2)]">
+                    <div className="w-8 h-8 rounded-full bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
                       <UserIcon size={14} />
                     </div>
                     <div>
@@ -152,7 +152,7 @@ export function UsersPage() {
                     </span>
                   </td>
                   <td className="px-6 py-4 text-muted-foreground">
-                    {dept?.name || "Unaligned"}
+                    {dept?.name || "Unassigned"}
                   </td>
                   <td className="px-6 py-4">
                     {u.isVerified ? (
@@ -176,25 +176,25 @@ export function UsersPage() {
         </table>
       </div>
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Modify Member">
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Edit Member">
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           
           {isAdmin && (
             <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Rank</label>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Role</label>
               <select {...register("role")} className="rpg-input bg-card appearance-none">
-                <option value={UserRole.EMPLOYEE}>Employee (Initiate)</option>
-                <option value={UserRole.MANAGER}>Manager (Captain)</option>
-                <option value={UserRole.SUPER_ADMIN}>Super Admin (Guildmaster)</option>
+                <option value={UserRole.EMPLOYEE}>Employee</option>
+                <option value={UserRole.MANAGER}>Manager</option>
+                <option value={UserRole.SUPER_ADMIN}>Super Admin</option>
               </select>
             </div>
           )}
 
           {isAdmin && (
             <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Faction (Department)</label>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Department</label>
               <select {...register("departmentId")} className="rpg-input bg-card appearance-none">
-                <option value="">Unaligned</option>
+                <option value="">Unassigned</option>
                 {departments?.map(d => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -204,7 +204,7 @@ export function UsersPage() {
 
           <div className="flex items-center gap-2 mt-4 p-4 border border-white/5 rounded-lg bg-black/20">
             <input type="checkbox" {...register("isVerified")} id="verified" className="w-4 h-4 accent-primary" />
-            <label htmlFor="verified" className="text-sm font-bold tracking-wide text-foreground cursor-pointer">Seal is Verified</label>
+            <label htmlFor="verified" className="text-sm font-semibold tracking-wide text-foreground cursor-pointer">Account Verified</label>
           </div>
 
           <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
@@ -216,40 +216,40 @@ export function UsersPage() {
         </form>
       </Modal>
 
-      <Modal isOpen={isCreateModalOpen} onClose={() => setIsCreateModalOpen(false)} title="Recruit New Hero">
+      <Modal isOpen={isCreateModalOpen} onClose={() => setIsCreateModalOpen(false)} title="Add New Member">
         <form onSubmit={createForm.handleSubmit(onCreateSubmit)} className="space-y-4">
           <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Hero Name</label>
-            <input {...createForm.register("username")} className="rpg-input" placeholder="Enter username" />
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Full Name</label>
+            <input {...createForm.register("username")} className="rpg-input" placeholder="Enter name" />
             {createForm.formState.errors.username && <p className="text-destructive text-xs mt-1">{createForm.formState.errors.username.message}</p>}
           </div>
 
           <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Arcane Mail (Email)</label>
-            <input {...createForm.register("email")} type="email" className="rpg-input" placeholder="hero@company.com" />
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Email</label>
+            <input {...createForm.register("email")} type="email" className="rpg-input" placeholder="user@nextwo.com" />
             {createForm.formState.errors.email && <p className="text-destructive text-xs mt-1">{createForm.formState.errors.email.message}</p>}
           </div>
 
           <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Secret Passphrase</label>
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Password</label>
             <input {...createForm.register("password")} type="password" className="rpg-input" placeholder="Min 6 characters" />
             {createForm.formState.errors.password && <p className="text-destructive text-xs mt-1">{createForm.formState.errors.password.message}</p>}
           </div>
 
           <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Rank</label>
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Role</label>
             <select {...createForm.register("role")} className="rpg-input bg-card appearance-none">
-              <option value={UserRole.EMPLOYEE}>Employee (Initiate)</option>
-              <option value={UserRole.MANAGER}>Manager (Captain)</option>
-              {isAdmin && <option value={UserRole.SUPER_ADMIN}>Super Admin (Guildmaster)</option>}
+              <option value={UserRole.EMPLOYEE}>Employee</option>
+              <option value={UserRole.MANAGER}>Manager</option>
+              {isAdmin && <option value={UserRole.SUPER_ADMIN}>Super Admin</option>}
             </select>
           </div>
 
           {isAdmin && (
             <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Faction (Department)</label>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Department</label>
               <select {...createForm.register("departmentId")} className="rpg-input bg-card appearance-none">
-                <option value="">Unaligned</option>
+                <option value="">Unassigned</option>
                 {departments?.map(d => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -260,7 +260,7 @@ export function UsersPage() {
           <div className="flex justify-end gap-3 pt-4 border-t border-white/10">
             <button type="button" onClick={() => setIsCreateModalOpen(false)} className="rpg-button">Cancel</button>
             <button type="submit" disabled={createMutation.isPending} className="rpg-button rpg-button-primary">
-              {createMutation.isPending ? "Summoning..." : "Summon Hero"}
+              {createMutation.isPending ? "Creating..." : "Add Member"}
             </button>
           </div>
         </form>

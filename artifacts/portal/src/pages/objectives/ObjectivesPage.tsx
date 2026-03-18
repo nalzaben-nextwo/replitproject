@@ -4,7 +4,7 @@ import {
   useListObjectives, useCreateObjective, useUpdateObjective, useDeleteObjective,
   useListDepartments, useListUsers, ObjectiveType, type Objective
 } from "@workspace/api-client-react";
-import { Loader2, Plus, Trash2, Edit, Target, Flame, Pencil, Check, X } from "lucide-react";
+import { Loader2, Plus, Trash2, Edit, Target, Building, Pencil, Check, X } from "lucide-react";
 import { Modal } from "@/components/Modal";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -97,7 +97,7 @@ export function ObjectivesPage() {
   };
 
   const handleDelete = async (id: number) => {
-    if (confirm("Abandon this quest forever?")) {
+    if (confirm("Delete this objective permanently?")) {
       await deleteMutation.mutateAsync({ id });
       refetch();
     }
@@ -126,12 +126,12 @@ export function ObjectivesPage() {
     <div className="space-y-6 animate-in fade-in">
       <div className="flex justify-between items-center border-b border-border/50 pb-4">
         <div>
-          <h1 className="text-3xl font-display glow-text-secondary">{isEmployee ? "My Quests" : "Quests & Bounties"}</h1>
+          <h1 className="text-3xl font-display text-primary">{isEmployee ? "My Objectives" : "Objectives"}</h1>
           <p className="text-sm text-muted-foreground uppercase tracking-widest mt-1">KPIs & OKRs</p>
         </div>
         {canManage && (
-          <button onClick={openCreate} className="rpg-button flex items-center gap-2 text-secondary hover:border-secondary hover:shadow-[0_0_15px_rgba(255,0,85,0.3)] hover:text-white">
-            <Plus size={16} /> Assign Quest
+          <button onClick={openCreate} className="rpg-button rpg-button-primary flex items-center gap-2">
+            <Plus size={16} /> New Objective
           </button>
         )}
       </div>
@@ -145,25 +145,25 @@ export function ObjectivesPage() {
           return (
             <div key={obj.id} className={cn(
               "rpg-panel p-6 flex flex-col group transition-all duration-300",
-              isComplete ? "border-accent/50 shadow-[0_0_20px_rgba(255,215,0,0.1)]" : "hover:border-secondary/30"
+              isComplete ? "border-accent/30" : "hover:border-primary/20"
             )}>
               <div className="flex justify-between items-start mb-6">
                 <div>
                   <span className={cn(
-                    "text-[10px] uppercase tracking-widest px-2 py-0.5 rounded border font-bold mr-2",
-                    obj.type === 'KPI' ? "bg-secondary/10 text-secondary border-secondary/30" : "bg-accent/10 text-accent border-accent/30"
+                    "text-[10px] uppercase tracking-widest px-2 py-0.5 rounded border font-semibold mr-2",
+                    obj.type === 'KPI' ? "bg-primary/10 text-primary border-primary/20" : "bg-accent/10 text-accent border-accent/20"
                   )}>
                     {obj.type}
                   </span>
                   <h3 className="font-display font-bold text-xl text-white mt-2 mb-1">{obj.title}</h3>
                   <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1"><Flame size={12} className="text-primary"/> {dept?.name || 'Unknown'}</span>
-                    {assignedUser && <span className="flex items-center gap-1"><Target size={12} className="text-secondary"/> {assignedUser.username}</span>}
+                    <span className="flex items-center gap-1"><Building size={12} className="text-primary"/> {dept?.name || 'Unknown'}</span>
+                    {assignedUser && <span className="flex items-center gap-1"><Target size={12} className="text-primary"/> {assignedUser.username}</span>}
                   </div>
                 </div>
                 
                 {canManage ? (
-                  <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/40 p-1 rounded-lg border border-white/5">
+                  <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/30 p-1 rounded-lg border border-white/[0.04]">
                     <button onClick={() => openEdit(obj)} className="text-muted-foreground hover:text-white p-1"><Edit size={16}/></button>
                     <button onClick={() => handleDelete(obj.id)} className="text-muted-foreground hover:text-destructive p-1"><Trash2 size={16}/></button>
                   </div>
@@ -182,7 +182,7 @@ export function ObjectivesPage() {
                   showConfettiOnComplete={false} 
                 />
                 {inlineEditId === obj.id && (
-                  <div className="flex items-center gap-2 pt-2 border-t border-white/5">
+                  <div className="flex items-center gap-2 pt-2 border-t border-white/[0.04]">
                     <span className="text-xs text-muted-foreground uppercase tracking-widest">Progress:</span>
                     <input
                       type="number"
@@ -204,10 +204,10 @@ export function ObjectivesPage() {
         })}
       </div>
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingObj ? "Modify Quest" : "Assign Quest"}>
+      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingObj ? "Edit Objective" : "New Objective"}>
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Quest Title</label>
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Title</label>
             <input {...register("title")} className="rpg-input" />
             {errors.title && <p className="text-destructive text-xs mt-1">{errors.title.message}</p>}
           </div>
@@ -216,14 +216,14 @@ export function ObjectivesPage() {
             <div>
               <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Type</label>
               <select {...register("type")} className="rpg-input bg-card appearance-none">
-                <option value={ObjectiveType.KPI}>Vital (KPI)</option>
-                <option value={ObjectiveType.OKR}>Milestone (OKR)</option>
+                <option value={ObjectiveType.KPI}>KPI</option>
+                <option value={ObjectiveType.OKR}>OKR</option>
               </select>
             </div>
             
             {isAdmin && (
               <div>
-                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Faction</label>
+                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Department</label>
                 <select {...register("departmentId")} className="rpg-input bg-card appearance-none">
                   {departments?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
@@ -232,9 +232,9 @@ export function ObjectivesPage() {
           </div>
 
           <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Assign to Hero</label>
+            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Assign To</label>
             <select {...register("assignedUserId")} className="rpg-input bg-card appearance-none">
-              <option value="">Unassigned (Guild-wide)</option>
+              <option value="">Unassigned</option>
               {users?.filter(u => !selectedDeptId || u.departmentId === Number(selectedDeptId)).map(u => (
                 <option key={u.id} value={u.id}>{u.username}</option>
               ))}
@@ -243,20 +243,20 @@ export function ObjectivesPage() {
 
           <div className="grid grid-cols-2 gap-4 pt-2">
             <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1 glow-text-primary">Current Progress</label>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1 text-primary">Current Progress</label>
               <input type="number" {...register("currentValue")} className="rpg-input font-mono text-lg" />
             </div>
             <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1 glow-text-accent">Target Goal</label>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1 text-accent">Target Goal</label>
               <input type="number" {...register("targetValue")} className="rpg-input font-mono text-lg" />
               {errors.targetValue && <p className="text-destructive text-xs mt-1">{errors.targetValue.message}</p>}
             </div>
           </div>
 
-          <div className="flex justify-end gap-3 pt-6 border-t border-white/10">
+          <div className="flex justify-end gap-3 pt-6 border-t border-white/[0.06]">
             <button type="button" onClick={() => setIsModalOpen(false)} className="rpg-button">Cancel</button>
-            <button type="submit" disabled={createMutation.isPending || updateMutation.isPending} className="rpg-button text-secondary hover:border-secondary shadow-[0_0_10px_rgba(255,0,85,0.1)]">
-              {(createMutation.isPending || updateMutation.isPending) ? "Casting..." : "Finalize Quest"}
+            <button type="submit" disabled={createMutation.isPending || updateMutation.isPending} className="rpg-button rpg-button-primary">
+              {(createMutation.isPending || updateMutation.isPending) ? "Saving..." : "Save Objective"}
             </button>
           </div>
         </form>

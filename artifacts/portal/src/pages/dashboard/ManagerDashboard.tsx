@@ -2,7 +2,7 @@ import React from "react";
 import { useAuth } from "@/hooks/use-auth-context";
 import { useListObjectives, useListUsers, useListDocuments } from "@workspace/api-client-react";
 import { RPGProgressBar } from "@/components/RPGProgressBar";
-import { Loader2, Shield, Users, Scroll, Target, Swords } from "lucide-react";
+import { Loader2, Shield, Users, FolderOpen, Target, BarChart3 } from "lucide-react";
 import { Link } from "wouter";
 
 export function ManagerDashboard() {
@@ -27,71 +27,71 @@ export function ManagerDashboard() {
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
 
       <div className="rpg-panel p-8 relative overflow-hidden bg-gradient-to-br from-card to-background">
-        <div className="absolute right-0 top-0 opacity-10 pointer-events-none scale-150 -translate-y-1/4 translate-x-1/4">
-          <Swords size={400} />
+        <div className="absolute right-0 top-0 opacity-[0.04] pointer-events-none scale-150 -translate-y-1/4 translate-x-1/4">
+          <BarChart3 size={400} />
         </div>
 
         <div className="relative z-10">
           <h1 className="text-4xl font-display text-white mb-2">
-            Welcome, <span className="glow-text-secondary">{user?.username}</span>
+            Welcome, <span className="text-primary">{user?.username}</span>
           </h1>
-          <p className="text-muted-foreground flex items-center gap-2 font-bold tracking-wide uppercase text-sm">
-            <Shield className="text-secondary w-4 h-4" />
-            Faction Leader &mdash; MANAGER
+          <p className="text-muted-foreground flex items-center gap-2 font-semibold tracking-wide uppercase text-sm">
+            <Shield className="text-primary w-4 h-4" />
+            Team Lead &mdash; MANAGER
           </p>
 
           <div className="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4">
-            <div className="bg-black/40 border border-white/5 rounded-lg p-4 text-center">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Team Quests</p>
-              <p className="text-3xl font-display glow-text-accent">{totalCount}</p>
+            <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Team Objectives</p>
+              <p className="text-3xl font-display text-accent">{totalCount}</p>
             </div>
-            <div className="bg-black/40 border border-white/5 rounded-lg p-4 text-center">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Completed</p>
-              <p className="text-3xl font-display glow-text-primary">{completedCount}</p>
+            <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Completed</p>
+              <p className="text-3xl font-display text-primary">{completedCount}</p>
             </div>
-            <div className="bg-black/40 border border-white/5 rounded-lg p-4 text-center">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Team Members</p>
+            <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Team Members</p>
               <p className="text-3xl font-display text-white">{teamUsers?.length || 0}</p>
             </div>
-            <div className="bg-black/40 border border-white/5 rounded-lg p-4 text-center">
-              <p className="text-xs uppercase tracking-widest text-muted-foreground font-bold mb-1">Team Rate</p>
-              <p className="text-3xl font-display glow-text-secondary">{completionRate}%</p>
+            <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Team Rate</p>
+              <p className="text-3xl font-display text-primary">{completionRate}%</p>
             </div>
           </div>
         </div>
       </div>
 
       <div className="grid md:grid-cols-2 gap-6">
-        <Link href="/users" className="rpg-panel p-6 group hover:border-primary/50 transition-all cursor-pointer">
+        <Link href="/users" className="rpg-panel p-6 group hover:border-primary/30 transition-all cursor-pointer">
           <div className="flex items-center gap-3 mb-4">
-            <Users className="text-primary w-6 h-6 group-hover:drop-shadow-[0_0_8px_rgba(0,255,255,0.8)]" />
+            <Users className="text-primary w-6 h-6" />
             <h3 className="font-display text-lg text-white">Team Members</h3>
           </div>
-          <p className="text-sm text-muted-foreground mb-4">View and manage your faction members</p>
-          <p className="text-2xl font-display glow-text-primary">{teamUsers?.length || 0} <span className="text-sm text-muted-foreground">heroes</span></p>
+          <p className="text-sm text-muted-foreground mb-4">View and manage your team</p>
+          <p className="text-2xl font-display text-primary">{teamUsers?.length || 0} <span className="text-sm text-muted-foreground">members</span></p>
         </Link>
 
-        <Link href="/documents" className="rpg-panel p-6 group hover:border-accent/50 transition-all cursor-pointer">
+        <Link href="/documents" className="rpg-panel p-6 group hover:border-primary/30 transition-all cursor-pointer">
           <div className="flex items-center gap-3 mb-4">
-            <Scroll className="text-accent w-6 h-6 group-hover:drop-shadow-[0_0_8px_rgba(255,215,0,0.8)]" />
-            <h3 className="font-display text-lg text-white">Faction Lore</h3>
+            <FolderOpen className="text-primary w-6 h-6" />
+            <h3 className="font-display text-lg text-white">Documents</h3>
           </div>
           <p className="text-sm text-muted-foreground mb-4">Department policies & procedures</p>
-          <p className="text-2xl font-display glow-text-accent">{documents?.length || 0} <span className="text-sm text-muted-foreground">scrolls</span></p>
+          <p className="text-2xl font-display text-primary">{documents?.length || 0} <span className="text-sm text-muted-foreground">documents</span></p>
         </Link>
       </div>
 
       <div className="grid md:grid-cols-2 gap-8">
         <div className="space-y-4">
-          <h2 className="text-2xl font-display text-white border-b border-white/10 pb-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-secondary shadow-[0_0_8px_rgba(255,0,85,0.8)]" />
-            Team Vitals (KPIs)
+          <h2 className="text-2xl font-display text-white border-b border-white/[0.06] pb-2 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-primary" />
+            Team KPIs
           </h2>
 
           {kpis.length === 0 ? (
-            <p className="text-muted-foreground text-sm italic">No team KPIs tracked currently.</p>
+            <p className="text-muted-foreground text-sm">No team KPIs tracked currently.</p>
           ) : (
-            <div className="space-y-6 bg-black/20 p-6 rounded-xl border border-white/5">
+            <div className="space-y-6 bg-black/15 p-6 rounded-xl border border-white/[0.04]">
               {kpis.slice(0, 5).map(kpi => (
                 <div key={kpi.id}>
                   <RPGProgressBar
@@ -104,7 +104,7 @@ export function ManagerDashboard() {
                 </div>
               ))}
               {kpis.length > 5 && (
-                <Link href="/objectives" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-bold">
+                <Link href="/objectives" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-semibold">
                   View all {kpis.length} KPIs
                 </Link>
               )}
@@ -113,15 +113,15 @@ export function ManagerDashboard() {
         </div>
 
         <div className="space-y-4">
-          <h2 className="text-2xl font-display text-white border-b border-white/10 pb-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-accent shadow-[0_0_8px_rgba(255,215,0,0.8)]" />
-            Team Milestones (OKRs)
+          <h2 className="text-2xl font-display text-white border-b border-white/[0.06] pb-2 flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-accent" />
+            Team OKRs
           </h2>
 
           {okrs.length === 0 ? (
-            <p className="text-muted-foreground text-sm italic">No team OKRs tracked currently.</p>
+            <p className="text-muted-foreground text-sm">No team OKRs tracked currently.</p>
           ) : (
-            <div className="space-y-6 bg-black/20 p-6 rounded-xl border border-white/5">
+            <div className="space-y-6 bg-black/15 p-6 rounded-xl border border-white/[0.04]">
               {okrs.slice(0, 5).map(okr => (
                 <div key={okr.id}>
                   <RPGProgressBar
@@ -134,7 +134,7 @@ export function ManagerDashboard() {
                 </div>
               ))}
               {okrs.length > 5 && (
-                <Link href="/objectives" className="text-xs text-accent hover:text-accent/80 uppercase tracking-widest font-bold">
+                <Link href="/objectives" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-semibold">
                   View all {okrs.length} OKRs
                 </Link>
               )}
