@@ -74,7 +74,10 @@ export function UsersPage() {
   const onSubmit = async (data: z.infer<typeof editUserSchema>) => {
     if (!editingUser) return;
     try {
-      await updateMutation.mutateAsync({ id: editingUser.id, data });
+      const payload = isAdmin
+        ? data
+        : { isVerified: data.isVerified };
+      await updateMutation.mutateAsync({ id: editingUser.id, data: payload });
       setIsModalOpen(false);
       refetch();
     } catch (err) {
@@ -176,14 +179,16 @@ export function UsersPage() {
       <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Modify Member">
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           
-          <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Rank</label>
-            <select {...register("role")} className="rpg-input bg-card appearance-none">
-              <option value={UserRole.EMPLOYEE}>Employee (Initiate)</option>
-              <option value={UserRole.MANAGER}>Manager (Captain)</option>
-              {isAdmin && <option value={UserRole.SUPER_ADMIN}>Super Admin (Guildmaster)</option>}
-            </select>
-          </div>
+          {isAdmin && (
+            <div>
+              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Rank</label>
+              <select {...register("role")} className="rpg-input bg-card appearance-none">
+                <option value={UserRole.EMPLOYEE}>Employee (Initiate)</option>
+                <option value={UserRole.MANAGER}>Manager (Captain)</option>
+                <option value={UserRole.SUPER_ADMIN}>Super Admin (Guildmaster)</option>
+              </select>
+            </div>
+          )}
 
           {isAdmin && (
             <div>
