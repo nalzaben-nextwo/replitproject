@@ -45,20 +45,8 @@ router.post("/auth/register", async (req, res) => {
       email: body.email,
       passwordHash,
       role: "EMPLOYEE",
-      isVerified: false,
+      isVerified: true,
     }).returning();
-
-    const otp = generateOtp();
-    await db.insert(otpCodesTable).values({
-      userId: user.id,
-      code: otp,
-      expiresAt: new Date(Date.now() + 10 * 60 * 1000),
-    });
-
-    const isDev = process.env.NODE_ENV !== "production";
-    if (isDev) {
-      console.log(`[DEV] OTP for ${body.email}: ${otp}`);
-    }
 
     const userPayload = {
       id: user.id,
@@ -70,18 +58,10 @@ router.post("/auth/register", async (req, res) => {
       createdAt: user.createdAt.toISOString(),
     };
 
-    if (isDev) {
-      res.status(201).json({
-        message: "Registration successful. Please verify your email with the OTP.",
-        user: userPayload,
-        otp,
-      });
-    } else {
-      res.status(201).json({
-        message: "Registration successful. Please verify your email with the OTP.",
-        user: userPayload,
-      });
-    }
+    res.status(201).json({
+      message: "Registration successful. You can now sign in.",
+      user: userPayload,
+    });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Registration failed";
     res.status(400).json({ message });

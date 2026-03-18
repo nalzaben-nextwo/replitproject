@@ -58,6 +58,11 @@ export function Login() {
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
+          {new URLSearchParams(window.location.search).get("registered") && (
+            <div className="p-3 border border-green-500/30 bg-green-500/10 text-green-400 text-sm rounded-lg text-center">
+              Account created successfully. You can now sign in.
+            </div>
+          )}
           {error && (
             <div className="p-3 border border-destructive/50 bg-destructive/10 text-destructive text-sm rounded-lg text-center">
               {error}

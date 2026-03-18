@@ -31,8 +31,8 @@ export function Register() {
   const onSubmit = async (data: z.infer<typeof registerSchema>) => {
     try {
       setError("");
-      const res = await registerMutation.mutateAsync({ data });
-      setLocation(`/verify?email=${encodeURIComponent(data.email)}&dev_otp=${res.otp || ''}`);
+      await registerMutation.mutateAsync({ data });
+      setLocation("/login?registered=1");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed.");
     }
