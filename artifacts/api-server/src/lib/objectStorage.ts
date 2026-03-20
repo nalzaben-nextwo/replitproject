@@ -227,6 +227,10 @@ function parseObjectPath(path: string): {
   };
 }
 
+interface SignedObjectURLResponse {
+  signed_url: string;
+}
+
 async function signObjectURL({
   bucketName,
   objectName,
@@ -262,6 +266,6 @@ async function signObjectURL({
     );
   }
 
-  const { signed_url: signedURL } = (await response.json()) as { signed_url: string };
+  const { signed_url: signedURL } = (await response.json()) as SignedObjectURLResponse;
   return signedURL;
 }

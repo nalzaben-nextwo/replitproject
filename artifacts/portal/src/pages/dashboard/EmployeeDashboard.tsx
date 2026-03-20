@@ -68,8 +68,8 @@ export function EmployeeDashboard() {
 
   const saveProfile = async () => {
     try {
-      const birthdayVal = selectedBirthday || null;
-      const workStartVal = selectedWorkStart || null;
+      const birthdayVal = selectedBirthday || undefined;
+      const workStartVal = selectedWorkStart || undefined;
       await updateProfileMutation.mutateAsync({
         data: {
           avatarEmoji: selectedAvatar,

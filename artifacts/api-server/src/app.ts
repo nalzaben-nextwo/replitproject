@@ -1,3 +1,4 @@
+import path from "path";
 import express, { type Express } from "express";
 import cors from "cors";
 import session from "express-session";
@@ -32,5 +33,13 @@ app.use(session({
 }));
 
 app.use("/api", router);
+
+if (isProduction) {
+  const portalDist = path.resolve(process.cwd(), "artifacts/portal/dist/public");
+  app.use(express.static(portalDist));
+  app.use((_req, res) => {
+    res.sendFile(path.join(portalDist, "index.html"));
+  });
+}
 
 export default app;
