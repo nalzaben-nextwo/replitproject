@@ -31,7 +31,7 @@ function timeAgo(dateStr: string) {
 
 export function HypeBoardPage() {
   const { user } = useAuth();
-  const deptId = user?.role !== "SUPER_ADMIN" ? user?.departmentId : undefined;
+  const deptId = user?.role !== "SUPER_ADMIN" ? (user?.departmentId ?? undefined) : undefined;
 
   const { data: posts, isLoading: postsLoading, refetch: refetchPosts } = useListFeedPosts({ departmentId: deptId });
   const { data: recognitions, isLoading: recsLoading, refetch: refetchRecs } = useListRecognitions();
