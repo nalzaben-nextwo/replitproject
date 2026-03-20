@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { 
   useListConversations, useCreateConversation, useDeleteConversation, useGetConversation 
 } from "@workspace/api-client-react";
@@ -6,24 +6,68 @@ import { useChatStream } from "@/hooks/use-chat-stream";
 import { Loader2, MessageSquarePlus, Trash2, Send, Bot, User as UserIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+const ACTIVE_CONV_KEY = "chat_active_conversation_id";
+
 export function ChatPage() {
   const { data: convos, refetch: refetchConvos } = useListConversations();
   const createMutation = useCreateConversation();
   const deleteMutation = useDeleteConversation();
 
-  const [activeId, setActiveId] = useState<number | null>(null);
-  
+  const [activeId, setActiveId] = useState<number | null>(() => {
+    const stored = localStorage.getItem(ACTIVE_CONV_KEY);
+    return stored ? Number(stored) : null;
+  });
+
+  useEffect(() => {
+    if (activeId !== null) {
+      localStorage.setItem(ACTIVE_CONV_KEY, String(activeId));
+    }
+  }, [activeId]);
+
+  useEffect(() => {
+    if (!convos || convos.length === 0) return;
+    const ids = convos.map(c => c.id);
+    if (activeId !== null && ids.includes(activeId)) return;
+    const stored = localStorage.getItem(ACTIVE_CONV_KEY);
+    const storedId = stored ? Number(stored) : null;
+    if (storedId && ids.includes(storedId)) {
+      setActiveId(storedId);
+    } else {
+      setActiveId(convos[convos.length - 1].id);
+    }
+  }, [convos]);
+
   const handleCreate = async () => {
     const res = await createMutation.mutateAsync({ data: { title: "New Chat" } });
-    refetchConvos();
+    await refetchConvos();
     setActiveId(res.id);
   };
 
   const handleDelete = async (id: number) => {
     await deleteMutation.mutateAsync({ id });
-    refetchConvos();
-    if (activeId === id) setActiveId(null);
+    const refreshed = await refetchConvos();
+    if (activeId === id) {
+      const remaining = refreshed.data ?? [];
+      if (remaining.length > 0) {
+        setActiveId(remaining[remaining.length - 1].id);
+      } else {
+        setActiveId(null);
+        localStorage.removeItem(ACTIVE_CONV_KEY);
+      }
+    }
   };
+
+  const handleTitleUpdate = useCallback(async (id: number, title: string) => {
+    try {
+      await fetch(`/api/openai/conversations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ title }),
+      });
+      refetchConvos();
+    } catch (_) {}
+  }, [refetchConvos]);
 
   return (
     <div className="h-[calc(100vh-6rem)] md:h-[calc(100vh-4rem)] flex gap-4 animate-in fade-in">
@@ -39,6 +83,9 @@ export function ChatPage() {
           </button>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          {convos?.length === 0 && (
+            <p className="text-xs text-muted-foreground text-center p-4">No conversations yet.</p>
+          )}
           {convos?.map(c => (
             <div 
               key={c.id} 
@@ -53,7 +100,7 @@ export function ChatPage() {
               <span className="truncate text-sm font-medium">{c.title}</span>
               <button 
                 onClick={(e) => { e.stopPropagation(); handleDelete(c.id); }}
-                className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive p-1"
+                className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive p-1 shrink-0"
               >
                 <Trash2 size={14} />
               </button>
@@ -68,7 +115,11 @@ export function ChatPage() {
         </div>
 
         {activeId ? (
-          <ChatActiveArea conversationId={activeId} />
+          <ChatActiveArea 
+            key={activeId}
+            conversationId={activeId}
+            onFirstMessage={handleTitleUpdate}
+          />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground relative z-10">
             <Bot className="w-16 h-16 mb-4 text-primary/30" />
@@ -77,7 +128,7 @@ export function ChatPage() {
             
             <button 
               onClick={handleCreate}
-              className="mt-6 md:hidden rpg-button rpg-button-primary flex items-center gap-2"
+              className="mt-6 rpg-button rpg-button-primary flex items-center gap-2"
             >
               <MessageSquarePlus size={16} /> New Chat
             </button>
@@ -88,15 +139,25 @@ export function ChatPage() {
   );
 }
 
-function ChatActiveArea({ conversationId }: { conversationId: number }) {
+function ChatActiveArea({ 
+  conversationId,
+  onFirstMessage,
+}: { 
+  conversationId: number;
+  onFirstMessage: (id: number, title: string) => void;
+}) {
   const { data: initialData, isLoading } = useGetConversation(conversationId);
   const { messages, isStreaming, error, sendMessage, initMessages } = useChatStream(conversationId);
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  const firstMessageSent = useRef(false);
 
   useEffect(() => {
     if (initialData?.messages) {
       initMessages(initialData.messages);
+      if (initialData.messages.length > 0) {
+        firstMessageSent.current = true;
+      }
     }
   }, [initialData, initMessages]);
 
@@ -106,8 +167,16 @@ function ChatActiveArea({ conversationId }: { conversationId: number }) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!input.trim() || isStreaming) return;
-    sendMessage(input);
+    const trimmed = input.trim();
+    if (!trimmed || isStreaming) return;
+
+    if (!firstMessageSent.current) {
+      firstMessageSent.current = true;
+      const title = trimmed.length > 40 ? trimmed.slice(0, 40) + "…" : trimmed;
+      onFirstMessage(conversationId, title);
+    }
+
+    sendMessage(trimmed);
     setInput("");
   };
 
@@ -134,10 +203,10 @@ function ChatActiveArea({ conversationId }: { conversationId: number }) {
             </div>
             
             <div className={cn(
-              "px-5 py-3 rounded-2xl border",
+              "px-5 py-3 rounded-2xl border max-w-[75%]",
               m.role === "user"
                 ? "bg-primary/5 border-primary/15 rounded-tr-sm text-foreground"
-                : "bg-black/20 border-white/[0.06] rounded-tl-sm text-foreground/90 leading-relaxed"
+                : "bg-black/20 border-white/[0.06] rounded-tl-sm text-foreground/90 leading-relaxed whitespace-pre-wrap"
             )}>
               {m.content || (isStreaming && i === messages.length - 1 ? <span className="animate-pulse">...</span> : "")}
             </div>

@@ -81,6 +81,38 @@ router.get("/openai/conversations/:id", requireAuth, async (req, res) => {
   }
 });
 
+router.patch("/openai/conversations/:id", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const userId = req.user!.id;
+    const { title } = req.body as { title?: string };
+
+    const [convo] = await db.select().from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
+      .limit(1);
+
+    if (!convo) {
+      res.status(404).json({ message: "Conversation not found" });
+      return;
+    }
+
+    const [updated] = await db.update(conversations)
+      .set({ title: title ?? convo.title })
+      .where(eq(conversations.id, id))
+      .returning();
+
+    res.json({
+      id: updated.id,
+      title: updated.title,
+      userId: updated.userId,
+      createdAt: updated.createdAt.toISOString(),
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
+  }
+});
+
 router.delete("/openai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
