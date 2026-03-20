@@ -7,6 +7,7 @@ import documentsRouter from "./documents";
 import objectivesRouter from "./objectives";
 import openaiRouter from "./openai";
 import feedRouter from "./feed";
+import storageRouter from "./storage";
 
 const router: IRouter = Router();
 
@@ -18,5 +19,6 @@ router.use(documentsRouter);
 router.use(objectivesRouter);
 router.use(openaiRouter);
 router.use(feedRouter);
+router.use(storageRouter);
 
 export default router;

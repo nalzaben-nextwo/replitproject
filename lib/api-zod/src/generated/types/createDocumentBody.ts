@@ -11,8 +11,10 @@ import type { DocumentType } from "./documentType";
 export interface CreateDocumentBody {
   /** @minLength 1 */
   title: string;
-  content: string;
+  content?: string;
   type: DocumentType;
   departmentId: number;
   status?: DocumentStatus;
+  fileUrl?: string | null;
+  fileName?: string | null;
 }

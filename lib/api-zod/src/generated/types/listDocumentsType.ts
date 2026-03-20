@@ -13,4 +13,6 @@ export const ListDocumentsType = {
   POLICY: "POLICY",
   PROCEDURE: "PROCEDURE",
   GUIDE: "GUIDE",
+  KPI: "KPI",
+  OKR: "OKR",
 } as const;

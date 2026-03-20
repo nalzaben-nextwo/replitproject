@@ -286,7 +286,7 @@ export const DeleteDepartmentResponse = zod.object({
  */
 export const ListDocumentsQueryParams = zod.object({
   departmentId: zod.coerce.number().optional(),
-  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]).optional(),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE", "KPI", "OKR"]).optional(),
   status: zod.enum(["DRAFT", "APPROVED"]).optional(),
 });
 
@@ -294,10 +294,12 @@ export const ListDocumentsResponseItem = zod.object({
   id: zod.number(),
   title: zod.string(),
   content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE", "KPI", "OKR"]),
   status: zod.enum(["DRAFT", "APPROVED"]),
   departmentId: zod.number(),
   authorId: zod.number().nullish(),
+  fileUrl: zod.string().nullish(),
+  fileName: zod.string().nullish(),
   createdAt: zod.date(),
 });
 export const ListDocumentsResponse = zod.array(ListDocumentsResponseItem);
@@ -308,10 +310,12 @@ export const ListDocumentsResponse = zod.array(ListDocumentsResponseItem);
 
 export const CreateDocumentBody = zod.object({
   title: zod.string().min(1),
-  content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  content: zod.string().optional(),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE", "KPI", "OKR"]),
   departmentId: zod.number(),
   status: zod.enum(["DRAFT", "APPROVED"]).optional(),
+  fileUrl: zod.string().nullish(),
+  fileName: zod.string().nullish(),
 });
 
 /**
@@ -325,10 +329,12 @@ export const GetDocumentResponse = zod.object({
   id: zod.number(),
   title: zod.string(),
   content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE", "KPI", "OKR"]),
   status: zod.enum(["DRAFT", "APPROVED"]),
   departmentId: zod.number(),
   authorId: zod.number().nullish(),
+  fileUrl: zod.string().nullish(),
+  fileName: zod.string().nullish(),
   createdAt: zod.date(),
 });
 
@@ -342,18 +348,22 @@ export const UpdateDocumentParams = zod.object({
 export const UpdateDocumentBody = zod.object({
   title: zod.string().optional(),
   content: zod.string().optional(),
-  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]).optional(),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE", "KPI", "OKR"]).optional(),
   status: zod.enum(["DRAFT", "APPROVED"]).optional(),
+  fileUrl: zod.string().nullish(),
+  fileName: zod.string().nullish(),
 });
 
 export const UpdateDocumentResponse = zod.object({
   id: zod.number(),
   title: zod.string(),
   content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE", "KPI", "OKR"]),
   status: zod.enum(["DRAFT", "APPROVED"]),
   departmentId: zod.number(),
   authorId: zod.number().nullish(),
+  fileUrl: zod.string().nullish(),
+  fileName: zod.string().nullish(),
   createdAt: zod.date(),
 });
 
@@ -379,10 +389,12 @@ export const ApproveDocumentResponse = zod.object({
   id: zod.number(),
   title: zod.string(),
   content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE", "KPI", "OKR"]),
   status: zod.enum(["DRAFT", "APPROVED"]),
   departmentId: zod.number(),
   authorId: zod.number().nullish(),
+  fileUrl: zod.string().nullish(),
+  fileName: zod.string().nullish(),
   createdAt: zod.date(),
 });
 
@@ -596,4 +608,33 @@ export const ReactToPostResponse = zod.object({
     rocket: zod.number(),
   }),
   createdAt: zod.date(),
+});
+
+/**
+ * @summary Request a presigned URL for file upload
+ */
+
+export const RequestUploadUrlBody = zod.object({
+  name: zod.string().min(1),
+  size: zod.number().min(1),
+  contentType: zod.string().min(1),
+});
+
+export const RequestUploadUrlResponse = zod.object({
+  uploadURL: zod.string().url(),
+  objectPath: zod.string(),
+  metadata: zod
+    .object({
+      name: zod.string().min(1),
+      size: zod.number().min(1),
+      contentType: zod.string().min(1),
+    })
+    .optional(),
+});
+
+/**
+ * @summary Serve a stored file
+ */
+export const GetStorageObjectParams = zod.object({
+  objectPath: zod.coerce.string(),
 });

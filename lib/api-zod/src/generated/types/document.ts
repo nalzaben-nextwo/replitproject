@@ -16,5 +16,7 @@ export interface Document {
   status: DocumentStatus;
   departmentId: number;
   authorId?: number | null;
+  fileUrl?: string | null;
+  fileName?: string | null;
   createdAt: Date;
 }

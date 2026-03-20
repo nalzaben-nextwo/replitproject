@@ -4,17 +4,19 @@ import { z } from "zod/v4";
 import { departmentsTable } from "./departments";
 import { usersTable } from "./users";
 
-export const documentTypeEnum = pgEnum("document_type", ["POLICY", "PROCEDURE", "GUIDE"]);
+export const documentTypeEnum = pgEnum("document_type", ["POLICY", "PROCEDURE", "GUIDE", "KPI", "OKR"]);
 export const documentStatusEnum = pgEnum("document_status", ["DRAFT", "APPROVED"]);
 
 export const documentsTable = pgTable("documents", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
-  content: text("content").notNull(),
+  content: text("content").notNull().default(""),
   type: documentTypeEnum("type").notNull(),
   status: documentStatusEnum("status").notNull().default("APPROVED"),
   departmentId: integer("department_id").notNull().references(() => departmentsTable.id),
   authorId: integer("author_id").references(() => usersTable.id),
+  fileUrl: text("file_url"),
+  fileName: text("file_name"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

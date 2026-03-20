@@ -94,7 +94,7 @@ Internal company portal branded as **Nextwo** (matching nextwo.com design).
 - `departments` — id, name, description
 - `users` — id, username, email, passwordHash, role, departmentId, isVerified, avatarEmoji, title, currentStreak, lastStreakUpdate
 - `otp_codes` — id, userId, code, expiresAt
-- `documents` — id, title, content, type (POLICY/PROCEDURE/GUIDE), status (DRAFT/APPROVED), departmentId, authorId
+- `documents` — id, title, content, type (POLICY/PROCEDURE/GUIDE/KPI/OKR), status (DRAFT/APPROVED), departmentId, authorId, fileUrl, fileName
 - `objectives` — id, title, type (KPI/OKR), targetValue, currentValue, departmentId, assignedUserId
 - `feed_posts` — id, content, authorId, departmentId, isAutomatedAchievement, reactions (jsonb: fire/party/rocket counts)
 - `conversations` — id, userId, title
@@ -125,6 +125,8 @@ Every package extends `tsconfig.base.json` which sets `composite: true`. The roo
 - Managers cannot change user roles or department assignments (RBAC hardened)
 - Manager objective create/update validates assignedUserId belongs to same department
 - Document approval automatically posts to the Hype Board feed
+- Document file upload uses Replit Object Storage: two-step presigned URL flow (POST `/api/storage/uploads/request-url`, then PUT to GCS), files stored in `PRIVATE_OBJECT_DIR`
+- Storage route serves files at `GET /api/storage/objects/*` with auth check; public objects at `GET /api/storage/public-objects/*`
 - OpenAI uses env vars `AI_INTEGRATIONS_OPENAI_BASE_URL` and `AI_INTEGRATIONS_OPENAI_API_KEY` (auto-set by Replit)
 - Model: `gpt-5.2`
 - custom-fetch includes `credentials: "include"` for session cookie support

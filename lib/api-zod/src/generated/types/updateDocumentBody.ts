@@ -13,4 +13,6 @@ export interface UpdateDocumentBody {
   content?: string;
   type?: DocumentType;
   status?: DocumentStatus;
+  fileUrl?: string | null;
+  fileName?: string | null;
 }

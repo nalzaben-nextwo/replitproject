@@ -7,6 +7,8 @@ import "../types";
 
 const router: IRouter = Router();
 
+type DocumentType = "POLICY" | "PROCEDURE" | "GUIDE" | "KPI" | "OKR";
+
 function formatDocument(d: Document) {
   return {
     id: d.id,
@@ -16,6 +18,8 @@ function formatDocument(d: Document) {
     status: d.status,
     departmentId: d.departmentId,
     authorId: d.authorId,
+    fileUrl: d.fileUrl ?? null,
+    fileName: d.fileName ?? null,
     createdAt: d.createdAt.toISOString(),
   };
 }
@@ -64,15 +68,18 @@ router.get("/documents", requireAuth, async (req, res) => {
 
 router.post("/documents", requireAuth, async (req, res) => {
   try {
-    const { title, content, type, departmentId, status } = req.body as {
-      title: string; content: string; type: string; departmentId: number; status?: string;
+    const { title, content, type, departmentId, status, fileUrl, fileName } = req.body as {
+      title: string; content?: string; type: string; departmentId: number; status?: string;
+      fileUrl?: string; fileName?: string;
     };
     const currentUser = req.user!;
 
-    if (!title || !content || !type || !departmentId) {
-      res.status(400).json({ message: "title, content, type, and departmentId are required" });
+    if (!title || !type || !departmentId) {
+      res.status(400).json({ message: "title, type, and departmentId are required" });
       return;
     }
+
+    const safeContent = content ?? "";
 
     if (currentUser.role === "EMPLOYEE") {
       if (departmentId !== currentUser.departmentId) {
@@ -81,11 +88,13 @@ router.post("/documents", requireAuth, async (req, res) => {
       }
       const [doc] = await db.insert(documentsTable).values({
         title,
-        content,
-        type: type as "POLICY" | "PROCEDURE" | "GUIDE",
+        content: safeContent,
+        type: type as DocumentType,
         status: "DRAFT",
         departmentId,
         authorId: currentUser.id,
+        fileUrl: fileUrl ?? null,
+        fileName: fileName ?? null,
       }).returning();
       res.status(201).json(formatDocument(doc));
       return;
@@ -100,11 +109,13 @@ router.post("/documents", requireAuth, async (req, res) => {
 
     const [doc] = await db.insert(documentsTable).values({
       title,
-      content,
-      type: type as "POLICY" | "PROCEDURE" | "GUIDE",
+      content: safeContent,
+      type: type as DocumentType,
       status: docStatus,
       departmentId,
       authorId: currentUser.id,
+      fileUrl: fileUrl ?? null,
+      fileName: fileName ?? null,
     }).returning();
 
     res.status(201).json(formatDocument(doc));
@@ -183,8 +194,8 @@ router.post("/documents/:id/approve", requireAuth, requireRole("SUPER_ADMIN", "M
 router.patch("/documents/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { title, content, type, status } = req.body as {
-      title?: string; content?: string; type?: string; status?: string;
+    const { title, content, type, status, fileUrl, fileName } = req.body as {
+      title?: string; content?: string; type?: string; status?: string; fileUrl?: string; fileName?: string;
     };
     const currentUser = req.user!;
 
@@ -199,10 +210,12 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
         res.status(403).json({ message: "You can only edit your own draft documents" });
         return;
       }
-      const updateData: Partial<Pick<Document, "title" | "content" | "type">> = {};
+      const updateData: Partial<Pick<Document, "title" | "content" | "type" | "fileUrl" | "fileName">> = {};
       if (title !== undefined) updateData.title = title;
       if (content !== undefined) updateData.content = content;
-      if (type !== undefined) updateData.type = type as "POLICY" | "PROCEDURE" | "GUIDE";
+      if (type !== undefined) updateData.type = type as DocumentType;
+      if (fileUrl !== undefined) updateData.fileUrl = fileUrl;
+      if (fileName !== undefined) updateData.fileName = fileName;
       const [updated] = await db.update(documentsTable).set(updateData).where(eq(documentsTable.id, id)).returning();
       res.json(formatDocument(updated));
       return;
@@ -213,11 +226,13 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
       return;
     }
 
-    const updateData: Partial<Pick<Document, "title" | "content" | "type" | "status">> = {};
+    const updateData: Partial<Pick<Document, "title" | "content" | "type" | "status" | "fileUrl" | "fileName">> = {};
     if (title !== undefined) updateData.title = title;
     if (content !== undefined) updateData.content = content;
-    if (type !== undefined) updateData.type = type as "POLICY" | "PROCEDURE" | "GUIDE";
+    if (type !== undefined) updateData.type = type as DocumentType;
     if (status !== undefined) updateData.status = status as "DRAFT" | "APPROVED";
+    if (fileUrl !== undefined) updateData.fileUrl = fileUrl;
+    if (fileName !== undefined) updateData.fileName = fileName;
 
     const [updated] = await db.update(documentsTable).set(updateData).where(eq(documentsTable.id, id)).returning();
     res.json(formatDocument(updated));

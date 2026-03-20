@@ -111,6 +111,8 @@ export const DocumentType = {
   POLICY: "POLICY",
   PROCEDURE: "PROCEDURE",
   GUIDE: "GUIDE",
+  KPI: "KPI",
+  OKR: "OKR",
 } as const;
 
 export type DocumentStatus =
@@ -129,16 +131,20 @@ export interface Document {
   status: DocumentStatus;
   departmentId: number;
   authorId?: number | null;
+  fileUrl?: string | null;
+  fileName?: string | null;
   createdAt: string;
 }
 
 export interface CreateDocumentBody {
   /** @minLength 1 */
   title: string;
-  content: string;
+  content?: string;
   type: DocumentType;
   departmentId: number;
   status?: DocumentStatus;
+  fileUrl?: string | null;
+  fileName?: string | null;
 }
 
 export interface UpdateDocumentBody {
@@ -146,6 +152,8 @@ export interface UpdateDocumentBody {
   content?: string;
   type?: DocumentType;
   status?: DocumentStatus;
+  fileUrl?: string | null;
+  fileName?: string | null;
 }
 
 export type ObjectiveType = (typeof ObjectiveType)[keyof typeof ObjectiveType];
@@ -258,6 +266,21 @@ export interface ReactBody {
   reaction: ReactBodyReaction;
 }
 
+export interface UploadUrlRequest {
+  /** @minLength 1 */
+  name: string;
+  /** @minimum 1 */
+  size: number;
+  /** @minLength 1 */
+  contentType: string;
+}
+
+export interface UploadUrlResponse {
+  uploadURL: string;
+  objectPath: string;
+  metadata?: UploadUrlRequest;
+}
+
 export type ListUsersParams = {
   departmentId?: number;
 };
@@ -275,6 +298,8 @@ export const ListDocumentsType = {
   POLICY: "POLICY",
   PROCEDURE: "PROCEDURE",
   GUIDE: "GUIDE",
+  KPI: "KPI",
+  OKR: "OKR",
 } as const;
 
 export type ListDocumentsStatus =

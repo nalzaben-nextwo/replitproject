@@ -12,4 +12,6 @@ export const DocumentType = {
   POLICY: "POLICY",
   PROCEDURE: "PROCEDURE",
   GUIDE: "GUIDE",
+  KPI: "KPI",
+  OKR: "OKR",
 } as const;

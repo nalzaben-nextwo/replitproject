@@ -45,6 +45,8 @@ export * from "./updateDocumentBody";
 export * from "./updateObjectiveBody";
 export * from "./updateProfileBody";
 export * from "./updateUserBody";
+export * from "./uploadUrlRequest";
+export * from "./uploadUrlResponse";
 export * from "./user";
 export * from "./userResponse";
 export * from "./userRole";
