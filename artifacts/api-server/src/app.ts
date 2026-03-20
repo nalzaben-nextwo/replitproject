@@ -2,9 +2,13 @@ import path from "path";
 import express, { type Express } from "express";
 import cors from "cors";
 import session from "express-session";
+import connectPgSimple from "connect-pg-simple";
+import { pool } from "@workspace/db";
 import router from "./routes";
 
 const app: Express = express();
+
+app.set("trust proxy", 1);
 
 app.use(cors({
   credentials: true,
@@ -20,7 +24,14 @@ if (isProduction && !sessionSecret) {
   throw new Error("SESSION_SECRET environment variable is required in production");
 }
 
+const PgSession = connectPgSimple(session);
+
 app.use(session({
+  store: new PgSession({
+    pool,
+    tableName: "user_sessions",
+    createTableIfMissing: true,
+  }),
   secret: sessionSecret || "dev-only-session-secret-not-for-production",
   resave: false,
   saveUninitialized: false,
