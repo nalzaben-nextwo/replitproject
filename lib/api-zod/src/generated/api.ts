@@ -431,6 +431,12 @@ export const ListObjectivesQueryParams = zod.object({
   departmentId: zod.coerce.number().optional(),
   type: zod.enum(["KPI", "OKR"]).optional(),
   assignedUserId: zod.coerce.number().optional(),
+  available: zod.coerce
+    .boolean()
+    .optional()
+    .describe(
+      "If true, returns unassigned objectives available to claim in the employee's department",
+    ),
 });
 
 export const ListObjectivesResponseItem = zod.object({

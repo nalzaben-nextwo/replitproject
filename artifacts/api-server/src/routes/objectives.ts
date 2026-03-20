@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { db, objectivesTable, usersTable, type Objective } from "@workspace/db";
 import { CreateObjectiveBody, UpdateObjectiveBody } from "@workspace/api-zod";
-import { eq, and, type SQL } from "drizzle-orm";
+import { eq, and, isNull, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import "../types";
 
@@ -29,8 +29,15 @@ router.get("/objectives", requireAuth, async (req, res) => {
 
     const conditions: SQL[] = [];
 
+    const available = req.query.available === "true";
+
     if (currentUser.role === "EMPLOYEE") {
-      conditions.push(eq(objectivesTable.assignedUserId, currentUser.id));
+      if (available && currentUser.departmentId) {
+        conditions.push(eq(objectivesTable.departmentId, currentUser.departmentId));
+        conditions.push(isNull(objectivesTable.assignedUserId));
+      } else {
+        conditions.push(eq(objectivesTable.assignedUserId, currentUser.id));
+      }
     } else if (currentUser.role === "MANAGER") {
       if (currentUser.departmentId) {
         conditions.push(eq(objectivesTable.departmentId, currentUser.departmentId));
@@ -134,6 +141,19 @@ router.patch("/objectives/:id", requireAuth, async (req, res) => {
     }
 
     if (currentUser.role === "EMPLOYEE") {
+      const isClaiming = existing.assignedUserId === null
+        && body.assignedUserId === currentUser.id
+        && existing.departmentId === currentUser.departmentId;
+
+      if (isClaiming) {
+        const [updated] = await db.update(objectivesTable)
+          .set({ assignedUserId: currentUser.id })
+          .where(eq(objectivesTable.id, id))
+          .returning();
+        res.json(formatObjective(updated));
+        return;
+      }
+
       if (existing.assignedUserId !== currentUser.id) {
         res.status(403).json({ message: "Insufficient permissions" });
         return;

@@ -373,6 +373,10 @@ export type ListObjectivesParams = {
   departmentId?: number;
   type?: ListObjectivesType;
   assignedUserId?: number;
+  /**
+   * If true, returns unassigned objectives available to claim in the employee's department
+   */
+  available?: boolean;
 };
 
 export type ListObjectivesType =

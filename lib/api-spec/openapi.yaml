@@ -508,6 +508,11 @@ paths:
           in: query
           schema:
             type: integer
+        - name: available
+          in: query
+          schema:
+            type: boolean
+          description: If true, returns unassigned objectives available to claim in the employee's department
       responses:
         "200":
           description: List of objectives
