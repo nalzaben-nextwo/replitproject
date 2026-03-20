@@ -12,4 +12,5 @@ export type ListDocumentsType =
 export const ListDocumentsType = {
   POLICY: "POLICY",
   PROCEDURE: "PROCEDURE",
+  GUIDE: "GUIDE",
 } as const;

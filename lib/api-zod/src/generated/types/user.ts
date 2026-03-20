@@ -14,5 +14,8 @@ export interface User {
   role: UserRole;
   departmentId?: number | null;
   isVerified: boolean;
+  avatarEmoji: string;
+  title: string;
+  currentStreak: number;
   createdAt: Date;
 }

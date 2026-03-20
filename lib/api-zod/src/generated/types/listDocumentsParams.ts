@@ -5,9 +5,11 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { ListDocumentsStatus } from "./listDocumentsStatus";
 import type { ListDocumentsType } from "./listDocumentsType";
 
 export type ListDocumentsParams = {
   departmentId?: number;
   type?: ListDocumentsType;
+  status?: ListDocumentsStatus;
 };

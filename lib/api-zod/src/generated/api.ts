@@ -47,6 +47,9 @@ export const VerifyOtpResponse = zod.object({
       role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
       departmentId: zod.number().nullish(),
       isVerified: zod.boolean(),
+      avatarEmoji: zod.string(),
+      title: zod.string(),
+      currentStreak: zod.number(),
       createdAt: zod.date(),
     })
     .optional(),
@@ -68,6 +71,9 @@ export const LoginResponse = zod.object({
     role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
     departmentId: zod.number().nullish(),
     isVerified: zod.boolean(),
+    avatarEmoji: zod.string(),
+    title: zod.string(),
+    currentStreak: zod.number(),
     createdAt: zod.date(),
   }),
 });
@@ -90,6 +96,9 @@ export const GetSessionResponse = zod.object({
     role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
     departmentId: zod.number().nullish(),
     isVerified: zod.boolean(),
+    avatarEmoji: zod.string(),
+    title: zod.string(),
+    currentStreak: zod.number(),
     createdAt: zod.date(),
   }),
 });
@@ -108,6 +117,9 @@ export const ListUsersResponseItem = zod.object({
   role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
   departmentId: zod.number().nullish(),
   isVerified: zod.boolean(),
+  avatarEmoji: zod.string(),
+  title: zod.string(),
+  currentStreak: zod.number(),
   createdAt: zod.date(),
 });
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
@@ -128,6 +140,27 @@ export const CreateUserBody = zod.object({
 });
 
 /**
+ * @summary Update own avatar and title
+ */
+export const UpdateMyProfileBody = zod.object({
+  avatarEmoji: zod.string().optional(),
+  title: zod.string().optional(),
+});
+
+export const UpdateMyProfileResponse = zod.object({
+  id: zod.number(),
+  username: zod.string(),
+  email: zod.string(),
+  role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
+  departmentId: zod.number().nullish(),
+  isVerified: zod.boolean(),
+  avatarEmoji: zod.string(),
+  title: zod.string(),
+  currentStreak: zod.number(),
+  createdAt: zod.date(),
+});
+
+/**
  * @summary Get user by ID
  */
 export const GetUserParams = zod.object({
@@ -141,6 +174,9 @@ export const GetUserResponse = zod.object({
   role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
   departmentId: zod.number().nullish(),
   isVerified: zod.boolean(),
+  avatarEmoji: zod.string(),
+  title: zod.string(),
+  currentStreak: zod.number(),
   createdAt: zod.date(),
 });
 
@@ -164,6 +200,9 @@ export const UpdateUserResponse = zod.object({
   role: zod.enum(["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]),
   departmentId: zod.number().nullish(),
   isVerified: zod.boolean(),
+  avatarEmoji: zod.string(),
+  title: zod.string(),
+  currentStreak: zod.number(),
   createdAt: zod.date(),
 });
 
@@ -247,15 +286,18 @@ export const DeleteDepartmentResponse = zod.object({
  */
 export const ListDocumentsQueryParams = zod.object({
   departmentId: zod.coerce.number().optional(),
-  type: zod.enum(["POLICY", "PROCEDURE"]).optional(),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]).optional(),
+  status: zod.enum(["DRAFT", "APPROVED"]).optional(),
 });
 
 export const ListDocumentsResponseItem = zod.object({
   id: zod.number(),
   title: zod.string(),
   content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE"]),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  status: zod.enum(["DRAFT", "APPROVED"]),
   departmentId: zod.number(),
+  authorId: zod.number().nullish(),
   createdAt: zod.date(),
 });
 export const ListDocumentsResponse = zod.array(ListDocumentsResponseItem);
@@ -267,8 +309,9 @@ export const ListDocumentsResponse = zod.array(ListDocumentsResponseItem);
 export const CreateDocumentBody = zod.object({
   title: zod.string().min(1),
   content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE"]),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
   departmentId: zod.number(),
+  status: zod.enum(["DRAFT", "APPROVED"]).optional(),
 });
 
 /**
@@ -282,8 +325,10 @@ export const GetDocumentResponse = zod.object({
   id: zod.number(),
   title: zod.string(),
   content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE"]),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  status: zod.enum(["DRAFT", "APPROVED"]),
   departmentId: zod.number(),
+  authorId: zod.number().nullish(),
   createdAt: zod.date(),
 });
 
@@ -297,15 +342,18 @@ export const UpdateDocumentParams = zod.object({
 export const UpdateDocumentBody = zod.object({
   title: zod.string().optional(),
   content: zod.string().optional(),
-  type: zod.enum(["POLICY", "PROCEDURE"]).optional(),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]).optional(),
+  status: zod.enum(["DRAFT", "APPROVED"]).optional(),
 });
 
 export const UpdateDocumentResponse = zod.object({
   id: zod.number(),
   title: zod.string(),
   content: zod.string(),
-  type: zod.enum(["POLICY", "PROCEDURE"]),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  status: zod.enum(["DRAFT", "APPROVED"]),
   departmentId: zod.number(),
+  authorId: zod.number().nullish(),
   createdAt: zod.date(),
 });
 
@@ -318,6 +366,24 @@ export const DeleteDocumentParams = zod.object({
 
 export const DeleteDocumentResponse = zod.object({
   message: zod.string(),
+});
+
+/**
+ * @summary Approve a draft document
+ */
+export const ApproveDocumentParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const ApproveDocumentResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  content: zod.string(),
+  type: zod.enum(["POLICY", "PROCEDURE", "GUIDE"]),
+  status: zod.enum(["DRAFT", "APPROVED"]),
+  departmentId: zod.number(),
+  authorId: zod.number().nullish(),
+  createdAt: zod.date(),
 });
 
 /**
@@ -471,4 +537,63 @@ export const SendMessageParams = zod.object({
 
 export const SendMessageBody = zod.object({
   content: zod.string().min(1),
+});
+
+/**
+ * @summary List hype board feed posts
+ */
+export const ListFeedPostsQueryParams = zod.object({
+  departmentId: zod.coerce.number().optional(),
+});
+
+export const ListFeedPostsResponseItem = zod.object({
+  id: zod.number(),
+  content: zod.string(),
+  authorId: zod.number().nullish(),
+  authorName: zod.string().nullish(),
+  authorAvatar: zod.string().nullish(),
+  departmentId: zod.number().nullish(),
+  isAutomatedAchievement: zod.boolean(),
+  reactions: zod.object({
+    fire: zod.number(),
+    party: zod.number(),
+    rocket: zod.number(),
+  }),
+  createdAt: zod.date(),
+});
+export const ListFeedPostsResponse = zod.array(ListFeedPostsResponseItem);
+
+/**
+ * @summary Create a hype board post
+ */
+
+export const CreateFeedPostBody = zod.object({
+  content: zod.string().min(1),
+});
+
+/**
+ * @summary React to a feed post with an emoji
+ */
+export const ReactToPostParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const ReactToPostBody = zod.object({
+  reaction: zod.enum(["fire", "party", "rocket"]),
+});
+
+export const ReactToPostResponse = zod.object({
+  id: zod.number(),
+  content: zod.string(),
+  authorId: zod.number().nullish(),
+  authorName: zod.string().nullish(),
+  authorAvatar: zod.string().nullish(),
+  departmentId: zod.number().nullish(),
+  isAutomatedAchievement: zod.boolean(),
+  reactions: zod.object({
+    fire: zod.number(),
+    party: zod.number(),
+    rocket: zod.number(),
+  }),
+  createdAt: zod.date(),
 });

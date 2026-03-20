@@ -35,7 +35,7 @@ artifacts-monorepo/
 │   └── integrations/
 │       └── openai-ai-server/ # OpenAI integration helper
 ├── scripts/
-│   └── src/                # Utility scripts (seed.ts)
+│   └── src/                # Utility scripts
 ├── pnpm-workspace.yaml
 ├── tsconfig.base.json
 ├── tsconfig.json
@@ -51,32 +51,40 @@ Internal company portal branded as **Nextwo** (matching nextwo.com design).
 - **Fonts**: Manrope (display/headings), Outfit (body text)
 - **Colors**: Dark navy background (#0f1825), steel blue primary (#4EA8C8), grey secondary, teal accent
 - **Style**: Modern corporate dark theme with subtle gradients, rounded cards, clean shadows
-- **Gamification**: Progress bars with smooth animations and confetti on completion (KPI/OKR tracking)
+- **Gamification**: Progress bars, emoji avatars, user titles, login streaks, Hype Board achievement feed
 
 ### Features
 - **Auth**: Email/password login with scrypt hashing, express-session, OTP email verification (dev: OTP returned in response)
 - **RBAC**: Three roles — SUPER_ADMIN (global access), MANAGER (department-scoped), EMPLOYEE (own data only)
-- **Dashboard**: Role-specific dashboards with KPI/OKR progress bars, stat cards, completion rates
-- **Documents**: Department document management (policies & procedures)
+- **Dashboard**: Role-specific dashboards with KPI/OKR progress bars, stat cards, streak counter, avatar/title widget
+- **Profile Customization**: Employees can pick from 10 emoji avatars and 10 RPG-style titles (click avatar on dashboard)
+- **Documents**: Department document management (POLICY/PROCEDURE/GUIDE). Employees submit DRAFTS, managers approve.
+  - Approved documents trigger automatic achievement posts on the Hype Board
+- **Hype Board (`/feed`)**: Team achievement feed with automated achievement posts and emoji reactions (🔥🎉🚀)
 - **AI Chat**: OpenAI-powered chat with SSE streaming via Replit AI Integrations
 - **User Management**: Role-based user CRUD (admin/manager only)
 - **Department Management**: Admin-only department CRUD
 
 ### Seeded Users
-- `admin@company.com` / `admin123` — SUPER_ADMIN
-- `manager@company.com` / `manager123` — MANAGER (HR department)
-- `john@company.com` / `employee123` — EMPLOYEE (HR department)
+- `admin@company.com` / `admin123` — SUPER_ADMIN (avatar: 🧙, title: Quest Crusher)
+- `manager@company.com` / `manager123` — MANAGER (HR department, avatar: 🦸, title: Policy Paladin)
+- `john@company.com` / `employee123` — EMPLOYEE (HR department, avatar: 🦊, title: KPI Hunter)
+- `alice@company.com` / `alice123` — EMPLOYEE (Engineering department, avatar: 🧑‍💻, title: OKR Wizard)
 
 ### API Routes (mounted at /api)
 - `POST /auth/register`, `POST /auth/verify-otp`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`
-- `GET/PATCH/DELETE /users`, `GET/POST/PATCH/DELETE /departments`
-- `GET/POST/PATCH/DELETE /documents`, `GET/POST/PATCH/DELETE /objectives`
+- `GET/POST/PATCH/DELETE /users`, `PATCH /users/me/profile` (avatar + title update)
+- `GET/POST/PATCH/DELETE /departments`
+- `GET/POST/PATCH/DELETE /documents`, `POST /documents/:id/approve` (manager/admin only)
+- `GET/POST/PATCH/DELETE /objectives`
+- `GET/POST /feed`, `POST /feed/:id/react` (fire/party/rocket reactions)
 - `POST/GET /openai/conversations`, `POST /openai/conversations/:id/messages` (SSE stream)
 
 ### Frontend Routes
 - `/login`, `/register`, `/verify` — Auth pages
-- `/` — Dashboard (role-specific KPI/OKR view)
-- `/documents` — Documents (all roles)
+- `/` — Dashboard (role-specific KPI/OKR view, avatar widget, streak counter)
+- `/feed` — Hype Board (achievement feed with emoji reactions)
+- `/documents` — Documents (all roles; employees submit drafts, managers approve)
 - `/objectives` — Objectives (all roles, employees see "My Objectives")
 - `/departments` — Departments (admin only)
 - `/users` — User management (admin/manager)
@@ -84,12 +92,17 @@ Internal company portal branded as **Nextwo** (matching nextwo.com design).
 
 ### Database Schema (PostgreSQL + Drizzle)
 - `departments` — id, name, description
-- `users` — id, username, email, passwordHash, role, departmentId, isVerified
+- `users` — id, username, email, passwordHash, role, departmentId, isVerified, avatarEmoji, title, currentStreak, lastStreakUpdate
 - `otp_codes` — id, userId, code, expiresAt
-- `documents` — id, title, content, type (POLICY/PROCEDURE/GUIDE), departmentId
+- `documents` — id, title, content, type (POLICY/PROCEDURE/GUIDE), status (DRAFT/APPROVED), departmentId, authorId
 - `objectives` — id, title, type (KPI/OKR), targetValue, currentValue, departmentId, assignedUserId
+- `feed_posts` — id, content, authorId, departmentId, isAutomatedAchievement, reactions (jsonb: fire/party/rocket counts)
 - `conversations` — id, userId, title
 - `messages` — id, conversationId, role, content
+
+### Gamification Constants (in `lib/db/src/schema/users.ts`)
+- `AVAILABLE_AVATARS`: 10 emoji options (🧙🦸🥷🧑‍🚀🧑‍💻🦊🐉🦄🤖🧜)
+- `AVAILABLE_TITLES`: 10 RPG-style titles (Newbie → Quest Crusher)
 
 ## TypeScript & Composite Projects
 
@@ -111,21 +124,23 @@ Every package extends `tsconfig.base.json` which sets `composite: true`. The roo
 - OTP is only returned in API response in development mode
 - Managers cannot change user roles or department assignments (RBAC hardened)
 - Manager objective create/update validates assignedUserId belongs to same department
+- Document approval automatically posts to the Hype Board feed
 - OpenAI uses env vars `AI_INTEGRATIONS_OPENAI_BASE_URL` and `AI_INTEGRATIONS_OPENAI_API_KEY` (auto-set by Replit)
 - Model: `gpt-5.2`
 - custom-fetch includes `credentials: "include"` for session cookie support
 - Frontend uses Nextwo corporate branding: dark navy, steel blue accents, Manrope/Outfit fonts
+- After OpenAPI spec changes, run: `pnpm --filter @workspace/api-spec run codegen`
 
 ## Packages
 
 ### `artifacts/api-server` (`@workspace/api-server`)
-Express 5 API server with auth, RBAC middleware, CRUD routes, and OpenAI streaming chat.
+Express 5 API server with auth, RBAC middleware, CRUD routes, feed, and OpenAI streaming chat.
 
 ### `artifacts/portal` (`@workspace/portal`)
-React Vite frontend with Nextwo branding, gamified dashboard, and role-based navigation.
+React Vite frontend with Nextwo branding, gamified dashboard, Hype Board, and role-based navigation.
 
 ### `lib/db` (`@workspace/db`)
-Database layer using Drizzle ORM with PostgreSQL.
+Database layer using Drizzle ORM with PostgreSQL. Push schema with: `pnpm --filter @workspace/db run push`
 
 ### `lib/api-spec` (`@workspace/api-spec`)
 OpenAPI 3.1 spec and Orval codegen config. Run: `pnpm --filter @workspace/api-spec run codegen`
@@ -135,6 +150,3 @@ Generated Zod schemas from OpenAPI spec.
 
 ### `lib/api-client-react` (`@workspace/api-client-react`)
 Generated React Query hooks and fetch client.
-
-### `scripts` (`@workspace/scripts`)
-Utility scripts (seed.ts for database seeding).

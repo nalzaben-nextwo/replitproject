@@ -5,6 +5,21 @@ import { departmentsTable } from "./departments";
 
 export const userRoleEnum = pgEnum("user_role", ["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]);
 
+export const AVAILABLE_AVATARS = ["🧙", "🦸", "🥷", "🧑‍🚀", "🧑‍💻", "🦊", "🐉", "🦄", "🤖", "🧜"] as const;
+
+export const AVAILABLE_TITLES = [
+  "Newbie",
+  "Policy Paladin",
+  "OKR Wizard",
+  "KPI Hunter",
+  "Goal Getter",
+  "Streak Master",
+  "Document Dragon",
+  "Hype Machine",
+  "Level Leaper",
+  "Quest Crusher",
+] as const;
+
 export const usersTable = pgTable("users", {
   id: serial("id").primaryKey(),
   username: text("username").notNull().unique(),
@@ -13,6 +28,10 @@ export const usersTable = pgTable("users", {
   role: userRoleEnum("role").notNull().default("EMPLOYEE"),
   departmentId: integer("department_id").references(() => departmentsTable.id),
   isVerified: boolean("is_verified").notNull().default(false),
+  avatarEmoji: text("avatar_emoji").notNull().default("🧑‍💻"),
+  title: text("title").notNull().default("Newbie"),
+  currentStreak: integer("current_streak").notNull().default(0),
+  lastStreakUpdate: timestamp("last_streak_update"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

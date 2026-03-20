@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth-context";
 import { 
   LayoutDashboard, FolderOpen, Target, Users, Building, 
-  LogOut, MessageSquare, Loader2, Bot
+  LogOut, MessageSquare, Loader2, Bot, Flame
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +29,13 @@ export function Layout({ children }: { children: React.ReactNode }) {
       icon: LayoutDashboard, 
       href: "/",
       show: true 
+    },
+    { 
+      label: "Hype Board", 
+      icon: Flame, 
+      href: "/feed",
+      show: true,
+      special: true
     },
     { 
       label: "Departments", 
@@ -90,10 +97,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
                   "flex items-center gap-3 px-4 py-2.5 rounded-xl transition-all duration-200 font-medium text-sm group",
                   isActive 
                     ? "bg-primary/10 text-primary border border-primary/15" 
-                    : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
+                    : item.special
+                      ? "text-orange-400/80 hover:bg-orange-500/[0.06] hover:text-orange-400"
+                      : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
                 )}
               >
-                <item.icon className={cn("w-[18px] h-[18px]", isActive ? "text-primary" : "group-hover:text-primary/70")} />
+                <item.icon className={cn(
+                  "w-[18px] h-[18px]",
+                  isActive ? "text-primary" : item.special ? "text-orange-400" : "group-hover:text-primary/70"
+                )} />
                 {item.label}
               </Link>
             );
@@ -102,12 +114,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         <div className="p-4 border-t border-border/50 bg-black/15">
           <div className="flex items-center gap-3 mb-3 px-2">
-            <div className="w-9 h-9 rounded-full bg-primary/15 border border-primary/20 flex items-center justify-center text-primary font-display font-bold text-sm">
-              {user.username.charAt(0).toUpperCase()}
+            <div className="w-9 h-9 rounded-full bg-primary/15 border border-primary/20 flex items-center justify-center text-xl">
+              {user.avatarEmoji || user.username.charAt(0).toUpperCase()}
             </div>
             <div className="overflow-hidden">
               <p className="text-sm font-semibold text-foreground truncate">{user.username}</p>
-              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-medium">{user.role.replace('_', ' ')}</p>
+              <p className="text-[10px] uppercase tracking-widest text-accent/80 font-medium truncate">{user.title || user.role.replace('_', ' ')}</p>
             </div>
           </div>
           <button 

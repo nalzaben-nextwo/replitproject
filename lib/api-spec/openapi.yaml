@@ -22,6 +22,8 @@ tags:
     description: Objective management (KPIs & OKRs)
   - name: openai
     description: AI chat operations
+  - name: feed
+    description: Hype Board achievement feed
 paths:
   /healthz:
     get:
@@ -187,6 +189,25 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /users/me/profile:
+    patch:
+      operationId: updateMyProfile
+      tags: [users]
+      summary: Update own avatar and title
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileBody"
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+
   /users/{id}:
     get:
       operationId: getUser
@@ -351,7 +372,12 @@ paths:
           in: query
           schema:
             type: string
-            enum: [POLICY, PROCEDURE]
+            enum: [POLICY, PROCEDURE, GUIDE]
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [DRAFT, APPROVED]
       responses:
         "200":
           description: List of documents
@@ -437,6 +463,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MessageResponse"
+
+  /documents/{id}/approve:
+    post:
+      operationId: approveDocument
+      tags: [documents]
+      summary: Approve a draft document
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Approved document
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Document"
 
   /objectives:
     get:
@@ -636,6 +681,68 @@ paths:
               schema:
                 type: string
 
+  /feed:
+    get:
+      operationId: listFeedPosts
+      tags: [feed]
+      summary: List hype board feed posts
+      parameters:
+        - name: departmentId
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of feed posts
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FeedPost"
+    post:
+      operationId: createFeedPost
+      tags: [feed]
+      summary: Create a hype board post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateFeedPostBody"
+      responses:
+        "201":
+          description: Created post
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedPost"
+
+  /feed/{id}/react:
+    post:
+      operationId: reactToPost
+      tags: [feed]
+      summary: React to a feed post with an emoji
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReactBody"
+      responses:
+        "200":
+          description: Updated post with new reactions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FeedPost"
+
 components:
   schemas:
     HealthStatus:
@@ -735,6 +842,12 @@ components:
           nullable: true
         isVerified:
           type: boolean
+        avatarEmoji:
+          type: string
+        title:
+          type: string
+        currentStreak:
+          type: integer
         createdAt:
           type: string
           format: date-time
@@ -744,6 +857,9 @@ components:
         - email
         - role
         - isVerified
+        - avatarEmoji
+        - title
+        - currentStreak
         - createdAt
 
     UserResponse:
@@ -788,6 +904,14 @@ components:
         isVerified:
           type: boolean
 
+    UpdateProfileBody:
+      type: object
+      properties:
+        avatarEmoji:
+          type: string
+        title:
+          type: string
+
     Department:
       type: object
       properties:
@@ -827,7 +951,11 @@ components:
 
     DocumentType:
       type: string
-      enum: [POLICY, PROCEDURE]
+      enum: [POLICY, PROCEDURE, GUIDE]
+
+    DocumentStatus:
+      type: string
+      enum: [DRAFT, APPROVED]
 
     Document:
       type: object
@@ -840,8 +968,13 @@ components:
           type: string
         type:
           $ref: "#/components/schemas/DocumentType"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
         departmentId:
           type: integer
+        authorId:
+          type: integer
+          nullable: true
         createdAt:
           type: string
           format: date-time
@@ -850,6 +983,7 @@ components:
         - title
         - content
         - type
+        - status
         - departmentId
         - createdAt
 
@@ -865,6 +999,8 @@ components:
           $ref: "#/components/schemas/DocumentType"
         departmentId:
           type: integer
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
       required:
         - title
         - content
@@ -880,6 +1016,8 @@ components:
           type: string
         type:
           $ref: "#/components/schemas/DocumentType"
+        status:
+          $ref: "#/components/schemas/DocumentStatus"
 
     ObjectiveType:
       type: string
@@ -1028,3 +1166,68 @@ components:
           minLength: 1
       required:
         - content
+
+    FeedReactions:
+      type: object
+      properties:
+        fire:
+          type: integer
+        party:
+          type: integer
+        rocket:
+          type: integer
+      required:
+        - fire
+        - party
+        - rocket
+
+    FeedPost:
+      type: object
+      properties:
+        id:
+          type: integer
+        content:
+          type: string
+        authorId:
+          type: integer
+          nullable: true
+        authorName:
+          type: string
+          nullable: true
+        authorAvatar:
+          type: string
+          nullable: true
+        departmentId:
+          type: integer
+          nullable: true
+        isAutomatedAchievement:
+          type: boolean
+        reactions:
+          $ref: "#/components/schemas/FeedReactions"
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - content
+        - isAutomatedAchievement
+        - reactions
+        - createdAt
+
+    CreateFeedPostBody:
+      type: object
+      properties:
+        content:
+          type: string
+          minLength: 1
+      required:
+        - content
+
+    ReactBody:
+      type: object
+      properties:
+        reaction:
+          type: string
+          enum: [fire, party, rocket]
+      required:
+        - reaction

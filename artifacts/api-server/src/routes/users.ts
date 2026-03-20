@@ -1,6 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, usersTable, type User } from "@workspace/db";
-import { CreateUserBody, UpdateUserBody } from "@workspace/api-zod";
+import { db, usersTable, type User, AVAILABLE_AVATARS, AVAILABLE_TITLES } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import crypto from "crypto";
@@ -22,9 +21,43 @@ function formatUser(user: User) {
     role: user.role,
     departmentId: user.departmentId,
     isVerified: user.isVerified,
+    avatarEmoji: user.avatarEmoji,
+    title: user.title,
+    currentStreak: user.currentStreak,
     createdAt: user.createdAt.toISOString(),
   };
 }
+
+router.patch("/users/me/profile", requireAuth, async (req, res) => {
+  try {
+    const { avatarEmoji, title } = req.body as { avatarEmoji?: string; title?: string };
+    const currentUser = req.user!;
+
+    const updateData: Partial<Pick<User, "avatarEmoji" | "title">> = {};
+
+    if (avatarEmoji !== undefined) {
+      if (!(AVAILABLE_AVATARS as readonly string[]).includes(avatarEmoji)) {
+        res.status(400).json({ message: "Invalid avatar" });
+        return;
+      }
+      updateData.avatarEmoji = avatarEmoji;
+    }
+
+    if (title !== undefined) {
+      if (!(AVAILABLE_TITLES as readonly string[]).includes(title)) {
+        res.status(400).json({ message: "Invalid title" });
+        return;
+      }
+      updateData.title = title;
+    }
+
+    const [updated] = await db.update(usersTable).set(updateData).where(eq(usersTable.id, currentUser.id)).returning();
+    res.json(formatUser(updated));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Bad request";
+    res.status(400).json({ message });
+  }
+});
 
 router.get("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
@@ -53,37 +86,37 @@ router.get("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (
 
 router.post("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
-    const body = CreateUserBody.parse(req.body);
+    const { username, email, password, role, departmentId } = req.body as {
+      username: string; email: string; password: string; role: string; departmentId?: number;
+    };
     const currentUser = req.user!;
 
     if (currentUser.role === "MANAGER") {
-      if (body.role === "SUPER_ADMIN") {
+      if (role === "SUPER_ADMIN") {
         res.status(403).json({ message: "Managers cannot create Super Admin users" });
         return;
       }
-      if (body.departmentId && body.departmentId !== currentUser.departmentId) {
+      if (departmentId && departmentId !== currentUser.departmentId) {
         res.status(403).json({ message: "Managers can only create users in their own department" });
         return;
       }
-      if (!body.departmentId) {
-        body.departmentId = currentUser.departmentId;
-      }
     }
 
-    const existing = await db.select().from(usersTable).where(eq(usersTable.email, body.email)).limit(1);
+    const existing = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
     if (existing.length > 0) {
       res.status(400).json({ message: "Email already in use" });
       return;
     }
 
-    const passwordHash = hashPassword(body.password);
+    const passwordHash = hashPassword(password);
+    const assignedDeptId = departmentId ?? (currentUser.role === "MANAGER" ? currentUser.departmentId : null);
 
     const [newUser] = await db.insert(usersTable).values({
-      username: body.username,
-      email: body.email,
+      username,
+      email,
       passwordHash,
-      role: body.role as User["role"],
-      departmentId: body.departmentId ?? null,
+      role: role as User["role"],
+      departmentId: assignedDeptId ?? null,
       isVerified: true,
     }).returning();
 
@@ -123,7 +156,7 @@ router.get("/users/:id", requireAuth, async (req, res) => {
 router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const body = UpdateUserBody.parse(req.body);
+    const { role, departmentId, isVerified } = req.body as { role?: string; departmentId?: number | null; isVerified?: boolean };
     const currentUser = req.user!;
 
     if (currentUser.role === "MANAGER") {
@@ -132,20 +165,20 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
         res.status(403).json({ message: "Insufficient permissions" });
         return;
       }
-      if (body.role) {
+      if (role) {
         res.status(403).json({ message: "Managers cannot change user roles" });
         return;
       }
-      if (body.departmentId !== undefined) {
+      if (departmentId !== undefined) {
         res.status(403).json({ message: "Managers cannot change department assignments" });
         return;
       }
     }
 
     const updateData: Partial<Pick<User, "role" | "departmentId" | "isVerified">> = {};
-    if (body.role !== undefined) updateData.role = body.role as User["role"];
-    if (body.departmentId !== undefined) updateData.departmentId = body.departmentId;
-    if (body.isVerified !== undefined) updateData.isVerified = body.isVerified;
+    if (role !== undefined) updateData.role = role as User["role"];
+    if (departmentId !== undefined) updateData.departmentId = departmentId;
+    if (isVerified !== undefined) updateData.isVerified = isVerified;
 
     const [updated] = await db.update(usersTable).set(updateData).where(eq(usersTable.id, id)).returning();
     if (!updated) {

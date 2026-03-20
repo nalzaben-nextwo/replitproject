@@ -50,6 +50,9 @@ export interface User {
   role: UserRole;
   departmentId?: number | null;
   isVerified: boolean;
+  avatarEmoji: string;
+  title: string;
+  currentStreak: number;
   createdAt: string;
 }
 
@@ -79,6 +82,11 @@ export interface UpdateUserBody {
   isVerified?: boolean;
 }
 
+export interface UpdateProfileBody {
+  avatarEmoji?: string;
+  title?: string;
+}
+
 export interface Department {
   id: number;
   name: string;
@@ -102,6 +110,15 @@ export type DocumentType = (typeof DocumentType)[keyof typeof DocumentType];
 export const DocumentType = {
   POLICY: "POLICY",
   PROCEDURE: "PROCEDURE",
+  GUIDE: "GUIDE",
+} as const;
+
+export type DocumentStatus =
+  (typeof DocumentStatus)[keyof typeof DocumentStatus];
+
+export const DocumentStatus = {
+  DRAFT: "DRAFT",
+  APPROVED: "APPROVED",
 } as const;
 
 export interface Document {
@@ -109,7 +126,9 @@ export interface Document {
   title: string;
   content: string;
   type: DocumentType;
+  status: DocumentStatus;
   departmentId: number;
+  authorId?: number | null;
   createdAt: string;
 }
 
@@ -119,12 +138,14 @@ export interface CreateDocumentBody {
   content: string;
   type: DocumentType;
   departmentId: number;
+  status?: DocumentStatus;
 }
 
 export interface UpdateDocumentBody {
   title?: string;
   content?: string;
   type?: DocumentType;
+  status?: DocumentStatus;
 }
 
 export type ObjectiveType = (typeof ObjectiveType)[keyof typeof ObjectiveType];
@@ -201,6 +222,42 @@ export interface SendMessageBody {
   content: string;
 }
 
+export interface FeedReactions {
+  fire: number;
+  party: number;
+  rocket: number;
+}
+
+export interface FeedPost {
+  id: number;
+  content: string;
+  authorId?: number | null;
+  authorName?: string | null;
+  authorAvatar?: string | null;
+  departmentId?: number | null;
+  isAutomatedAchievement: boolean;
+  reactions: FeedReactions;
+  createdAt: string;
+}
+
+export interface CreateFeedPostBody {
+  /** @minLength 1 */
+  content: string;
+}
+
+export type ReactBodyReaction =
+  (typeof ReactBodyReaction)[keyof typeof ReactBodyReaction];
+
+export const ReactBodyReaction = {
+  fire: "fire",
+  party: "party",
+  rocket: "rocket",
+} as const;
+
+export interface ReactBody {
+  reaction: ReactBodyReaction;
+}
+
 export type ListUsersParams = {
   departmentId?: number;
 };
@@ -208,6 +265,7 @@ export type ListUsersParams = {
 export type ListDocumentsParams = {
   departmentId?: number;
   type?: ListDocumentsType;
+  status?: ListDocumentsStatus;
 };
 
 export type ListDocumentsType =
@@ -216,6 +274,15 @@ export type ListDocumentsType =
 export const ListDocumentsType = {
   POLICY: "POLICY",
   PROCEDURE: "PROCEDURE",
+  GUIDE: "GUIDE",
+} as const;
+
+export type ListDocumentsStatus =
+  (typeof ListDocumentsStatus)[keyof typeof ListDocumentsStatus];
+
+export const ListDocumentsStatus = {
+  DRAFT: "DRAFT",
+  APPROVED: "APPROVED",
 } as const;
 
 export type ListObjectivesParams = {
@@ -231,3 +298,7 @@ export const ListObjectivesType = {
   KPI: "KPI",
   OKR: "OKR",
 } as const;
+
+export type ListFeedPostsParams = {
+  departmentId?: number;
+};

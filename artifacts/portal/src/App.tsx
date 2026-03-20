@@ -16,6 +16,7 @@ import { DocumentsPage } from "@/pages/documents/DocumentsPage";
 import { DepartmentsPage } from "@/pages/departments/DepartmentsPage";
 import { UsersPage } from "@/pages/users/UsersPage";
 import { ObjectivesPage } from "@/pages/objectives/ObjectivesPage";
+import { HypeBoardPage } from "@/pages/feed/HypeBoardPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -78,6 +79,12 @@ function Router() {
       <Route path="/users">
         <Layout>
           <ProtectedRoute component={UsersPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} />
+        </Layout>
+      </Route>
+
+      <Route path="/feed">
+        <Layout>
+          <ProtectedRoute component={HypeBoardPage} />
         </Layout>
       </Route>
 

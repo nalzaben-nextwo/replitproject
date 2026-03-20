@@ -11,4 +11,5 @@ export type DocumentType = (typeof DocumentType)[keyof typeof DocumentType];
 export const DocumentType = {
   POLICY: "POLICY",
   PROCEDURE: "PROCEDURE",
+  GUIDE: "GUIDE",
 } as const;

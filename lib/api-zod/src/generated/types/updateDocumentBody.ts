@@ -5,10 +5,12 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { DocumentStatus } from "./documentStatus";
 import type { DocumentType } from "./documentType";
 
 export interface UpdateDocumentBody {
   title?: string;
   content?: string;
   type?: DocumentType;
+  status?: DocumentStatus;
 }

@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { DocumentStatus } from "./documentStatus";
 import type { DocumentType } from "./documentType";
 
 export interface Document {
@@ -12,6 +13,8 @@ export interface Document {
   title: string;
   content: string;
   type: DocumentType;
+  status: DocumentStatus;
   departmentId: number;
+  authorId?: number | null;
   createdAt: Date;
 }

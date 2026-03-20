@@ -1,8 +1,8 @@
 import { Router, type IRouter } from "express";
-import { db, documentsTable, type Document } from "@workspace/db";
-import { CreateDocumentBody, UpdateDocumentBody } from "@workspace/api-zod";
+import { db, documentsTable, usersTable, type Document } from "@workspace/db";
 import { eq, and, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import { postAchievementToFeed } from "./feed";
 import "../types";
 
 const router: IRouter = Router();
@@ -13,7 +13,9 @@ function formatDocument(d: Document) {
     title: d.title,
     content: d.content,
     type: d.type,
+    status: d.status,
     departmentId: d.departmentId,
+    authorId: d.authorId,
     createdAt: d.createdAt.toISOString(),
   };
 }
@@ -23,6 +25,7 @@ router.get("/documents", requireAuth, async (req, res) => {
     const currentUser = req.user!;
     const departmentId = req.query.departmentId ? Number(req.query.departmentId) : undefined;
     const type = req.query.type as string | undefined;
+    const status = req.query.status as string | undefined;
 
     const conditions: SQL[] = [];
 
@@ -38,7 +41,11 @@ router.get("/documents", requireAuth, async (req, res) => {
     }
 
     if (type) {
-      conditions.push(eq(documentsTable.type, type as "POLICY" | "PROCEDURE"));
+      conditions.push(eq(documentsTable.type, type as "POLICY" | "PROCEDURE" | "GUIDE"));
+    }
+
+    if (status) {
+      conditions.push(eq(documentsTable.status, status as "DRAFT" | "APPROVED"));
     }
 
     let docs;
@@ -55,21 +62,49 @@ router.get("/documents", requireAuth, async (req, res) => {
   }
 });
 
-router.post("/documents", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.post("/documents", requireAuth, async (req, res) => {
   try {
-    const body = CreateDocumentBody.parse(req.body);
+    const { title, content, type, departmentId, status } = req.body as {
+      title: string; content: string; type: string; departmentId: number; status?: string;
+    };
     const currentUser = req.user!;
 
-    if (currentUser.role === "MANAGER" && body.departmentId !== currentUser.departmentId) {
+    if (!title || !content || !type || !departmentId) {
+      res.status(400).json({ message: "title, content, type, and departmentId are required" });
+      return;
+    }
+
+    if (currentUser.role === "EMPLOYEE") {
+      if (departmentId !== currentUser.departmentId) {
+        res.status(403).json({ message: "Can only create documents for your own department" });
+        return;
+      }
+      const [doc] = await db.insert(documentsTable).values({
+        title,
+        content,
+        type: type as "POLICY" | "PROCEDURE" | "GUIDE",
+        status: "DRAFT",
+        departmentId,
+        authorId: currentUser.id,
+      }).returning();
+      res.status(201).json(formatDocument(doc));
+      return;
+    }
+
+    if (currentUser.role === "MANAGER" && departmentId !== currentUser.departmentId) {
       res.status(403).json({ message: "Can only create documents for your department" });
       return;
     }
 
+    const docStatus = (status === "DRAFT" || status === "APPROVED") ? status : "APPROVED";
+
     const [doc] = await db.insert(documentsTable).values({
-      title: body.title,
-      content: body.content,
-      type: body.type as "POLICY" | "PROCEDURE",
-      departmentId: body.departmentId,
+      title,
+      content,
+      type: type as "POLICY" | "PROCEDURE" | "GUIDE",
+      status: docStatus,
+      departmentId,
+      authorId: currentUser.id,
     }).returning();
 
     res.status(201).json(formatDocument(doc));
@@ -101,10 +136,9 @@ router.get("/documents/:id", requireAuth, async (req, res) => {
   }
 });
 
-router.patch("/documents/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.post("/documents/:id/approve", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const body = UpdateDocumentBody.parse(req.body);
     const currentUser = req.user!;
 
     const [existing] = await db.select().from(documentsTable).where(eq(documentsTable.id, id)).limit(1);
@@ -118,10 +152,72 @@ router.patch("/documents/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
       return;
     }
 
-    const updateData: Partial<Pick<Document, "title" | "content" | "type">> = {};
-    if (body.title !== undefined) updateData.title = body.title;
-    if (body.content !== undefined) updateData.content = body.content;
-    if (body.type !== undefined) updateData.type = body.type as "POLICY" | "PROCEDURE";
+    if (existing.status === "APPROVED") {
+      res.status(400).json({ message: "Document is already approved" });
+      return;
+    }
+
+    const [updated] = await db.update(documentsTable)
+      .set({ status: "APPROVED" })
+      .where(eq(documentsTable.id, id))
+      .returning();
+
+    const author = existing.authorId
+      ? (await db.select({ username: usersTable.username }).from(usersTable).where(eq(usersTable.id, existing.authorId)).limit(1))[0]
+      : null;
+
+    const authorName = author?.username ?? "Someone";
+    await postAchievementToFeed(
+      `🎉 ${authorName}'s "${existing.title}" ${existing.type.toLowerCase()} has been approved and is now live! 📋✅`,
+      existing.authorId,
+      existing.departmentId
+    );
+
+    res.json(formatDocument(updated));
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Internal server error";
+    res.status(500).json({ message });
+  }
+});
+
+router.patch("/documents/:id", requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const { title, content, type, status } = req.body as {
+      title?: string; content?: string; type?: string; status?: string;
+    };
+    const currentUser = req.user!;
+
+    const [existing] = await db.select().from(documentsTable).where(eq(documentsTable.id, id)).limit(1);
+    if (!existing) {
+      res.status(404).json({ message: "Document not found" });
+      return;
+    }
+
+    if (currentUser.role === "EMPLOYEE") {
+      if (existing.authorId !== currentUser.id || existing.status !== "DRAFT") {
+        res.status(403).json({ message: "You can only edit your own draft documents" });
+        return;
+      }
+      const updateData: Partial<Pick<Document, "title" | "content" | "type">> = {};
+      if (title !== undefined) updateData.title = title;
+      if (content !== undefined) updateData.content = content;
+      if (type !== undefined) updateData.type = type as "POLICY" | "PROCEDURE" | "GUIDE";
+      const [updated] = await db.update(documentsTable).set(updateData).where(eq(documentsTable.id, id)).returning();
+      res.json(formatDocument(updated));
+      return;
+    }
+
+    if (currentUser.role === "MANAGER" && existing.departmentId !== currentUser.departmentId) {
+      res.status(403).json({ message: "Insufficient permissions" });
+      return;
+    }
+
+    const updateData: Partial<Pick<Document, "title" | "content" | "type" | "status">> = {};
+    if (title !== undefined) updateData.title = title;
+    if (content !== undefined) updateData.content = content;
+    if (type !== undefined) updateData.type = type as "POLICY" | "PROCEDURE" | "GUIDE";
+    if (status !== undefined) updateData.status = status as "DRAFT" | "APPROVED";
 
     const [updated] = await db.update(documentsTable).set(updateData).where(eq(documentsTable.id, id)).returning();
     res.json(formatDocument(updated));

@@ -1,0 +1,43 @@
+Act as an expert Full-Stack Web Developer and UI/UX Designer. I want to build a highly gamified, incredibly fun internal company portal for managing Department Policies, Procedures, KPIs, and OKRs. The primary goal is that employees should genuinely ENJOY using this platform.
+
+Please use: Next.js (React), Tailwind CSS, Drizzle ORM (PostgreSQL), and Framer Motion (for bouncy, fluid, game-like animations).
+
+Here is the complete project scope:
+
+1. User Authentication & Roles:
+- Registration/Login with Email OTP.
+- 3 Roles: "Super Admin" (global access), "Manager" (department access), and "Employee" (can draft/fill out data for their department). 
+
+2. Gamification & Delightful UI (CRITICAL):
+- Avatars & Titles: Employees can choose fun avatars and unlock funny/cool "Titles" (e.g., "Policy Paladin" or "OKR Wizard") as they complete tasks.
+- "Juicy" Micro-interactions: Use Framer Motion so buttons bounce when clicked. Add satisfying toast notifications. 
+- The "Level Up" Experience: KPI/OKR progress should use RPG-style health/XP bars. When a user hits 100% on a target, trigger a massive on-screen confetti cannon and a "Level Up!" modal.
+- Streaks: Track how many weeks in a row an employee has updated their KPIs to encourage habitual, fun check-ins.
+
+3. The Department "Hype Board" (Achievement Feed):
+- Replace the standard corporate feed with a "Hype Board." 
+- When an employee updates a KPI, hits an OKR, or gets a procedure approved, the system automatically posts a celebratory, "tweetable" achievement to the board.
+- Other employees can react to these posts with emojis (🔥, 🎉, 🚀).
+
+4. Active Employee Participation:
+- Employees aren't just reading; they can CREATE and FILL OUT draft Policies, Procedures, KPIs, and OKRs to submit to their Manager for approval, making them active players in the system.
+
+5. Database Models (Drizzle ORM):
+- User: id, username, email, role (SUPER_ADMIN, MANAGER, EMPLOYEE), departmentId, avatarUrl, unlockedTitle, currentStreak.
+- Department: id, name, description.
+- Document: id, title, content, type (POLICY, PROCEDURE), status (DRAFT, APPROVED), departmentId, authorId.
+- Objective: id, title, type (KPI, OKR), targetValue, currentValue, departmentId, assignedUserId.
+- FeedPost: id, content, authorId, departmentId, createdAt, isAutomatedAchievement, reactions (JSON).
+
+6. Seed Script:
+Write a database seed script that creates a "Super Admin", an "HR" Department, and dummy gamified data (KPIs, OKRs, and a few hype board posts) so I can test the fun UI immediately.
+
+Please build this step-by-step:
+Step 1: Scaffold the Next.js app, configure Drizzle ORM, install Framer Motion, and push the DB schema.
+Step 2: Run the seed script.
+Step 3: Build the Auth system and OTP workflow.
+Step 4: Build the CRUD APIs with strict RBAC middleware.
+Step 5: Build the Admin & Manager Dashboards.
+Step 6: Build the Gamified Employee Dashboard and the Hype Board, focusing heavily on the Framer Motion animations and confetti effects.
+
+Confirm you understand this plan and start with Step 1.

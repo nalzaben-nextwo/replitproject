@@ -2,15 +2,19 @@ import { pgTable, serial, text, timestamp, integer, pgEnum } from "drizzle-orm/p
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { departmentsTable } from "./departments";
+import { usersTable } from "./users";
 
-export const documentTypeEnum = pgEnum("document_type", ["POLICY", "PROCEDURE"]);
+export const documentTypeEnum = pgEnum("document_type", ["POLICY", "PROCEDURE", "GUIDE"]);
+export const documentStatusEnum = pgEnum("document_status", ["DRAFT", "APPROVED"]);
 
 export const documentsTable = pgTable("documents", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
   content: text("content").notNull(),
   type: documentTypeEnum("type").notNull(),
+  status: documentStatusEnum("status").notNull().default("APPROVED"),
   departmentId: integer("department_id").notNull().references(() => departmentsTable.id),
+  authorId: integer("author_id").references(() => usersTable.id),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

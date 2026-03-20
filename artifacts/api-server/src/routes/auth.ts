@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, usersTable, otpCodesTable } from "@workspace/db";
+import { db, usersTable, otpCodesTable, type User } from "@workspace/db";
 import { RegisterBody, VerifyOtpBody, LoginBody } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import crypto from "crypto";
@@ -21,6 +21,21 @@ function verifyPassword(password: string, stored: string): boolean {
 
 function generateOtp(): string {
   return Math.floor(100000 + Math.random() * 900000).toString();
+}
+
+function formatUser(user: User) {
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    role: user.role,
+    departmentId: user.departmentId,
+    isVerified: user.isVerified,
+    avatarEmoji: user.avatarEmoji,
+    title: user.title,
+    currentStreak: user.currentStreak,
+    createdAt: user.createdAt.toISOString(),
+  };
 }
 
 router.post("/auth/register", async (req, res) => {
@@ -48,19 +63,9 @@ router.post("/auth/register", async (req, res) => {
       isVerified: true,
     }).returning();
 
-    const userPayload = {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      role: user.role,
-      departmentId: user.departmentId,
-      isVerified: user.isVerified,
-      createdAt: user.createdAt.toISOString(),
-    };
-
     res.status(201).json({
       message: "Registration successful. You can now sign in.",
-      user: userPayload,
+      user: formatUser(user),
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Registration failed";
@@ -98,15 +103,7 @@ router.post("/auth/verify-otp", async (req, res) => {
 
     res.json({
       message: "Email verified successfully",
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        role: user.role,
-        departmentId: user.departmentId,
-        isVerified: true,
-        createdAt: user.createdAt.toISOString(),
-      },
+      user: formatUser({ ...user, isVerified: true }),
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Verification failed";
@@ -136,17 +133,7 @@ router.post("/auth/login", async (req, res) => {
 
     req.session.userId = user.id;
 
-    res.json({
-      user: {
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        role: user.role,
-        departmentId: user.departmentId,
-        isVerified: user.isVerified,
-        createdAt: user.createdAt.toISOString(),
-      },
-    });
+    res.json({ user: formatUser(user) });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Login failed";
     res.status(401).json({ message });
@@ -177,17 +164,7 @@ router.get("/auth/session", async (req, res) => {
     return;
   }
 
-  res.json({
-    user: {
-      id: user.id,
-      username: user.username,
-      email: user.email,
-      role: user.role,
-      departmentId: user.departmentId,
-      isVerified: user.isVerified,
-      createdAt: user.createdAt.toISOString(),
-    },
-  });
+  res.json({ user: formatUser(user) });
 });
 
 export default router;

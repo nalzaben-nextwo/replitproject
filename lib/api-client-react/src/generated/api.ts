@@ -23,23 +23,28 @@ import type {
   CreateConversationBody,
   CreateDepartmentBody,
   CreateDocumentBody,
+  CreateFeedPostBody,
   CreateObjectiveBody,
   CreateUserBody,
   Department,
   Document,
   ErrorResponse,
+  FeedPost,
   HealthStatus,
   ListDocumentsParams,
+  ListFeedPostsParams,
   ListObjectivesParams,
   ListUsersParams,
   LoginBody,
   MessageResponse,
   Objective,
+  ReactBody,
   RegisterBody,
   SendMessageBody,
   UpdateDepartmentBody,
   UpdateDocumentBody,
   UpdateObjectiveBody,
+  UpdateProfileBody,
   UpdateUserBody,
   User,
   UserResponse,
@@ -723,6 +728,92 @@ export const useCreateUser = <
   TContext
 > => {
   return useMutation(getCreateUserMutationOptions(options));
+};
+
+/**
+ * @summary Update own avatar and title
+ */
+export const getUpdateMyProfileUrl = () => {
+  return `/api/users/me/profile`;
+};
+
+export const updateMyProfile = async (
+  updateProfileBody: UpdateProfileBody,
+  options?: RequestInit,
+): Promise<User> => {
+  return customFetch<User>(getUpdateMyProfileUrl(), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(updateProfileBody),
+  });
+};
+
+export const getUpdateMyProfileMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMyProfile>>,
+    TError,
+    { data: BodyType<UpdateProfileBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMyProfile>>,
+  TError,
+  { data: BodyType<UpdateProfileBody> },
+  TContext
+> => {
+  const mutationKey = ["updateMyProfile"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMyProfile>>,
+    { data: BodyType<UpdateProfileBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return updateMyProfile(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateMyProfileMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateMyProfile>>
+>;
+export type UpdateMyProfileMutationBody = BodyType<UpdateProfileBody>;
+export type UpdateMyProfileMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Update own avatar and title
+ */
+export const useUpdateMyProfile = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMyProfile>>,
+    TError,
+    { data: BodyType<UpdateProfileBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateMyProfile>>,
+  TError,
+  { data: BodyType<UpdateProfileBody> },
+  TContext
+> => {
+  return useMutation(getUpdateMyProfileMutationOptions(options));
 };
 
 /**
@@ -1831,6 +1922,90 @@ export const useDeleteDocument = <
 };
 
 /**
+ * @summary Approve a draft document
+ */
+export const getApproveDocumentUrl = (id: number) => {
+  return `/api/documents/${id}/approve`;
+};
+
+export const approveDocument = async (
+  id: number,
+  options?: RequestInit,
+): Promise<Document> => {
+  return customFetch<Document>(getApproveDocumentUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getApproveDocumentMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof approveDocument>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof approveDocument>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  const mutationKey = ["approveDocument"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof approveDocument>>,
+    { id: number }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return approveDocument(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ApproveDocumentMutationResult = NonNullable<
+  Awaited<ReturnType<typeof approveDocument>>
+>;
+
+export type ApproveDocumentMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Approve a draft document
+ */
+export const useApproveDocument = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof approveDocument>>,
+    TError,
+    { id: number },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof approveDocument>>,
+  TError,
+  { id: number },
+  TContext
+> => {
+  return useMutation(getApproveDocumentMutationOptions(options));
+};
+
+/**
  * @summary List objectives
  */
 export const getListObjectivesUrl = (params?: ListObjectivesParams) => {
@@ -2685,4 +2860,271 @@ export const useSendMessage = <
   TContext
 > => {
   return useMutation(getSendMessageMutationOptions(options));
+};
+
+/**
+ * @summary List hype board feed posts
+ */
+export const getListFeedPostsUrl = (params?: ListFeedPostsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/feed?${stringifiedParams}`
+    : `/api/feed`;
+};
+
+export const listFeedPosts = async (
+  params?: ListFeedPostsParams,
+  options?: RequestInit,
+): Promise<FeedPost[]> => {
+  return customFetch<FeedPost[]>(getListFeedPostsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListFeedPostsQueryKey = (params?: ListFeedPostsParams) => {
+  return [`/api/feed`, ...(params ? [params] : [])] as const;
+};
+
+export const getListFeedPostsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listFeedPosts>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListFeedPostsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listFeedPosts>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListFeedPostsQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listFeedPosts>>> = ({
+    signal,
+  }) => listFeedPosts(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listFeedPosts>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListFeedPostsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listFeedPosts>>
+>;
+export type ListFeedPostsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List hype board feed posts
+ */
+
+export function useListFeedPosts<
+  TData = Awaited<ReturnType<typeof listFeedPosts>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListFeedPostsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listFeedPosts>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListFeedPostsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Create a hype board post
+ */
+export const getCreateFeedPostUrl = () => {
+  return `/api/feed`;
+};
+
+export const createFeedPost = async (
+  createFeedPostBody: CreateFeedPostBody,
+  options?: RequestInit,
+): Promise<FeedPost> => {
+  return customFetch<FeedPost>(getCreateFeedPostUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createFeedPostBody),
+  });
+};
+
+export const getCreateFeedPostMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createFeedPost>>,
+    TError,
+    { data: BodyType<CreateFeedPostBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createFeedPost>>,
+  TError,
+  { data: BodyType<CreateFeedPostBody> },
+  TContext
+> => {
+  const mutationKey = ["createFeedPost"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createFeedPost>>,
+    { data: BodyType<CreateFeedPostBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createFeedPost(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateFeedPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createFeedPost>>
+>;
+export type CreateFeedPostMutationBody = BodyType<CreateFeedPostBody>;
+export type CreateFeedPostMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Create a hype board post
+ */
+export const useCreateFeedPost = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createFeedPost>>,
+    TError,
+    { data: BodyType<CreateFeedPostBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createFeedPost>>,
+  TError,
+  { data: BodyType<CreateFeedPostBody> },
+  TContext
+> => {
+  return useMutation(getCreateFeedPostMutationOptions(options));
+};
+
+/**
+ * @summary React to a feed post with an emoji
+ */
+export const getReactToPostUrl = (id: number) => {
+  return `/api/feed/${id}/react`;
+};
+
+export const reactToPost = async (
+  id: number,
+  reactBody: ReactBody,
+  options?: RequestInit,
+): Promise<FeedPost> => {
+  return customFetch<FeedPost>(getReactToPostUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(reactBody),
+  });
+};
+
+export const getReactToPostMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reactToPost>>,
+    TError,
+    { id: number; data: BodyType<ReactBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof reactToPost>>,
+  TError,
+  { id: number; data: BodyType<ReactBody> },
+  TContext
+> => {
+  const mutationKey = ["reactToPost"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof reactToPost>>,
+    { id: number; data: BodyType<ReactBody> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return reactToPost(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ReactToPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof reactToPost>>
+>;
+export type ReactToPostMutationBody = BodyType<ReactBody>;
+export type ReactToPostMutationError = ErrorType<unknown>;
+
+/**
+ * @summary React to a feed post with an emoji
+ */
+export const useReactToPost = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof reactToPost>>,
+    TError,
+    { id: number; data: BodyType<ReactBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof reactToPost>>,
+  TError,
+  { id: number; data: BodyType<ReactBody> },
+  TContext
+> => {
+  return useMutation(getReactToPostMutationOptions(options));
 };
