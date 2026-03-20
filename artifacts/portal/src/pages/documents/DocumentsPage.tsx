@@ -266,7 +266,7 @@ export function DocumentsPage() {
             </select>
           </div>
 
-          {isAdmin && (
+          {isAdmin ? (
             <div>
               <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Department</label>
               <select {...register("departmentId")} className="rpg-input bg-card appearance-none">
@@ -277,6 +277,8 @@ export function DocumentsPage() {
               </select>
               {errors.departmentId && <p className="text-destructive text-xs mt-1">{errors.departmentId.message}</p>}
             </div>
+          ) : (
+            <input type="hidden" {...register("departmentId")} />
           )}
 
           <div>

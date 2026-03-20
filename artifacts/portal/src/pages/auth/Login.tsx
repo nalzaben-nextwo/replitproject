@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useLocation, Link } from "wouter";
 import { useLogin } from "@workspace/api-client-react";
 import { useForm } from "react-hook-form";
@@ -22,10 +22,11 @@ export function Login() {
     resolver: zodResolver(loginSchema),
   });
 
-  if (!isLoading && user) {
-    setLocation("/");
-    return null;
-  }
+  useEffect(() => {
+    if (!isLoading && user) {
+      setLocation("/");
+    }
+  }, [user, isLoading, setLocation]);
 
   const onSubmit = async (data: z.infer<typeof loginSchema>) => {
     try {

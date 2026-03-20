@@ -27,10 +27,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const handleLogout = async () => {
     try {
       await logoutMutation.mutateAsync();
-      await refetch();
-      setLocation("/login");
     } catch (err) {
       console.error("Logout failed", err);
+    } finally {
+      window.location.href = import.meta.env.BASE_URL + "login";
     }
   };
 
