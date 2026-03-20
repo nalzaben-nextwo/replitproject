@@ -9,4 +9,8 @@
 export interface UpdateProfileBody {
   avatarEmoji?: string;
   title?: string;
+  /** Birthday in MM-DD format */
+  birthday?: string | null;
+  /** Work start date in YYYY-MM-DD format */
+  workStartDate?: string | null;
 }

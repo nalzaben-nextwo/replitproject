@@ -1057,6 +1057,14 @@ components:
           type: string
         title:
           type: string
+        birthday:
+          type: string
+          nullable: true
+          description: Birthday in MM-DD format
+        workStartDate:
+          type: string
+          nullable: true
+          description: Work start date in YYYY-MM-DD format
 
     Department:
       type: object

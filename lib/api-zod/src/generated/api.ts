@@ -157,6 +157,11 @@ export const CreateUserBody = zod.object({
 export const UpdateMyProfileBody = zod.object({
   avatarEmoji: zod.string().optional(),
   title: zod.string().optional(),
+  birthday: zod.string().nullish().describe("Birthday in MM-DD format"),
+  workStartDate: zod
+    .string()
+    .nullish()
+    .describe("Work start date in YYYY-MM-DD format"),
 });
 
 export const UpdateMyProfileResponse = zod.object({
