@@ -1,8 +1,11 @@
 import React, { useState } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
-import { useListObjectives, useUpdateObjective, useGetDepartment, useUpdateMyProfile, type Objective } from "@workspace/api-client-react";
+import {
+  useListObjectives, useUpdateObjective, useGetDepartment, useUpdateMyProfile,
+  useListRecognitions, type Objective
+} from "@workspace/api-client-react";
 import { RPGProgressBar } from "@/components/RPGProgressBar";
-import { Loader2, TrendingUp, Briefcase, Pencil, Check, X, Flame } from "lucide-react";
+import { Loader2, TrendingUp, Briefcase, Pencil, Check, X, Flame, Trophy, Star, Calendar } from "lucide-react";
 import { Link } from "wouter";
 import { Modal } from "@/components/Modal";
 import { cn } from "@/lib/utils";
@@ -13,14 +16,22 @@ const AVAILABLE_TITLES = [
   "Streak Master", "Document Dragon", "Hype Machine", "Level Leaper", "Quest Crusher",
 ];
 
+function timeAgo(dateStr: string) {
+  const now = Date.now();
+  const then = new Date(dateStr).getTime();
+  const diff = Math.floor((now - then) / 1000);
+  if (diff < 60) return "just now";
+  if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)}h ago`;
+  return `${Math.floor(diff / 86400)}d ago`;
+}
+
 export function EmployeeDashboard() {
   const { user } = useAuth();
   
-  const { data: objectives, isLoading: objLoading, refetch } = useListObjectives(
-    { assignedUserId: user?.id }
-  );
-
+  const { data: objectives, isLoading: objLoading, refetch } = useListObjectives({ assignedUserId: user?.id });
   const { data: department } = useGetDepartment(user?.departmentId || 0);
+  const { data: recognitions } = useListRecognitions({ toUserId: user?.id });
 
   const updateMutation = useUpdateObjective();
   const updateProfileMutation = useUpdateMyProfile();
@@ -30,6 +41,8 @@ export function EmployeeDashboard() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [selectedAvatar, setSelectedAvatar] = useState(user?.avatarEmoji || "🧑‍💻");
   const [selectedTitle, setSelectedTitle] = useState(user?.title || "Newbie");
+  const [selectedBirthday, setSelectedBirthday] = useState(user?.birthday || "");
+  const [selectedWorkStart, setSelectedWorkStart] = useState(user?.workStartDate || "");
 
   const startEdit = (obj: Objective) => {
     setEditingId(obj.id);
@@ -55,7 +68,16 @@ export function EmployeeDashboard() {
 
   const saveProfile = async () => {
     try {
-      await updateProfileMutation.mutateAsync({ data: { avatarEmoji: selectedAvatar, title: selectedTitle } });
+      const birthdayVal = selectedBirthday || null;
+      const workStartVal = selectedWorkStart || null;
+      await updateProfileMutation.mutateAsync({
+        data: {
+          avatarEmoji: selectedAvatar,
+          title: selectedTitle,
+          birthday: birthdayVal,
+          workStartDate: workStartVal,
+        }
+      });
       setProfileOpen(false);
     } catch (err) {
       console.error(err);
@@ -65,6 +87,8 @@ export function EmployeeDashboard() {
   const openProfile = () => {
     setSelectedAvatar(user?.avatarEmoji || "🧑‍💻");
     setSelectedTitle(user?.title || "Newbie");
+    setSelectedBirthday(user?.birthday || "");
+    setSelectedWorkStart(user?.workStartDate || "");
     setProfileOpen(true);
   };
 
@@ -76,6 +100,9 @@ export function EmployeeDashboard() {
   const okrs = objectives?.filter(o => o.type === "OKR") || [];
   const completedCount = objectives?.filter(o => o.currentValue >= o.targetValue).length || 0;
   const totalCount = objectives?.length || 0;
+
+  const recentRecognitions = recognitions?.slice(0, 3) ?? [];
+  const totalPoints = user?.recognitionPoints ?? 0;
 
   const renderObjectiveRow = (obj: Objective, type: "health" | "xp") => (
     <div key={obj.id} className="space-y-2">
@@ -113,6 +140,7 @@ export function EmployeeDashboard() {
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
       
+      {/* Hero card */}
       <div className="rpg-panel p-8 relative overflow-hidden bg-gradient-to-br from-card to-background">
         <div className="absolute right-0 top-0 opacity-[0.04] pointer-events-none scale-150 -translate-y-1/4 translate-x-1/4">
           <TrendingUp size={400} />
@@ -141,7 +169,7 @@ export function EmployeeDashboard() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-6 gap-4">
             <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
               <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Completed</p>
               <p className="text-3xl font-display text-accent">{completedCount} <span className="text-muted-foreground text-xl">/ {totalCount}</span></p>
@@ -167,10 +195,55 @@ export function EmployeeDashboard() {
               </p>
               <p className="text-3xl font-display text-orange-400">{user?.currentStreak || 0}</p>
             </div>
+            <div className={cn(
+              "bg-black/20 border rounded-xl p-4 text-center",
+              totalPoints > 0 ? "border-amber-500/30 bg-amber-500/[0.04]" : "border-white/[0.06]"
+            )}>
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1 flex items-center justify-center gap-1">
+                <Trophy size={10} className="text-amber-400" /> Points
+              </p>
+              <p className="text-3xl font-display text-amber-400">{totalPoints}</p>
+            </div>
           </div>
         </div>
       </div>
 
+      {/* Recognition spotlight */}
+      {recentRecognitions.length > 0 && (
+        <div className="rpg-panel p-6 border-amber-500/20 bg-gradient-to-br from-amber-500/[0.03] to-transparent">
+          <h2 className="text-xl font-display text-white border-b border-white/[0.06] pb-2 mb-4 flex items-center gap-2">
+            <Star className="text-amber-400 w-5 h-5" />
+            Recognition Received
+          </h2>
+          <div className="space-y-3">
+            {recentRecognitions.map(rec => (
+              <div key={rec.id} className="flex items-start gap-3 p-3 bg-black/20 rounded-xl border border-white/[0.04]">
+                <div className="text-xl">{rec.fromAvatar || "🧑"}</div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-muted-foreground">
+                    <span className="font-semibold text-foreground">{rec.fromUsername}</span> recognised you
+                    {(rec.values?.length ?? 0) > 0 && (
+                      <span> for <span className="text-primary">{rec.values!.join(", ")}</span></span>
+                    )}
+                  </p>
+                  <p className="text-sm text-foreground/80 mt-0.5">"{rec.message}"</p>
+                  <p className="text-xs text-muted-foreground mt-1">{timeAgo(rec.createdAt)}</p>
+                </div>
+                <div className="text-xs font-mono font-bold text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded shrink-0 bg-amber-500/5">
+                  +{rec.points} pts
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 text-center">
+            <Link href="/feed" className="text-xs text-amber-400 hover:text-amber-300 uppercase tracking-widest font-semibold">
+              View All Recognitions &rarr;
+            </Link>
+          </div>
+        </div>
+      )}
+
+      {/* Objectives */}
       <div className="grid md:grid-cols-2 gap-8">
         <div className="space-y-4">
           <h2 className="text-2xl font-display text-white border-b border-white/[0.06] pb-2 flex items-center gap-2">
@@ -247,6 +320,33 @@ export function EmployeeDashboard() {
                   {title}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-xs uppercase tracking-widest text-muted-foreground mb-2 font-semibold flex items-center gap-1">
+                <Calendar size={10} /> Birthday (MM-DD)
+              </label>
+              <input
+                type="text"
+                value={selectedBirthday}
+                onChange={e => setSelectedBirthday(e.target.value)}
+                placeholder="e.g. 03-20"
+                maxLength={5}
+                className="rpg-input w-full text-sm"
+              />
+            </div>
+            <div>
+              <label className="text-xs uppercase tracking-widest text-muted-foreground mb-2 font-semibold flex items-center gap-1">
+                <Briefcase size={10} /> Work Start Date
+              </label>
+              <input
+                type="date"
+                value={selectedWorkStart}
+                onChange={e => setSelectedWorkStart(e.target.value)}
+                className="rpg-input w-full text-sm"
+              />
             </div>
           </div>
 

@@ -28,6 +28,8 @@ tags:
     description: File upload and object storage endpoints
   - name: activity-logs
     description: User activity audit log (admin only)
+  - name: recognitions
+    description: Peer-to-peer employee recognition and leaderboard
 paths:
   /healthz:
     get:
@@ -822,6 +824,62 @@ paths:
         "403":
           description: Forbidden
 
+  /recognitions:
+    get:
+      operationId: listRecognitions
+      tags: [recognitions]
+      summary: List recognitions
+      parameters:
+        - name: toUserId
+          in: query
+          schema:
+            type: integer
+        - name: fromUserId
+          in: query
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of recognitions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Recognition"
+    post:
+      operationId: createRecognition
+      tags: [recognitions]
+      summary: Give a peer recognition
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRecognitionBody"
+      responses:
+        "201":
+          description: Created recognition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Recognition"
+
+  /recognitions/leaderboard:
+    get:
+      operationId: getRecognitionLeaderboard
+      tags: [recognitions]
+      summary: Get top recognised employees
+      responses:
+        "200":
+          description: Leaderboard entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/LeaderboardEntry"
+
 components:
   schemas:
     HealthStatus:
@@ -927,6 +985,14 @@ components:
           type: string
         currentStreak:
           type: integer
+        recognitionPoints:
+          type: integer
+        birthday:
+          type: string
+          nullable: true
+        workStartDate:
+          type: string
+          nullable: true
         createdAt:
           type: string
           format: date-time
@@ -939,6 +1005,7 @@ components:
         - avatarEmoji
         - title
         - currentStreak
+        - recognitionPoints
         - createdAt
 
     UserResponse:
@@ -1386,3 +1453,93 @@ components:
         createdAt:
           type: string
           format: date-time
+
+    Recognition:
+      type: object
+      properties:
+        id:
+          type: integer
+        fromUserId:
+          type: integer
+        toUserId:
+          type: integer
+        message:
+          type: string
+        values:
+          type: array
+          items:
+            type: string
+        points:
+          type: integer
+        fromUsername:
+          type: string
+          nullable: true
+        fromAvatar:
+          type: string
+          nullable: true
+        toUsername:
+          type: string
+          nullable: true
+        toAvatar:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - fromUserId
+        - toUserId
+        - message
+        - values
+        - points
+        - createdAt
+
+    CreateRecognitionBody:
+      type: object
+      properties:
+        toUserId:
+          type: integer
+        message:
+          type: string
+          minLength: 1
+        values:
+          type: array
+          items:
+            type: string
+        points:
+          type: integer
+          minimum: 1
+          maximum: 100
+      required:
+        - toUserId
+        - message
+
+    LeaderboardEntry:
+      type: object
+      properties:
+        rank:
+          type: integer
+        id:
+          type: integer
+        username:
+          type: string
+        avatarEmoji:
+          type: string
+        title:
+          type: string
+        recognitionPoints:
+          type: integer
+        recognitionsReceived:
+          type: integer
+        departmentId:
+          type: integer
+          nullable: true
+      required:
+        - rank
+        - id
+        - username
+        - avatarEmoji
+        - title
+        - recognitionPoints
+        - recognitionsReceived

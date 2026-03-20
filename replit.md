@@ -127,6 +127,14 @@ Every package extends `tsconfig.base.json` which sets `composite: true`. The roo
 - Manager objective create/update validates assignedUserId belongs to same department
 - Document approval automatically posts to the Hype Board feed
 - Activity logging: sign-in/out captured in auth.ts with IP; DOC_CREATE/UPDATE/DELETE/APPROVE captured in documents.ts; admin-only `GET /activity-logs` endpoint with joins to users table
+- Peer recognition (Assembly-style): `recognitions` table, `POST /recognitions` (awards points, posts to feed), `GET /recognitions` (filterable by toUserId/fromUserId), `GET /recognitions/leaderboard`; CORE_VALUES: Innovation/Teamwork/Leadership/Customer Focus/Integrity/Excellence/Growth/Creativity
+- Recognition points: `recognitionPoints` integer column on `users` table, auto-incremented on recognition
+- Birthday & work start date: `birthday` (MM-DD), `workStartDate` (YYYY-MM-DD) text columns on users, editable via profile modal
+- Leaderboard page at `/leaderboard`: podium for top 3, full rankings table
+- HypeBoardPage upgraded: Feed + Recognitions tabs, "Give Recognition" modal with teammate selector, core values checkboxes, points slider
+- EmployeeDashboard: recognition points stat card, "Recognition Received" section with recent recognitions
+- AdminDashboard: "Upcoming Birthdays" widget (14-day lookahead), "Recognition Leaders" mini-leaderboard, link to full Leaderboard page
+- `GET /users` now accessible to all authenticated users (employees see their department, admins see all)
 - AI Assistant performs keyword-based document search per message and injects up to 5 relevant approved docs as context into the system prompt
 - Dashboard shows document analytics: breakdown by type (Policy/Procedure/Guide/KPI/OKR) with bar charts, approved vs pending counts, and 5 most recent documents
 - Document file upload uses Replit Object Storage: two-step presigned URL flow (POST `/api/storage/uploads/request-url`, then PUT to GCS), files stored in `PRIVATE_OBJECT_DIR`

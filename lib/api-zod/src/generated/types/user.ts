@@ -17,5 +17,8 @@ export interface User {
   avatarEmoji: string;
   title: string;
   currentStreak: number;
+  recognitionPoints: number;
+  birthday?: string | null;
+  workStartDate?: string | null;
   createdAt: Date;
 }

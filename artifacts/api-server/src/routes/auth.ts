@@ -39,6 +39,9 @@ function formatUser(user: User) {
     avatarEmoji: user.avatarEmoji,
     title: user.title,
     currentStreak: user.currentStreak,
+    recognitionPoints: user.recognitionPoints,
+    birthday: user.birthday ?? null,
+    workStartDate: user.workStartDate ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }

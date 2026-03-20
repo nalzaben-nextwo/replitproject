@@ -7,3 +7,4 @@ export * from "./conversations";
 export * from "./messages";
 export * from "./feedPosts";
 export * from "./activityLogs";
+export * from "./recognitions";

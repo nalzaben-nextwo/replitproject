@@ -3,7 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth-context";
 import { 
   LayoutDashboard, FolderOpen, Target, Users, Building, 
-  LogOut, MessageSquare, Loader2, Bot, Flame, ClipboardList
+  LogOut, MessageSquare, Loader2, Bot, Flame, ClipboardList, Trophy
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -66,6 +66,12 @@ export function Layout({ children }: { children: React.ReactNode }) {
       icon: Bot, 
       href: "/chat",
       show: true 
+    },
+    {
+      label: "Leaderboard",
+      icon: Trophy,
+      href: "/leaderboard",
+      show: true,
     },
     { 
       label: "Activity Log",

@@ -9,6 +9,7 @@ import openaiRouter from "./openai";
 import feedRouter from "./feed";
 import storageRouter from "./storage";
 import activityLogsRouter from "./activityLogs";
+import recognitionsRouter from "./recognitions";
 
 const router: IRouter = Router();
 
@@ -22,5 +23,6 @@ router.use(openaiRouter);
 router.use(feedRouter);
 router.use(storageRouter);
 router.use(activityLogsRouter);
+router.use(recognitionsRouter);
 
 export default router;

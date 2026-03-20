@@ -26,21 +26,25 @@ import type {
   CreateDocumentBody,
   CreateFeedPostBody,
   CreateObjectiveBody,
+  CreateRecognitionBody,
   CreateUserBody,
   Department,
   Document,
   ErrorResponse,
   FeedPost,
   HealthStatus,
+  LeaderboardEntry,
   ListActivityLogsParams,
   ListDocumentsParams,
   ListFeedPostsParams,
   ListObjectivesParams,
+  ListRecognitionsParams,
   ListUsersParams,
   LoginBody,
   MessageResponse,
   Objective,
   ReactBody,
+  Recognition,
   RegisterBody,
   SendMessageBody,
   UpdateDepartmentBody,
@@ -3397,6 +3401,265 @@ export function useListActivityLogs<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getListActivityLogsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List recognitions
+ */
+export const getListRecognitionsUrl = (params?: ListRecognitionsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recognitions?${stringifiedParams}`
+    : `/api/recognitions`;
+};
+
+export const listRecognitions = async (
+  params?: ListRecognitionsParams,
+  options?: RequestInit,
+): Promise<Recognition[]> => {
+  return customFetch<Recognition[]>(getListRecognitionsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListRecognitionsQueryKey = (
+  params?: ListRecognitionsParams,
+) => {
+  return [`/api/recognitions`, ...(params ? [params] : [])] as const;
+};
+
+export const getListRecognitionsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listRecognitions>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListRecognitionsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listRecognitions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListRecognitionsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listRecognitions>>
+  > = ({ signal }) => listRecognitions(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listRecognitions>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListRecognitionsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listRecognitions>>
+>;
+export type ListRecognitionsQueryError = ErrorType<unknown>;
+
+/**
+ * @summary List recognitions
+ */
+
+export function useListRecognitions<
+  TData = Awaited<ReturnType<typeof listRecognitions>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListRecognitionsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listRecognitions>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListRecognitionsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary Give a peer recognition
+ */
+export const getCreateRecognitionUrl = () => {
+  return `/api/recognitions`;
+};
+
+export const createRecognition = async (
+  createRecognitionBody: CreateRecognitionBody,
+  options?: RequestInit,
+): Promise<Recognition> => {
+  return customFetch<Recognition>(getCreateRecognitionUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(createRecognitionBody),
+  });
+};
+
+export const getCreateRecognitionMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createRecognition>>,
+    TError,
+    { data: BodyType<CreateRecognitionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createRecognition>>,
+  TError,
+  { data: BodyType<CreateRecognitionBody> },
+  TContext
+> => {
+  const mutationKey = ["createRecognition"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createRecognition>>,
+    { data: BodyType<CreateRecognitionBody> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createRecognition(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateRecognitionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createRecognition>>
+>;
+export type CreateRecognitionMutationBody = BodyType<CreateRecognitionBody>;
+export type CreateRecognitionMutationError = ErrorType<unknown>;
+
+/**
+ * @summary Give a peer recognition
+ */
+export const useCreateRecognition = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createRecognition>>,
+    TError,
+    { data: BodyType<CreateRecognitionBody> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createRecognition>>,
+  TError,
+  { data: BodyType<CreateRecognitionBody> },
+  TContext
+> => {
+  return useMutation(getCreateRecognitionMutationOptions(options));
+};
+
+/**
+ * @summary Get top recognised employees
+ */
+export const getGetRecognitionLeaderboardUrl = () => {
+  return `/api/recognitions/leaderboard`;
+};
+
+export const getRecognitionLeaderboard = async (
+  options?: RequestInit,
+): Promise<LeaderboardEntry[]> => {
+  return customFetch<LeaderboardEntry[]>(getGetRecognitionLeaderboardUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetRecognitionLeaderboardQueryKey = () => {
+  return [`/api/recognitions/leaderboard`] as const;
+};
+
+export const getGetRecognitionLeaderboardQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRecognitionLeaderboard>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getRecognitionLeaderboard>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetRecognitionLeaderboardQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getRecognitionLeaderboard>>
+  > = ({ signal }) => getRecognitionLeaderboard({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getRecognitionLeaderboard>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetRecognitionLeaderboardQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRecognitionLeaderboard>>
+>;
+export type GetRecognitionLeaderboardQueryError = ErrorType<unknown>;
+
+/**
+ * @summary Get top recognised employees
+ */
+
+export function useGetRecognitionLeaderboard<
+  TData = Awaited<ReturnType<typeof getRecognitionLeaderboard>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getRecognitionLeaderboard>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetRecognitionLeaderboardQueryOptions(options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

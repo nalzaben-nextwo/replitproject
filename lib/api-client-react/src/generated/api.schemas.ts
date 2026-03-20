@@ -53,6 +53,9 @@ export interface User {
   avatarEmoji: string;
   title: string;
   currentStreak: number;
+  recognitionPoints: number;
+  birthday?: string | null;
+  workStartDate?: string | null;
   createdAt: string;
 }
 
@@ -296,6 +299,43 @@ export interface ActivityLog {
   createdAt: string;
 }
 
+export interface Recognition {
+  id: number;
+  fromUserId: number;
+  toUserId: number;
+  message: string;
+  values: string[];
+  points: number;
+  fromUsername?: string | null;
+  fromAvatar?: string | null;
+  toUsername?: string | null;
+  toAvatar?: string | null;
+  createdAt: string;
+}
+
+export interface CreateRecognitionBody {
+  toUserId: number;
+  /** @minLength 1 */
+  message: string;
+  values?: string[];
+  /**
+   * @minimum 1
+   * @maximum 100
+   */
+  points?: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  id: number;
+  username: string;
+  avatarEmoji: string;
+  title: string;
+  recognitionPoints: number;
+  recognitionsReceived: number;
+  departmentId?: number | null;
+}
+
 export type ListUsersParams = {
   departmentId?: number;
 };
@@ -348,4 +388,9 @@ export type ListActivityLogsParams = {
   userId?: number;
   limit?: number;
   offset?: number;
+};
+
+export type ListRecognitionsParams = {
+  toUserId?: number;
+  fromUserId?: number;
 };

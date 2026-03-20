@@ -1,8 +1,8 @@
 import React from "react";
 import { useAuth } from "@/hooks/use-auth-context";
-import { useListObjectives, useListUsers, useListDepartments, useListDocuments } from "@workspace/api-client-react";
+import { useListObjectives, useListUsers, useListDepartments, useListDocuments, useGetRecognitionLeaderboard } from "@workspace/api-client-react";
 import { RPGProgressBar } from "@/components/RPGProgressBar";
-import { Loader2, TrendingUp, Shield, Users, FolderOpen, Target, BarChart3, CheckCircle, Clock, ClipboardList, ScrollText } from "lucide-react";
+import { Loader2, TrendingUp, Shield, Users, FolderOpen, Target, BarChart3, CheckCircle, Clock, ClipboardList, ScrollText, Trophy, Cake } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +23,7 @@ export function AdminDashboard() {
   const { data: allUsers } = useListUsers({ departmentId: deptFilter });
   const { data: departments } = useListDepartments();
   const { data: documents } = useListDocuments({ departmentId: deptFilter });
+  const { data: leaderboard } = useGetRecognitionLeaderboard();
 
   if (objLoading) {
     return <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
@@ -42,6 +43,26 @@ export function AdminDashboard() {
   allDocs.forEach(d => { docByType[d.type] = (docByType[d.type] || 0) + 1; });
   const maxDocCount = Math.max(...Object.values(docByType), 1);
   const recentDocs = [...allDocs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5);
+
+  // Birthday celebrations: find team members with birthdays in the next 14 days
+  const today = new Date();
+  const todayMMDD = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const upcomingBirthdays = (allUsers || []).filter(u => {
+    if (!u.birthday) return false;
+    const [mm, dd] = u.birthday.split('-').map(Number);
+    const bday = new Date(today.getFullYear(), mm - 1, dd);
+    if (bday < today) bday.setFullYear(today.getFullYear() + 1);
+    const diff = Math.ceil((bday.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    return diff <= 14;
+  }).sort((a, b) => {
+    const [amm, add] = (a.birthday || '').split('-').map(Number);
+    const [bmm, bdd] = (b.birthday || '').split('-').map(Number);
+    const ad = new Date(today.getFullYear(), amm - 1, add);
+    const bd = new Date(today.getFullYear(), bmm - 1, bdd);
+    if (ad < today) ad.setFullYear(today.getFullYear() + 1);
+    if (bd < today) bd.setFullYear(today.getFullYear() + 1);
+    return ad.getTime() - bd.getTime();
+  });
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
@@ -193,6 +214,71 @@ export function AdminDashboard() {
                       }
                     </p>
                   </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Celebrations & Leaderboard */}
+      <div className="grid md:grid-cols-2 gap-6">
+        {/* Upcoming Birthdays */}
+        <div className="rpg-panel p-6 space-y-4">
+          <h2 className="text-lg font-display text-white flex items-center gap-2">
+            <Cake size={18} className="text-pink-400" /> Upcoming Birthdays
+          </h2>
+          {upcomingBirthdays.length === 0 ? (
+            <p className="text-muted-foreground text-sm">No birthdays in the next 14 days.</p>
+          ) : (
+            <div className="space-y-2">
+              {upcomingBirthdays.map(u => {
+                const isToday = u.birthday === todayMMDD;
+                return (
+                  <div key={u.id} className={cn(
+                    "flex items-center gap-3 p-3 rounded-xl border",
+                    isToday
+                      ? "bg-pink-500/10 border-pink-500/25"
+                      : "bg-black/20 border-white/[0.04]"
+                  )}>
+                    <span className="text-xl">{u.avatarEmoji}</span>
+                    <div className="flex-1">
+                      <p className="text-sm font-semibold text-foreground">{u.username}</p>
+                      <p className="text-xs text-muted-foreground">{u.birthday}</p>
+                    </div>
+                    {isToday && <span className="text-lg">🎂</span>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Mini Leaderboard */}
+        <div className="rpg-panel p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-display text-white flex items-center gap-2">
+              <Trophy size={18} className="text-yellow-400" /> Recognition Leaders
+            </h2>
+            <Link href="/leaderboard" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-semibold">
+              Full Board →
+            </Link>
+          </div>
+          {!leaderboard || leaderboard.length === 0 ? (
+            <p className="text-muted-foreground text-sm">No recognitions yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {leaderboard.slice(0, 5).map(entry => (
+                <div key={entry.id} className="flex items-center gap-3 p-3 rounded-xl bg-black/20 border border-white/[0.04]">
+                  <span className="text-xs font-mono font-bold text-muted-foreground w-5 text-center">
+                    {entry.rank <= 3 ? ["🥇","🥈","🥉"][entry.rank-1] : entry.rank}
+                  </span>
+                  <span className="text-lg">{entry.avatarEmoji}</span>
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold text-foreground">{entry.username}</p>
+                    <p className="text-xs text-muted-foreground">{entry.recognitionsReceived} recognitions</p>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-amber-400">{entry.recognitionPoints} pts</span>
                 </div>
               ))}
             </div>

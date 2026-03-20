@@ -50,6 +50,9 @@ export const VerifyOtpResponse = zod.object({
       avatarEmoji: zod.string(),
       title: zod.string(),
       currentStreak: zod.number(),
+      recognitionPoints: zod.number(),
+      birthday: zod.string().nullish(),
+      workStartDate: zod.string().nullish(),
       createdAt: zod.date(),
     })
     .optional(),
@@ -74,6 +77,9 @@ export const LoginResponse = zod.object({
     avatarEmoji: zod.string(),
     title: zod.string(),
     currentStreak: zod.number(),
+    recognitionPoints: zod.number(),
+    birthday: zod.string().nullish(),
+    workStartDate: zod.string().nullish(),
     createdAt: zod.date(),
   }),
 });
@@ -99,6 +105,9 @@ export const GetSessionResponse = zod.object({
     avatarEmoji: zod.string(),
     title: zod.string(),
     currentStreak: zod.number(),
+    recognitionPoints: zod.number(),
+    birthday: zod.string().nullish(),
+    workStartDate: zod.string().nullish(),
     createdAt: zod.date(),
   }),
 });
@@ -120,6 +129,9 @@ export const ListUsersResponseItem = zod.object({
   avatarEmoji: zod.string(),
   title: zod.string(),
   currentStreak: zod.number(),
+  recognitionPoints: zod.number(),
+  birthday: zod.string().nullish(),
+  workStartDate: zod.string().nullish(),
   createdAt: zod.date(),
 });
 export const ListUsersResponse = zod.array(ListUsersResponseItem);
@@ -157,6 +169,9 @@ export const UpdateMyProfileResponse = zod.object({
   avatarEmoji: zod.string(),
   title: zod.string(),
   currentStreak: zod.number(),
+  recognitionPoints: zod.number(),
+  birthday: zod.string().nullish(),
+  workStartDate: zod.string().nullish(),
   createdAt: zod.date(),
 });
 
@@ -177,6 +192,9 @@ export const GetUserResponse = zod.object({
   avatarEmoji: zod.string(),
   title: zod.string(),
   currentStreak: zod.number(),
+  recognitionPoints: zod.number(),
+  birthday: zod.string().nullish(),
+  workStartDate: zod.string().nullish(),
   createdAt: zod.date(),
 });
 
@@ -203,6 +221,9 @@ export const UpdateUserResponse = zod.object({
   avatarEmoji: zod.string(),
   title: zod.string(),
   currentStreak: zod.number(),
+  recognitionPoints: zod.number(),
+  birthday: zod.string().nullish(),
+  workStartDate: zod.string().nullish(),
   createdAt: zod.date(),
 });
 
@@ -665,3 +686,56 @@ export const ListActivityLogsResponseItem = zod.object({
   createdAt: zod.date(),
 });
 export const ListActivityLogsResponse = zod.array(ListActivityLogsResponseItem);
+
+/**
+ * @summary List recognitions
+ */
+export const ListRecognitionsQueryParams = zod.object({
+  toUserId: zod.coerce.number().optional(),
+  fromUserId: zod.coerce.number().optional(),
+});
+
+export const ListRecognitionsResponseItem = zod.object({
+  id: zod.number(),
+  fromUserId: zod.number(),
+  toUserId: zod.number(),
+  message: zod.string(),
+  values: zod.array(zod.string()),
+  points: zod.number(),
+  fromUsername: zod.string().nullish(),
+  fromAvatar: zod.string().nullish(),
+  toUsername: zod.string().nullish(),
+  toAvatar: zod.string().nullish(),
+  createdAt: zod.date(),
+});
+export const ListRecognitionsResponse = zod.array(ListRecognitionsResponseItem);
+
+/**
+ * @summary Give a peer recognition
+ */
+
+export const createRecognitionBodyPointsMax = 100;
+
+export const CreateRecognitionBody = zod.object({
+  toUserId: zod.number(),
+  message: zod.string().min(1),
+  values: zod.array(zod.string()).optional(),
+  points: zod.number().min(1).max(createRecognitionBodyPointsMax).optional(),
+});
+
+/**
+ * @summary Get top recognised employees
+ */
+export const GetRecognitionLeaderboardResponseItem = zod.object({
+  rank: zod.number(),
+  id: zod.number(),
+  username: zod.string(),
+  avatarEmoji: zod.string(),
+  title: zod.string(),
+  recognitionPoints: zod.number(),
+  recognitionsReceived: zod.number(),
+  departmentId: zod.number().nullish(),
+});
+export const GetRecognitionLeaderboardResponse = zod.array(
+  GetRecognitionLeaderboardResponseItem,
+);

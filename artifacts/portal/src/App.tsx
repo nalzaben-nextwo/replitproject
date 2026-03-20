@@ -18,6 +18,7 @@ import { UsersPage } from "@/pages/users/UsersPage";
 import { ObjectivesPage } from "@/pages/objectives/ObjectivesPage";
 import { HypeBoardPage } from "@/pages/feed/HypeBoardPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
+import { LeaderboardPage } from "@/pages/leaderboard/LeaderboardPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -86,6 +87,12 @@ function Router() {
       <Route path="/feed">
         <Layout>
           <ProtectedRoute component={HypeBoardPage} />
+        </Layout>
+      </Route>
+
+      <Route path="/leaderboard">
+        <Layout>
+          <ProtectedRoute component={LeaderboardPage} />
         </Layout>
       </Route>
 

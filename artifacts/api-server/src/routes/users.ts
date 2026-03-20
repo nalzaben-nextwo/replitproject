@@ -24,16 +24,24 @@ function formatUser(user: User) {
     avatarEmoji: user.avatarEmoji,
     title: user.title,
     currentStreak: user.currentStreak,
+    recognitionPoints: user.recognitionPoints,
+    birthday: user.birthday ?? null,
+    workStartDate: user.workStartDate ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }
 
 router.patch("/users/me/profile", requireAuth, async (req, res) => {
   try {
-    const { avatarEmoji, title } = req.body as { avatarEmoji?: string; title?: string };
+    const { avatarEmoji, title, birthday, workStartDate } = req.body as {
+      avatarEmoji?: string;
+      title?: string;
+      birthday?: string | null;
+      workStartDate?: string | null;
+    };
     const currentUser = req.user!;
 
-    const updateData: Partial<Pick<User, "avatarEmoji" | "title">> = {};
+    const updateData: Partial<Pick<User, "avatarEmoji" | "title" | "birthday" | "workStartDate">> = {};
 
     if (avatarEmoji !== undefined) {
       if (!(AVAILABLE_AVATARS as readonly string[]).includes(avatarEmoji)) {
@@ -51,6 +59,22 @@ router.patch("/users/me/profile", requireAuth, async (req, res) => {
       updateData.title = title;
     }
 
+    if (birthday !== undefined) {
+      if (birthday !== null && !/^\d{2}-\d{2}$/.test(birthday)) {
+        res.status(400).json({ message: "Birthday must be in MM-DD format or null" });
+        return;
+      }
+      updateData.birthday = birthday;
+    }
+
+    if (workStartDate !== undefined) {
+      if (workStartDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(workStartDate)) {
+        res.status(400).json({ message: "Work start date must be in YYYY-MM-DD format or null" });
+        return;
+      }
+      updateData.workStartDate = workStartDate;
+    }
+
     const [updated] = await db.update(usersTable).set(updateData).where(eq(usersTable.id, currentUser.id)).returning();
     res.json(formatUser(updated));
   } catch (error: unknown) {
@@ -59,7 +83,7 @@ router.patch("/users/me/profile", requireAuth, async (req, res) => {
   }
 });
 
-router.get("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.get("/users", requireAuth, async (req, res) => {
   try {
     const currentUser = req.user!;
     let users: User[];

@@ -32,6 +32,9 @@ export const usersTable = pgTable("users", {
   title: text("title").notNull().default("Newbie"),
   currentStreak: integer("current_streak").notNull().default(0),
   lastStreakUpdate: timestamp("last_streak_update"),
+  recognitionPoints: integer("recognition_points").notNull().default(0),
+  birthday: text("birthday"),
+  workStartDate: text("work_start_date"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
