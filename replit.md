@@ -99,6 +99,7 @@ Internal company portal branded as **Nextwo** (matching nextwo.com design).
 - `feed_posts` — id, content, authorId, departmentId, isAutomatedAchievement, reactions (jsonb: fire/party/rocket counts)
 - `conversations` — id, userId, title
 - `messages` — id, conversationId, role, content
+- `activity_logs` — id, userId, action (SIGN_IN/SIGN_OUT/DOC_CREATE/DOC_UPDATE/DOC_DELETE/DOC_APPROVE), entityId, entityTitle, metadata (jsonb), ipAddress, createdAt
 
 ### Gamification Constants (in `lib/db/src/schema/users.ts`)
 - `AVAILABLE_AVATARS`: 10 emoji options (🧙🦸🥷🧑‍🚀🧑‍💻🦊🐉🦄🤖🧜)
@@ -125,6 +126,9 @@ Every package extends `tsconfig.base.json` which sets `composite: true`. The roo
 - Managers cannot change user roles or department assignments (RBAC hardened)
 - Manager objective create/update validates assignedUserId belongs to same department
 - Document approval automatically posts to the Hype Board feed
+- Activity logging: sign-in/out captured in auth.ts with IP; DOC_CREATE/UPDATE/DELETE/APPROVE captured in documents.ts; admin-only `GET /activity-logs` endpoint with joins to users table
+- AI Assistant performs keyword-based document search per message and injects up to 5 relevant approved docs as context into the system prompt
+- Dashboard shows document analytics: breakdown by type (Policy/Procedure/Guide/KPI/OKR) with bar charts, approved vs pending counts, and 5 most recent documents
 - Document file upload uses Replit Object Storage: two-step presigned URL flow (POST `/api/storage/uploads/request-url`, then PUT to GCS), files stored in `PRIVATE_OBJECT_DIR`
 - Storage route serves files at `GET /api/storage/objects/*` with auth check; public objects at `GET /api/storage/public-objects/*`
 - OpenAI uses env vars `AI_INTEGRATIONS_OPENAI_BASE_URL` and `AI_INTEGRATIONS_OPENAI_API_KEY` (auto-set by Replit)

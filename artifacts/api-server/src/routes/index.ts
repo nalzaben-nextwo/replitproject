@@ -8,6 +8,7 @@ import objectivesRouter from "./objectives";
 import openaiRouter from "./openai";
 import feedRouter from "./feed";
 import storageRouter from "./storage";
+import activityLogsRouter from "./activityLogs";
 
 const router: IRouter = Router();
 
@@ -20,5 +21,6 @@ router.use(objectivesRouter);
 router.use(openaiRouter);
 router.use(feedRouter);
 router.use(storageRouter);
+router.use(activityLogsRouter);
 
 export default router;

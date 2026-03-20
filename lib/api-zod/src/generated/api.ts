@@ -638,3 +638,30 @@ export const RequestUploadUrlResponse = zod.object({
 export const GetStorageObjectParams = zod.object({
   objectPath: zod.coerce.string(),
 });
+
+/**
+ * @summary List activity logs (admin only)
+ */
+export const listActivityLogsQueryLimitDefault = 100;
+export const listActivityLogsQueryOffsetDefault = 0;
+
+export const ListActivityLogsQueryParams = zod.object({
+  action: zod.coerce.string().optional(),
+  userId: zod.coerce.number().optional(),
+  limit: zod.coerce.number().default(listActivityLogsQueryLimitDefault),
+  offset: zod.coerce.number().default(listActivityLogsQueryOffsetDefault),
+});
+
+export const ListActivityLogsResponseItem = zod.object({
+  id: zod.number(),
+  userId: zod.number().nullish(),
+  userEmail: zod.string().nullish(),
+  username: zod.string().nullish(),
+  action: zod.string(),
+  entityId: zod.number().nullish(),
+  entityTitle: zod.string().nullish(),
+  ipAddress: zod.string().nullish(),
+  metadata: zod.object({}).passthrough().nullish(),
+  createdAt: zod.date(),
+});
+export const ListActivityLogsResponse = zod.array(ListActivityLogsResponseItem);

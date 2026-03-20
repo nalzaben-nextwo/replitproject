@@ -1,9 +1,14 @@
-import { Router, type IRouter } from "express";
+import { Router, type IRouter, type Request } from "express";
 import { db, usersTable, otpCodesTable, type User } from "@workspace/db";
 import { RegisterBody, VerifyOtpBody, LoginBody } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import crypto from "crypto";
+import { logActivity } from "./activityLogs";
 import "../types";
+
+function getIp(req: Request): string {
+  return (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+}
 
 const router: IRouter = Router();
 
@@ -133,6 +138,13 @@ router.post("/auth/login", async (req, res) => {
 
     req.session.userId = user.id;
 
+    logActivity({
+      userId: user.id,
+      action: "SIGN_IN",
+      entityTitle: user.email,
+      ipAddress: getIp(req),
+    });
+
     res.json({ user: formatUser(user) });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Login failed";
@@ -141,12 +153,16 @@ router.post("/auth/login", async (req, res) => {
 });
 
 router.post("/auth/logout", (req, res) => {
+  const userId = req.session?.userId;
   req.session.destroy((err) => {
     if (err) {
       res.status(500).json({ message: "Logout failed" });
       return;
     }
     res.clearCookie("connect.sid");
+    if (userId) {
+      logActivity({ userId, action: "SIGN_OUT" });
+    }
     res.json({ message: "Logged out successfully" });
   });
 });

@@ -3,6 +3,7 @@ import { db, documentsTable, usersTable, type Document } from "@workspace/db";
 import { eq, and, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { postAchievementToFeed } from "./feed";
+import { logActivity } from "./activityLogs";
 import "../types";
 
 const router: IRouter = Router();
@@ -96,6 +97,7 @@ router.post("/documents", requireAuth, async (req, res) => {
         fileUrl: fileUrl ?? null,
         fileName: fileName ?? null,
       }).returning();
+      logActivity({ userId: currentUser.id, action: "DOC_CREATE", entityId: doc.id, entityTitle: title, metadata: { type, status: "DRAFT" } });
       res.status(201).json(formatDocument(doc));
       return;
     }
@@ -118,6 +120,7 @@ router.post("/documents", requireAuth, async (req, res) => {
       fileName: fileName ?? null,
     }).returning();
 
+    logActivity({ userId: currentUser.id, action: "DOC_CREATE", entityId: doc.id, entityTitle: title, metadata: { type, status: docStatus } });
     res.status(201).json(formatDocument(doc));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Bad request";
@@ -184,6 +187,7 @@ router.post("/documents/:id/approve", requireAuth, requireRole("SUPER_ADMIN", "M
       existing.departmentId
     );
 
+    logActivity({ userId: currentUser.id, action: "DOC_APPROVE", entityId: id, entityTitle: existing.title, metadata: { type: existing.type } });
     res.json(formatDocument(updated));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Internal server error";
@@ -217,6 +221,7 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
       if (fileUrl !== undefined) updateData.fileUrl = fileUrl;
       if (fileName !== undefined) updateData.fileName = fileName;
       const [updated] = await db.update(documentsTable).set(updateData).where(eq(documentsTable.id, id)).returning();
+      logActivity({ userId: currentUser.id, action: "DOC_UPDATE", entityId: id, entityTitle: existing.title });
       res.json(formatDocument(updated));
       return;
     }
@@ -235,6 +240,7 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
     if (fileName !== undefined) updateData.fileName = fileName;
 
     const [updated] = await db.update(documentsTable).set(updateData).where(eq(documentsTable.id, id)).returning();
+    logActivity({ userId: currentUser.id, action: "DOC_UPDATE", entityId: id, entityTitle: existing.title });
     res.json(formatDocument(updated));
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Bad request";
@@ -259,6 +265,7 @@ router.delete("/documents/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
     }
 
     await db.delete(documentsTable).where(eq(documentsTable.id, id));
+    logActivity({ userId: currentUser.id, action: "DOC_DELETE", entityId: id, entityTitle: existing.title, metadata: { type: existing.type } });
     res.json({ message: "Document deleted" });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Internal server error";

@@ -2,8 +2,17 @@ import React from "react";
 import { useAuth } from "@/hooks/use-auth-context";
 import { useListObjectives, useListUsers, useListDocuments } from "@workspace/api-client-react";
 import { RPGProgressBar } from "@/components/RPGProgressBar";
-import { Loader2, Shield, Users, FolderOpen, Target, BarChart3 } from "lucide-react";
+import { Loader2, Shield, Users, FolderOpen, Target, BarChart3, CheckCircle, Clock, ClipboardList, ScrollText } from "lucide-react";
 import { Link } from "wouter";
+import { cn } from "@/lib/utils";
+
+const TYPE_COLORS: Record<string, string> = {
+  POLICY: "bg-primary/15 text-primary border-primary/20",
+  PROCEDURE: "bg-accent/15 text-accent border-accent/20",
+  GUIDE: "bg-emerald-500/15 text-emerald-400 border-emerald-500/20",
+  KPI: "bg-blue-500/15 text-blue-400 border-blue-500/20",
+  OKR: "bg-purple-500/15 text-purple-400 border-purple-500/20",
+};
 
 export function ManagerDashboard() {
   const { user } = useAuth();
@@ -22,6 +31,15 @@ export function ManagerDashboard() {
   const completedCount = objectives?.filter(o => o.currentValue >= o.targetValue).length || 0;
   const totalCount = objectives?.length || 0;
   const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
+
+  // Document analytics
+  const allDocs = documents || [];
+  const approvedDocs = allDocs.filter(d => d.status === "APPROVED");
+  const draftDocs = allDocs.filter(d => d.status === "DRAFT");
+  const docByType: Record<string, number> = {};
+  allDocs.forEach(d => { docByType[d.type] = (docByType[d.type] || 0) + 1; });
+  const maxDocCount = Math.max(...Object.values(docByType), 1);
+  const recentDocs = [...allDocs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5);
 
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
@@ -77,8 +95,98 @@ export function ManagerDashboard() {
             <h3 className="font-display text-lg text-white">Documents</h3>
           </div>
           <p className="text-sm text-muted-foreground mb-4">Department policies & procedures</p>
-          <p className="text-2xl font-display text-primary">{documents?.length || 0} <span className="text-sm text-muted-foreground">documents</span></p>
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-1.5">
+              <CheckCircle size={14} className="text-emerald-400" />
+              <span className="text-sm text-emerald-400 font-semibold">{approvedDocs.length} approved</span>
+            </div>
+            {draftDocs.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <Clock size={14} className="text-amber-400" />
+                <span className="text-sm text-amber-400 font-semibold">{draftDocs.length} pending</span>
+              </div>
+            )}
+          </div>
         </Link>
+      </div>
+
+      {/* Document Analytics Section */}
+      <div className="grid md:grid-cols-2 gap-6">
+        <div className="rpg-panel p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-display text-white flex items-center gap-2">
+              <ClipboardList size={18} className="text-primary" /> Document Breakdown
+            </h2>
+            <span className="text-2xl font-display text-primary">{allDocs.length}</span>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-3 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Approved</p>
+              <p className="text-2xl font-display text-emerald-400">{approvedDocs.length}</p>
+            </div>
+            <div className="bg-amber-500/5 border border-amber-500/20 rounded-xl p-3 text-center">
+              <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Pending Review</p>
+              <p className="text-2xl font-display text-amber-400">{draftDocs.length}</p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {Object.entries(docByType).sort((a, b) => b[1] - a[1]).map(([type, count]) => (
+              <div key={type}>
+                <div className="flex items-center justify-between mb-1">
+                  <span className={cn("text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border font-semibold", TYPE_COLORS[type] || "bg-white/5 text-muted-foreground border-white/10")}>
+                    {type}
+                  </span>
+                  <span className="text-sm font-semibold text-foreground">{count}</span>
+                </div>
+                <div className="h-1.5 bg-black/30 rounded-full overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-primary/60 transition-all duration-1000"
+                    style={{ width: `${(count / maxDocCount) * 100}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+            {Object.keys(docByType).length === 0 && (
+              <p className="text-muted-foreground text-sm">No documents in your department yet.</p>
+            )}
+          </div>
+        </div>
+
+        <div className="rpg-panel p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-lg font-display text-white flex items-center gap-2">
+              <ScrollText size={18} className="text-accent" /> Recent Documents
+            </h2>
+            <Link href="/documents" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-semibold">
+              View all →
+            </Link>
+          </div>
+
+          {recentDocs.length === 0 ? (
+            <p className="text-muted-foreground text-sm">No documents yet.</p>
+          ) : (
+            <div className="space-y-3">
+              {recentDocs.map(doc => (
+                <div key={doc.id} className="flex items-start gap-3 p-3 rounded-xl bg-black/20 border border-white/[0.04] hover:border-primary/10 transition-colors">
+                  <span className={cn("text-[10px] uppercase tracking-widest px-1.5 py-0.5 rounded border font-semibold shrink-0 mt-0.5", TYPE_COLORS[doc.type] || "bg-white/5 text-muted-foreground border-white/10")}>
+                    {doc.type}
+                  </span>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold text-foreground truncate">{doc.title}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {doc.status === "APPROVED"
+                        ? <span className="text-emerald-400">✓ Approved</span>
+                        : <span className="text-amber-400">⏳ Pending</span>
+                      }
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="grid md:grid-cols-2 gap-8">

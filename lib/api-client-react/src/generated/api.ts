@@ -17,6 +17,7 @@ import type {
 } from "@tanstack/react-query";
 
 import type {
+  ActivityLog,
   AuthResponse,
   Conversation,
   ConversationWithMessages,
@@ -31,6 +32,7 @@ import type {
   ErrorResponse,
   FeedPost,
   HealthStatus,
+  ListActivityLogsParams,
   ListDocumentsParams,
   ListFeedPostsParams,
   ListObjectivesParams,
@@ -3298,6 +3300,103 @@ export function useGetStorageObject<
   },
 ): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
   const queryOptions = getGetStorageObjectQueryOptions(objectPath, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * @summary List activity logs (admin only)
+ */
+export const getListActivityLogsUrl = (params?: ListActivityLogsParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/activity-logs?${stringifiedParams}`
+    : `/api/activity-logs`;
+};
+
+export const listActivityLogs = async (
+  params?: ListActivityLogsParams,
+  options?: RequestInit,
+): Promise<ActivityLog[]> => {
+  return customFetch<ActivityLog[]>(getListActivityLogsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListActivityLogsQueryKey = (
+  params?: ListActivityLogsParams,
+) => {
+  return [`/api/activity-logs`, ...(params ? [params] : [])] as const;
+};
+
+export const getListActivityLogsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listActivityLogs>>,
+  TError = ErrorType<void>,
+>(
+  params?: ListActivityLogsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listActivityLogs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListActivityLogsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listActivityLogs>>
+  > = ({ signal }) => listActivityLogs(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listActivityLogs>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListActivityLogsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listActivityLogs>>
+>;
+export type ListActivityLogsQueryError = ErrorType<void>;
+
+/**
+ * @summary List activity logs (admin only)
+ */
+
+export function useListActivityLogs<
+  TData = Awaited<ReturnType<typeof listActivityLogs>>,
+  TError = ErrorType<void>,
+>(
+  params?: ListActivityLogsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listActivityLogs>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListActivityLogsQueryOptions(params, options);
 
   const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
     queryKey: QueryKey;

@@ -26,6 +26,8 @@ tags:
     description: Hype Board achievement feed
   - name: storage
     description: File upload and object storage endpoints
+  - name: activity-logs
+    description: User activity audit log (admin only)
 paths:
   /healthz:
     get:
@@ -784,6 +786,42 @@ paths:
                 type: string
                 format: binary
 
+  /activity-logs:
+    get:
+      operationId: listActivityLogs
+      tags: [activity-logs]
+      summary: List activity logs (admin only)
+      parameters:
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: userId
+          in: query
+          schema:
+            type: integer
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Activity log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/ActivityLog"
+        "403":
+          description: Forbidden
+
 components:
   schemas:
     HealthStatus:
@@ -1315,3 +1353,36 @@ components:
           type: string
         metadata:
           $ref: "#/components/schemas/UploadUrlRequest"
+
+    ActivityLog:
+      type: object
+      required: [id, action, createdAt]
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+          nullable: true
+        userEmail:
+          type: string
+          nullable: true
+        username:
+          type: string
+          nullable: true
+        action:
+          type: string
+        entityId:
+          type: integer
+          nullable: true
+        entityTitle:
+          type: string
+          nullable: true
+        ipAddress:
+          type: string
+          nullable: true
+        metadata:
+          type: object
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time

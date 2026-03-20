@@ -281,6 +281,21 @@ export interface UploadUrlResponse {
   metadata?: UploadUrlRequest;
 }
 
+export type ActivityLogMetadata = { [key: string]: unknown } | null;
+
+export interface ActivityLog {
+  id: number;
+  userId?: number | null;
+  userEmail?: string | null;
+  username?: string | null;
+  action: string;
+  entityId?: number | null;
+  entityTitle?: string | null;
+  ipAddress?: string | null;
+  metadata?: ActivityLogMetadata;
+  createdAt: string;
+}
+
 export type ListUsersParams = {
   departmentId?: number;
 };
@@ -326,4 +341,11 @@ export const ListObjectivesType = {
 
 export type ListFeedPostsParams = {
   departmentId?: number;
+};
+
+export type ListActivityLogsParams = {
+  action?: string;
+  userId?: number;
+  limit?: number;
+  offset?: number;
 };

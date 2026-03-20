@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from "./activityLog";
+export * from "./activityLogMetadata";
 export * from "./authResponse";
 export * from "./conversation";
 export * from "./conversationWithMessages";
@@ -23,6 +25,7 @@ export * from "./errorResponse";
 export * from "./feedPost";
 export * from "./feedReactions";
 export * from "./healthStatus";
+export * from "./listActivityLogsParams";
 export * from "./listDocumentsParams";
 export * from "./listDocumentsStatus";
 export * from "./listDocumentsType";

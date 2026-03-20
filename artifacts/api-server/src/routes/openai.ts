@@ -1,10 +1,52 @@
 import { Router, type IRouter } from "express";
-import { db, conversations, messages } from "@workspace/db";
+import { db, conversations, messages, documentsTable } from "@workspace/db";
 import { CreateConversationBody, SendMessageBody } from "@workspace/api-zod";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, ilike, type SQL } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
 import "../types";
+
+async function findRelevantDocuments(query: string, departmentId?: number | null): Promise<string> {
+  try {
+    const keywords = query
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(w => w.length > 3 && !["what", "when", "where", "which", "that", "this", "with", "from", "have", "will", "does", "about", "tell", "show", "find", "help"].includes(w))
+      .slice(0, 6);
+
+    if (keywords.length === 0) return "";
+
+    const conditions: SQL[] = keywords.map(kw =>
+      or(
+        ilike(documentsTable.title, `%${kw}%`),
+        ilike(documentsTable.content, `%${kw}%`)
+      ) as SQL
+    );
+
+    const statusCondition = eq(documentsTable.status, "APPROVED");
+
+    const docs = await db.select({
+      id: documentsTable.id,
+      title: documentsTable.title,
+      type: documentsTable.type,
+      content: documentsTable.content,
+      fileName: documentsTable.fileName,
+    })
+    .from(documentsTable)
+    .where(and(statusCondition, or(...conditions)))
+    .limit(5);
+
+    if (docs.length === 0) return "";
+
+    const docContext = docs.map(d =>
+      `[${d.type}] "${d.title}"${d.fileName ? ` (file: ${d.fileName})` : ""}: ${(d.content || "").slice(0, 600)}`
+    ).join("\n\n");
+
+    return `\n\nRelevant company documents found:\n${docContext}`;
+  } catch {
+    return "";
+  }
+}
 
 const router: IRouter = Router();
 
@@ -163,9 +205,11 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
       content: m.content,
     }));
 
+    const docContext = await findRelevantDocuments(body.content, req.user!.departmentId);
+
     chatMessages.unshift({
       role: "system",
-      content: "You are a helpful AI assistant for an internal company portal. You help employees with questions about policies, procedures, KPIs, OKRs, and general work-related queries. Be professional, concise, and helpful.",
+      content: `You are a helpful AI assistant for an internal company portal called Nextwo Portal. You help employees with questions about policies, procedures, guides, KPIs, OKRs, and general work-related queries. Be professional, concise, and helpful. When referencing company documents, cite the document title and type clearly.${docContext}`,
     });
 
     res.setHeader("Content-Type", "text/event-stream");
