@@ -54,6 +54,9 @@ export interface User {
   title: string;
   currentStreak: number;
   recognitionPoints: number;
+  level: number;
+  xp: number;
+  goldBalance: number;
   birthday?: string | null;
   workStartDate?: string | null;
   createdAt: string;
@@ -130,6 +133,12 @@ export const DocumentStatus = {
   APPROVED: "APPROVED",
 } as const;
 
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  correctIndex: number;
+}
+
 export interface Document {
   id: number;
   title: string;
@@ -140,6 +149,8 @@ export interface Document {
   authorId?: number | null;
   fileUrl?: string | null;
   fileName?: string | null;
+  goldReward: number;
+  quizQuestions?: QuizQuestion[] | null;
   createdAt: string;
 }
 
@@ -152,6 +163,8 @@ export interface CreateDocumentBody {
   status?: DocumentStatus;
   fileUrl?: string | null;
   fileName?: string | null;
+  goldReward?: number;
+  quizQuestions?: QuizQuestion[] | null;
 }
 
 export interface UpdateDocumentBody {
@@ -161,6 +174,8 @@ export interface UpdateDocumentBody {
   status?: DocumentStatus;
   fileUrl?: string | null;
   fileName?: string | null;
+  goldReward?: number;
+  quizQuestions?: QuizQuestion[] | null;
 }
 
 export type ObjectiveType = (typeof ObjectiveType)[keyof typeof ObjectiveType];
@@ -338,6 +353,44 @@ export interface LeaderboardEntry {
   recognitionPoints: number;
   recognitionsReceived: number;
   departmentId?: number | null;
+}
+
+export type TransactionType =
+  (typeof TransactionType)[keyof typeof TransactionType];
+
+export const TransactionType = {
+  EARN: "EARN",
+  SPEND: "SPEND",
+} as const;
+
+export interface Transaction {
+  id: number;
+  userId: number;
+  amount: number;
+  type: TransactionType;
+  description: string;
+  createdAt: string;
+}
+
+export type ShopItemCategory =
+  (typeof ShopItemCategory)[keyof typeof ShopItemCategory];
+
+export const ShopItemCategory = {
+  AVATAR: "AVATAR",
+  BORDER: "BORDER",
+  PERK: "PERK",
+  COSMETIC: "COSMETIC",
+} as const;
+
+export interface ShopItem {
+  id: number;
+  name: string;
+  description: string;
+  cost: number;
+  category: ShopItemCategory;
+  emoji: string;
+  isAvailable: boolean;
+  createdAt: string;
 }
 
 export type ListUsersParams = {

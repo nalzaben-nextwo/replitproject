@@ -992,6 +992,12 @@ components:
           type: integer
         recognitionPoints:
           type: integer
+        level:
+          type: integer
+        xp:
+          type: integer
+        goldBalance:
+          type: integer
         birthday:
           type: string
           nullable: true
@@ -1011,6 +1017,9 @@ components:
         - title
         - currentStreak
         - recognitionPoints
+        - level
+        - xp
+        - goldBalance
         - createdAt
 
     UserResponse:
@@ -1140,6 +1149,13 @@ components:
         fileName:
           type: string
           nullable: true
+        goldReward:
+          type: integer
+        quizQuestions:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/QuizQuestion"
         createdAt:
           type: string
           format: date-time
@@ -1150,6 +1166,7 @@ components:
         - type
         - status
         - departmentId
+        - goldReward
         - createdAt
 
     CreateDocumentBody:
@@ -1172,6 +1189,13 @@ components:
         fileName:
           type: string
           nullable: true
+        goldReward:
+          type: integer
+        quizQuestions:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/QuizQuestion"
       required:
         - title
         - type
@@ -1194,6 +1218,13 @@ components:
         fileName:
           type: string
           nullable: true
+        goldReward:
+          type: integer
+        quizQuestions:
+          type: array
+          nullable: true
+          items:
+            $ref: "#/components/schemas/QuizQuestion"
 
     ObjectiveType:
       type: string
@@ -1556,3 +1587,87 @@ components:
         - title
         - recognitionPoints
         - recognitionsReceived
+
+    QuizQuestion:
+      type: object
+      properties:
+        question:
+          type: string
+        options:
+          type: array
+          items:
+            type: string
+        correctIndex:
+          type: integer
+      required:
+        - question
+        - options
+        - correctIndex
+
+    TransactionType:
+      type: string
+      enum:
+        - EARN
+        - SPEND
+
+    Transaction:
+      type: object
+      properties:
+        id:
+          type: integer
+        userId:
+          type: integer
+        amount:
+          type: integer
+        type:
+          $ref: "#/components/schemas/TransactionType"
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - userId
+        - amount
+        - type
+        - description
+        - createdAt
+
+    ShopItemCategory:
+      type: string
+      enum:
+        - AVATAR
+        - BORDER
+        - PERK
+        - COSMETIC
+
+    ShopItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+        cost:
+          type: integer
+        category:
+          $ref: "#/components/schemas/ShopItemCategory"
+        emoji:
+          type: string
+        isAvailable:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - description
+        - cost
+        - category
+        - emoji
+        - isAvailable
+        - createdAt

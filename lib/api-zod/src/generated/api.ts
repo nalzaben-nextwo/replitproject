@@ -51,6 +51,9 @@ export const VerifyOtpResponse = zod.object({
       title: zod.string(),
       currentStreak: zod.number(),
       recognitionPoints: zod.number(),
+      level: zod.number(),
+      xp: zod.number(),
+      goldBalance: zod.number(),
       birthday: zod.string().nullish(),
       workStartDate: zod.string().nullish(),
       createdAt: zod.date(),
@@ -78,6 +81,9 @@ export const LoginResponse = zod.object({
     title: zod.string(),
     currentStreak: zod.number(),
     recognitionPoints: zod.number(),
+    level: zod.number(),
+    xp: zod.number(),
+    goldBalance: zod.number(),
     birthday: zod.string().nullish(),
     workStartDate: zod.string().nullish(),
     createdAt: zod.date(),
@@ -106,6 +112,9 @@ export const GetSessionResponse = zod.object({
     title: zod.string(),
     currentStreak: zod.number(),
     recognitionPoints: zod.number(),
+    level: zod.number(),
+    xp: zod.number(),
+    goldBalance: zod.number(),
     birthday: zod.string().nullish(),
     workStartDate: zod.string().nullish(),
     createdAt: zod.date(),
@@ -130,6 +139,9 @@ export const ListUsersResponseItem = zod.object({
   title: zod.string(),
   currentStreak: zod.number(),
   recognitionPoints: zod.number(),
+  level: zod.number(),
+  xp: zod.number(),
+  goldBalance: zod.number(),
   birthday: zod.string().nullish(),
   workStartDate: zod.string().nullish(),
   createdAt: zod.date(),
@@ -175,6 +187,9 @@ export const UpdateMyProfileResponse = zod.object({
   title: zod.string(),
   currentStreak: zod.number(),
   recognitionPoints: zod.number(),
+  level: zod.number(),
+  xp: zod.number(),
+  goldBalance: zod.number(),
   birthday: zod.string().nullish(),
   workStartDate: zod.string().nullish(),
   createdAt: zod.date(),
@@ -198,6 +213,9 @@ export const GetUserResponse = zod.object({
   title: zod.string(),
   currentStreak: zod.number(),
   recognitionPoints: zod.number(),
+  level: zod.number(),
+  xp: zod.number(),
+  goldBalance: zod.number(),
   birthday: zod.string().nullish(),
   workStartDate: zod.string().nullish(),
   createdAt: zod.date(),
@@ -227,6 +245,9 @@ export const UpdateUserResponse = zod.object({
   title: zod.string(),
   currentStreak: zod.number(),
   recognitionPoints: zod.number(),
+  level: zod.number(),
+  xp: zod.number(),
+  goldBalance: zod.number(),
   birthday: zod.string().nullish(),
   workStartDate: zod.string().nullish(),
   createdAt: zod.date(),
@@ -326,6 +347,16 @@ export const ListDocumentsResponseItem = zod.object({
   authorId: zod.number().nullish(),
   fileUrl: zod.string().nullish(),
   fileName: zod.string().nullish(),
+  goldReward: zod.number(),
+  quizQuestions: zod
+    .array(
+      zod.object({
+        question: zod.string(),
+        options: zod.array(zod.string()),
+        correctIndex: zod.number(),
+      }),
+    )
+    .nullish(),
   createdAt: zod.date(),
 });
 export const ListDocumentsResponse = zod.array(ListDocumentsResponseItem);
@@ -342,6 +373,16 @@ export const CreateDocumentBody = zod.object({
   status: zod.enum(["DRAFT", "APPROVED"]).optional(),
   fileUrl: zod.string().nullish(),
   fileName: zod.string().nullish(),
+  goldReward: zod.number().optional(),
+  quizQuestions: zod
+    .array(
+      zod.object({
+        question: zod.string(),
+        options: zod.array(zod.string()),
+        correctIndex: zod.number(),
+      }),
+    )
+    .nullish(),
 });
 
 /**
@@ -361,6 +402,16 @@ export const GetDocumentResponse = zod.object({
   authorId: zod.number().nullish(),
   fileUrl: zod.string().nullish(),
   fileName: zod.string().nullish(),
+  goldReward: zod.number(),
+  quizQuestions: zod
+    .array(
+      zod.object({
+        question: zod.string(),
+        options: zod.array(zod.string()),
+        correctIndex: zod.number(),
+      }),
+    )
+    .nullish(),
   createdAt: zod.date(),
 });
 
@@ -378,6 +429,16 @@ export const UpdateDocumentBody = zod.object({
   status: zod.enum(["DRAFT", "APPROVED"]).optional(),
   fileUrl: zod.string().nullish(),
   fileName: zod.string().nullish(),
+  goldReward: zod.number().optional(),
+  quizQuestions: zod
+    .array(
+      zod.object({
+        question: zod.string(),
+        options: zod.array(zod.string()),
+        correctIndex: zod.number(),
+      }),
+    )
+    .nullish(),
 });
 
 export const UpdateDocumentResponse = zod.object({
@@ -390,6 +451,16 @@ export const UpdateDocumentResponse = zod.object({
   authorId: zod.number().nullish(),
   fileUrl: zod.string().nullish(),
   fileName: zod.string().nullish(),
+  goldReward: zod.number(),
+  quizQuestions: zod
+    .array(
+      zod.object({
+        question: zod.string(),
+        options: zod.array(zod.string()),
+        correctIndex: zod.number(),
+      }),
+    )
+    .nullish(),
   createdAt: zod.date(),
 });
 
@@ -421,6 +492,16 @@ export const ApproveDocumentResponse = zod.object({
   authorId: zod.number().nullish(),
   fileUrl: zod.string().nullish(),
   fileName: zod.string().nullish(),
+  goldReward: zod.number(),
+  quizQuestions: zod
+    .array(
+      zod.object({
+        question: zod.string(),
+        options: zod.array(zod.string()),
+        correctIndex: zod.number(),
+      }),
+    )
+    .nullish(),
   createdAt: zod.date(),
 });
 

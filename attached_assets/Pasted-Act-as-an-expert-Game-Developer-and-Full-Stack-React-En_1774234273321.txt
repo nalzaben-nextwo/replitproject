@@ -1,0 +1,43 @@
+Act as an expert Game Developer and Full-Stack React Engineer. We are abandoning standard corporate dashboard UI. I want to build a multiplayer 2D Web RPG that secretly functions as an internal company portal for HR Policies, Procedures, KPIs, and OKRs.
+
+Tech Stack: Next.js (React), Tailwind CSS, Framer Motion (heavy use for game feel), Drizzle ORM (PostgreSQL), and a canvas/particle library for heavy visual effects.
+
+Core Gameplay Mechanics & Features:
+
+1. "Guilds" & "Boss Fights" (Departments & OKRs):
+- Departments are "Guilds."
+- Department OKRs/KPIs are visualized as "Boss Fights." The Boss has a massive shared Health Bar. Every time an employee in the Guild updates a personal KPI or completes a task, an animation plays showing them "attacking" the Boss, reducing its health. When the Boss hits 0 HP, the OKR is complete, triggering massive screen-wide celebrations and loot drops for the whole Guild.
+
+2. The "Quest Board" (Policies & Procedures):
+- Replace standard document lists with a medieval-style "Quest Board."
+- When an employee reads a Policy/Procedure, they must complete a short 3-question Trivia Mini-Game to "Clear the Quest."
+- Employees can also "Submit a new Quest" (drafting a new procedure for the Manager/Admin to approve).
+
+3. Virtual Economy & The Loot Shop:
+- Action = Reward. Users earn "Gold Coins" and "XP" for logging in, clearing Quests (policies), and dealing damage to Bosses (KPIs).
+- Build a "Shop" screen where users can spend Gold Coins to buy Avatar customizations, profile borders, or request real-world perks.
+
+4. Daily Activity & The Hype Feed:
+- Add a "Daily Login Wheel" that users can spin once a day for bonus Gold.
+- The "Hype Feed" is an activity log styled like an MMO global chat, showing real-time updates: "🔥 Sarah dealt 50 damage to the Q3 Hiring Boss!" or "🎉 John cleared the Remote Work Quest!"
+
+5. Role Mechanics:
+- SUPER ADMIN: The "Game Master" (can spawn new Bosses, create Quests, and manage all Guilds).
+- MANAGER: The "Guild Leader" (approves Quests drafted by employees, sets Guild goals).
+- EMPLOYEE: The "Adventurer" (plays the game, clears Quests, fights Bosses, earns Gold).
+
+6. Database Models (Drizzle ORM):
+- User: id, username, email, role, guildId, level, xp, goldBalance, avatarStyle.
+- Guild (Department): id, name, themeColor.
+- Quest (Document): id, title, content, type (POLICY, PROCEDURE), status (DRAFT, APPROVED), authorId, goldReward, quizQuestions (JSON).
+- Boss (Objective): id, name, totalHealth (targetValue), currentHealth (currentValue), guildId.
+- Transaction: id, userId, amount, description (for the Shop/Economy).
+- FeedPost: id, content, authorId, guildId.
+
+Step 1: Scaffold the Next.js app, configure Drizzle ORM, and set up the Game Master, Guild Leader, and Adventurer roles.
+Step 2: Create a seed script generating a "Game Master" user, an "HR Guild", a "Boss" (OKR), and some "Quests" (Policies).
+Step 3: Build the Auth & OTP system.
+Step 4: Build the Game Master & Guild Leader control panels to manage Bosses/Quests.
+Step 5: Build the Adventurer View: The Boss Fight screen, the Quest Board, the Daily Spin Wheel, and the Loot Shop using heavy Framer Motion animations.
+
+Start with Step 1 and await my confirmation. Keep the UI dark-mode and game-themed!

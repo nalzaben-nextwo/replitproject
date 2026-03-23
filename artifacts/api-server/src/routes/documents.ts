@@ -21,6 +21,8 @@ function formatDocument(d: Document) {
     authorId: d.authorId,
     fileUrl: d.fileUrl ?? null,
     fileName: d.fileName ?? null,
+    goldReward: d.goldReward,
+    quizQuestions: d.quizQuestions ?? null,
     createdAt: d.createdAt.toISOString(),
   };
 }
