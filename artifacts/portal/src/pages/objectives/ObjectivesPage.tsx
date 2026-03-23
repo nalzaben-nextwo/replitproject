@@ -1,17 +1,16 @@
-import React, { useState } from "react";
+import React, { useState, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
-import { 
+import {
   useListObjectives, useCreateObjective, useUpdateObjective, useDeleteObjective,
-  useListDepartments, useListUsers, useCreateDocument,
-  ObjectiveType, DocumentType, type Objective
+  useListDepartments, useListUsers, ObjectiveType, type Objective
 } from "@workspace/api-client-react";
-import { Loader2, Plus, Trash2, Edit, Target, Building, Pencil, Check, X, Zap, FileText, Trophy } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { Modal } from "@/components/Modal";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { RPGProgressBar } from "@/components/RPGProgressBar";
 import { cn } from "@/lib/utils";
+import confetti from "canvas-confetti";
 
 const objSchema = z.object({
   title: z.string().min(1, "Title required"),
@@ -19,438 +18,360 @@ const objSchema = z.object({
   targetValue: z.coerce.number().min(1, "Target > 0"),
   currentValue: z.coerce.number().min(0).default(0),
   departmentId: z.coerce.number().min(1, "Department required"),
-  assignedUserId: z.coerce.number().optional()
+  assignedUserId: z.coerce.number().optional(),
 });
+type ObjForm = z.infer<typeof objSchema>;
 
-const docSchema = z.object({
-  title: z.string().min(1, "Title required"),
-  content: z.string().min(1, "Content required"),
-  type: z.enum([DocumentType.POLICY, DocumentType.PROCEDURE, DocumentType.GUIDE, DocumentType.KPI, DocumentType.OKR]),
-});
+const BOSS_EMOJIS: Record<string, string[]> = {
+  KPI: ["🐉", "👹", "🦅", "🐺"],
+  OKR: ["👾", "💀", "🧟", "🦂"],
+};
+
+function getBossEmoji(id: number, type: string) {
+  const arr = BOSS_EMOJIS[type] ?? ["👾"];
+  return arr[id % arr.length];
+}
+
+function getHpColor(pct: number) {
+  if (pct > 60) return "from-red-700 to-red-500";
+  if (pct > 30) return "from-orange-700 to-amber-500";
+  return "from-yellow-600 to-emerald-500";
+}
+
+interface DamageNumber { id: number; value: number; x: number; }
+
+function BossCard({ obj, canManage, onEdit, onDelete, onAttack }: {
+  obj: Objective;
+  canManage: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+  onAttack: (obj: Objective, amount: number) => void;
+}) {
+  const pct = Math.min(100, Math.round((obj.currentValue / Math.max(obj.targetValue, 1)) * 100));
+  const hpPct = 100 - pct;
+  const defeated = pct >= 100;
+  const bossEmoji = getBossEmoji(obj.id, obj.type);
+  const [shaking, setShaking] = useState(false);
+  const [dmgNumbers, setDmgNumbers] = useState<DamageNumber[]>([]);
+  const [showAttack, setShowAttack] = useState(false);
+  const [attackAmt, setAttackAmt] = useState(1);
+  const nextId = useRef(0);
+
+  function triggerAttack(amount: number) {
+    if (defeated) return;
+    setShaking(true);
+    const id = nextId.current++;
+    setDmgNumbers(prev => [...prev, { id, value: amount, x: 40 + Math.random() * 20 }]);
+    setTimeout(() => setDmgNumbers(prev => prev.filter(d => d.id !== id)), 900);
+    setTimeout(() => setShaking(false), 450);
+    onAttack(obj, amount);
+    setShowAttack(false);
+  }
+
+  return (
+    <motion.div
+      className={cn(
+        "roblox-card p-5 relative overflow-visible",
+        defeated && "border-amber-400/40",
+        !defeated && "animate-boss-pulse"
+      )}
+      style={defeated ? { borderColor: "rgba(251,191,36,0.4)", boxShadow: "0 0 24px rgba(251,191,36,0.15)" } : undefined}
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+    >
+      {/* Damage numbers */}
+      {dmgNumbers.map(d => (
+        <div key={d.id} className="absolute top-4 pointer-events-none z-30 animate-damage-pop font-black text-2xl text-red-400"
+          style={{ left: `${d.x}%` }}>
+          -{d.value}
+        </div>
+      ))}
+
+      <div className="flex items-center gap-4 mb-4">
+        {/* Boss avatar */}
+        <div className={cn(
+          "relative w-16 h-16 rounded-2xl flex items-center justify-center text-4xl border-2 shrink-0 transition-all",
+          defeated ? "bg-emerald-950/50 border-emerald-500/30 grayscale" : "border-red-800/50 bg-red-950/30",
+          shaking && "animate-shake"
+        )}>
+          {bossEmoji}
+          {defeated && (
+            <div className="absolute -top-2 -right-2 text-xl animate-badge-pop">💀</div>
+          )}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2 mb-0.5">
+            <span className={`text-[10px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${
+              obj.type === "KPI" ? "text-amber-400 bg-amber-500/10 border-amber-500/25" : "text-purple-400 bg-purple-500/10 border-purple-500/25"
+            }`}>{obj.type} Boss</span>
+            {defeated && <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/25">✅ DEFEATED</span>}
+          </div>
+          <h3 className="font-black text-foreground text-sm leading-tight truncate">{obj.title}</h3>
+          <p className="text-xs text-muted-foreground mt-0.5">Progress: {obj.currentValue} / {obj.targetValue}</p>
+        </div>
+
+        {canManage && (
+          <div className="flex flex-col gap-1">
+            <button onClick={onEdit} className="roblox-btn roblox-btn-ghost p-2 text-xs">✏️</button>
+            <button onClick={onDelete} className="roblox-btn roblox-btn-red p-2 text-xs">🗑️</button>
+          </div>
+        )}
+      </div>
+
+      {/* HP Bar */}
+      <div className="mb-3">
+        <div className="flex justify-between text-[10px] font-black mb-1.5">
+          <span className={defeated ? "text-emerald-400" : "text-red-400"}>
+            {defeated ? "💀 DEFEATED" : `❤️ HP: ${hpPct}%`}
+          </span>
+          <span className="text-muted-foreground">{pct}% completed</span>
+        </div>
+        <div className="boss-hp-bar">
+          <div
+            className={cn("boss-hp-fill bg-gradient-to-r", getHpColor(hpPct))}
+            style={{ width: `${Math.max(hpPct, 0)}%` }}
+          />
+        </div>
+      </div>
+
+      {/* Attack */}
+      {!defeated && (
+        <div>
+          {!showAttack ? (
+            <button onClick={() => setShowAttack(true)} className="roblox-btn roblox-btn-red w-full py-2.5 text-sm">
+              ⚔️ ATTACK!
+            </button>
+          ) : (
+            <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  max={obj.targetValue - obj.currentValue}
+                  value={attackAmt}
+                  onChange={e => setAttackAmt(Math.max(1, parseInt(e.target.value) || 1))}
+                  className="roblox-input flex-1 py-2 text-sm"
+                  placeholder="Damage amount"
+                />
+                <button onClick={() => triggerAttack(attackAmt)} className="roblox-btn roblox-btn-red px-4 py-2 text-sm">⚔️ Strike!</button>
+                <button onClick={() => setShowAttack(false)} className="roblox-btn roblox-btn-ghost px-3 py-2 text-sm">✕</button>
+              </div>
+              <div className="flex gap-1.5">
+                {[1, 5, 10, 25].map(v => (
+                  <button key={v} onClick={() => setAttackAmt(v)} className={cn("flex-1 py-1 text-xs roblox-btn", attackAmt === v ? "roblox-btn-blue" : "roblox-btn-ghost")}>+{v}</button>
+                ))}
+              </div>
+            </motion.div>
+          )}
+        </div>
+      )}
+
+      {defeated && (
+        <div className="text-center py-2">
+          <span className="text-emerald-400 font-black text-sm">🏆 Boss Slain! Quest Complete!</span>
+        </div>
+      )}
+    </motion.div>
+  );
+}
 
 export function ObjectivesPage() {
   const { user } = useAuth();
   const isAdmin = user?.role === "SUPER_ADMIN";
   const isManager = user?.role === "MANAGER";
-  const isEmployee = user?.role === "EMPLOYEE";
   const canManage = isAdmin || isManager;
+  const isEmployee = user?.role === "EMPLOYEE";
+
   const deptFilter = isEmployee ? undefined : (!isAdmin && user?.departmentId ? user.departmentId : undefined);
   const userFilter = isEmployee ? user?.id : undefined;
-  
-  const { data: objectives, isLoading, refetch } = useListObjectives({ 
-    departmentId: deptFilter, 
-    assignedUserId: userFilter 
-  });
 
-  const { data: availableTasks, refetch: refetchAvailable } = useListObjectives({ available: true });
+  const { data: objectives = [], isLoading, refetch } = useListObjectives({ departmentId: deptFilter, assignedUserId: userFilter });
+  const { data: departments = [] } = useListDepartments();
+  const { data: users = [] } = useListUsers({ departmentId: deptFilter });
 
-  const { data: departments } = useListDepartments();
-  const { data: users } = useListUsers({ departmentId: deptFilter });
-  
   const createMutation = useCreateObjective();
   const updateMutation = useUpdateObjective();
   const deleteMutation = useDeleteObjective();
-  const createDocMutation = useCreateDocument();
 
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [editingObj, setEditingObj] = useState<Objective | null>(null);
-  const [inlineEditId, setInlineEditId] = useState<number | null>(null);
-  const [inlineValue, setInlineValue] = useState<string>("");
-  const [completeObj, setCompleteObj] = useState<Objective | null>(null);
-  const [docSuccess, setDocSuccess] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [editObj, setEditObj] = useState<Objective | null>(null);
+  const [victoryBoss, setVictoryBoss] = useState<Objective | null>(null);
 
-  const { register, handleSubmit, reset, formState: { errors }, watch } = useForm<z.infer<typeof objSchema>>({
-    resolver: zodResolver(objSchema)
+  const { register, handleSubmit, reset, formState: { errors } } = useForm<ObjForm>({
+    resolver: zodResolver(objSchema),
+    defaultValues: { type: ObjectiveType.KPI, targetValue: 100, currentValue: 0 },
   });
 
-  const docForm = useForm<z.infer<typeof docSchema>>({
-    resolver: zodResolver(docSchema),
-    defaultValues: { type: DocumentType.PROCEDURE }
-  });
+  async function onCreate(data: ObjForm) {
+    await createMutation.mutateAsync({ title: data.title, type: data.type, targetValue: data.targetValue, currentValue: data.currentValue, departmentId: data.departmentId, assignedUserId: data.assignedUserId || undefined });
+    reset(); setShowCreate(false); refetch();
+  }
 
-  const selectedDeptId = watch("departmentId");
+  async function onEdit(data: ObjForm) {
+    if (!editObj) return;
+    await updateMutation.mutateAsync({ id: editObj.id, body: { title: data.title, type: data.type, targetValue: data.targetValue, currentValue: data.currentValue, departmentId: data.departmentId, assignedUserId: data.assignedUserId || undefined } });
+    setEditObj(null); refetch();
+  }
 
-  const openCreate = () => {
-    setEditingObj(null);
-    reset({ 
-      title: "", 
-      type: ObjectiveType.KPI, 
-      targetValue: 100, 
-      currentValue: 0,
-      departmentId: user?.departmentId || (departments?.[0]?.id ?? 0),
-      assignedUserId: undefined
-    });
-    setIsModalOpen(true);
-  };
+  async function onDelete(id: number) {
+    if (!confirm("Remove this boss?")) return;
+    await deleteMutation.mutateAsync({ id }); refetch();
+  }
 
-  const openEdit = (obj: Objective) => {
-    setEditingObj(obj);
-    reset({
-      title: obj.title,
-      type: obj.type as "KPI" | "OKR",
-      targetValue: obj.targetValue,
-      currentValue: obj.currentValue,
-      departmentId: obj.departmentId,
-      assignedUserId: obj.assignedUserId ?? undefined
-    });
-    setIsModalOpen(true);
-  };
-
-  const onSubmit = async (data: z.infer<typeof objSchema>) => {
-    try {
-      if (editingObj) {
-        const { title, targetValue, currentValue, assignedUserId } = data;
-        await updateMutation.mutateAsync({ 
-          id: editingObj.id, 
-          data: { title, targetValue, currentValue, assignedUserId } 
-        });
-      } else {
-        await createMutation.mutateAsync({ data });
-      }
-      setIsModalOpen(false);
-      refetch();
-    } catch (err) {
-      console.error(err);
+  async function handleAttack(obj: Objective, amount: number) {
+    const newVal = Math.min(obj.currentValue + amount, obj.targetValue);
+    await updateMutation.mutateAsync({ id: obj.id, body: { currentValue: newVal } });
+    refetch();
+    if (newVal >= obj.targetValue) {
+      setTimeout(() => {
+        setVictoryBoss(obj);
+        confetti({ particleCount: 200, spread: 120, origin: { y: 0.4 } });
+      }, 500);
     }
-  };
+  }
 
-  const handleDelete = async (id: number) => {
-    if (confirm("Delete this objective permanently?")) {
-      await deleteMutation.mutateAsync({ id });
-      refetch();
-    }
-  };
+  const active = objectives.filter(o => o.currentValue < o.targetValue);
+  const defeated = objectives.filter(o => o.currentValue >= o.targetValue);
 
-  const startInlineEdit = (obj: Objective) => {
-    setInlineEditId(obj.id);
-    setInlineValue(String(obj.currentValue));
-  };
-
-  const saveInlineProgress = async (obj: Objective) => {
-    const newValue = Number(inlineValue);
-    if (isNaN(newValue) || newValue < 0) return;
-    try {
-      await updateMutation.mutateAsync({ id: obj.id, data: { currentValue: newValue } });
-      setInlineEditId(null);
-      refetch();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const handleTakeTask = async (obj: Objective) => {
-    if (!user) return;
-    try {
-      await updateMutation.mutateAsync({ id: obj.id, data: { assignedUserId: user.id } });
-      refetch();
-      refetchAvailable();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  const openCompleteTask = (obj: Objective) => {
-    setCompleteObj(obj);
-    setDocSuccess(false);
-    docForm.reset({
-      title: `${obj.title} — Procedure`,
-      content: `Task: ${obj.title}\nCompleted by: ${user?.username || "—"}\n\nProcedure / Steps Taken:\n1. \n2. \n3. \n\nKey Results & Findings:\n- \n\nPolicy Notes:\n- `,
-      type: DocumentType.PROCEDURE,
-    });
-  };
-
-  const handleCompleteTask = async (data: z.infer<typeof docSchema>) => {
-    if (!completeObj) return;
-    try {
-      await updateMutation.mutateAsync({
-        id: completeObj.id,
-        data: { currentValue: completeObj.targetValue }
-      });
-      await createDocMutation.mutateAsync({
-        data: { ...data, departmentId: user?.departmentId || completeObj.departmentId }
-      });
-      setDocSuccess(true);
-      refetch();
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
-  if (isLoading) return <div className="flex justify-center p-20"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>;
+  const BossForm = ({ onSubmit, submitLabel }: { onSubmit: (d: ObjForm) => void; submitLabel: string }) => (
+    <form onSubmit={handleSubmit(onSubmit)} className="p-5 space-y-4">
+      <div>
+        <label className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5 block">Boss Name</label>
+        <input {...register("title")} placeholder="Name the boss..." className="roblox-input" />
+        {errors.title && <p className="text-destructive text-xs mt-1">{errors.title.message}</p>}
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5 block">Boss Type</label>
+          <select {...register("type")} className="roblox-input">
+            <option value={ObjectiveType.KPI}>📊 KPI Boss</option>
+            <option value={ObjectiveType.OKR}>🎯 OKR Boss</option>
+          </select>
+        </div>
+        <div>
+          <label className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5 block">Guild</label>
+          <select {...register("departmentId")} className="roblox-input">
+            <option value="">Select guild...</option>
+            {departments.map((d: { id: number; name: string }) => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+          {errors.departmentId && <p className="text-destructive text-xs mt-1">{errors.departmentId.message}</p>}
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5 block">Boss HP (Target)</label>
+          <input type="number" {...register("targetValue")} className="roblox-input" placeholder="100" />
+        </div>
+        <div>
+          <label className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5 block">Damage Done</label>
+          <input type="number" {...register("currentValue")} className="roblox-input" placeholder="0" />
+        </div>
+      </div>
+      {canManage && (
+        <div>
+          <label className="text-xs font-black uppercase tracking-widest text-muted-foreground mb-1.5 block">Assign Fighter</label>
+          <select {...register("assignedUserId")} className="roblox-input">
+            <option value="">Any guild member</option>
+            {users.map((u: { id: number; username: string }) => <option key={u.id} value={u.id}>{u.username}</option>)}
+          </select>
+        </div>
+      )}
+      <div className="flex gap-3 pt-1">
+        <button type="submit" disabled={createMutation.isPending || updateMutation.isPending} className="roblox-btn roblox-btn-red flex-1 py-2.5">{submitLabel}</button>
+        <button type="button" onClick={() => { setShowCreate(false); setEditObj(null); reset(); }} className="roblox-btn roblox-btn-ghost py-2.5">Cancel</button>
+      </div>
+    </form>
+  );
 
   return (
-    <div className="space-y-6 animate-in fade-in">
-      <div className="flex justify-between items-center border-b border-border/50 pb-4">
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-3xl font-display text-primary">{isEmployee ? "My Objectives" : "Objectives"}</h1>
-          <p className="text-sm text-muted-foreground uppercase tracking-widest mt-1">KPIs & OKRs</p>
+          <h1 className="text-4xl text-foreground">⚔️ Boss Fights</h1>
+          <p className="text-muted-foreground text-sm mt-1">Attack bosses to hit your KPIs and OKRs</p>
         </div>
         {canManage && (
-          <button onClick={openCreate} className="rpg-button rpg-button-primary flex items-center gap-2">
-            <Plus size={16} /> New Objective
+          <button onClick={() => { reset({ type: ObjectiveType.KPI, targetValue: 100, currentValue: 0 }); setShowCreate(true); }} className="roblox-btn roblox-btn-red">
+            ➕ Summon Boss
           </button>
         )}
       </div>
 
-      <div className="grid md:grid-cols-2 gap-6">
-        {objectives?.map(obj => {
-          const assignedUser = users?.find(u => u.id === obj.assignedUserId);
-          const dept = departments?.find(d => d.id === obj.departmentId);
-          const isComplete = obj.currentValue >= obj.targetValue;
-          
-          return (
-            <div key={obj.id} className={cn(
-              "rpg-panel p-6 flex flex-col group transition-all duration-300",
-              isComplete ? "border-accent/30" : "hover:border-primary/20"
-            )}>
-              <div className="flex justify-between items-start mb-6">
-                <div>
-                  <span className={cn(
-                    "text-[10px] uppercase tracking-widest px-2 py-0.5 rounded border font-semibold mr-2",
-                    obj.type === 'KPI' ? "bg-primary/10 text-primary border-primary/20" : "bg-accent/10 text-accent border-accent/20"
-                  )}>
-                    {obj.type}
-                  </span>
-                  {isComplete && (
-                    <span className="text-[10px] uppercase tracking-widest px-2 py-0.5 rounded border font-semibold bg-green-500/10 text-green-400 border-green-500/20">
-                      ✓ Complete
-                    </span>
-                  )}
-                  <h3 className="font-display font-bold text-xl text-white mt-2 mb-1">{obj.title}</h3>
-                  <div className="flex items-center gap-3 text-xs text-muted-foreground">
-                    <span className="flex items-center gap-1"><Building size={12} className="text-primary"/> {dept?.name || 'Unknown'}</span>
-                    {assignedUser && <span className="flex items-center gap-1"><Target size={12} className="text-primary"/> {assignedUser.username}</span>}
-                  </div>
-                </div>
-                
-                {canManage ? (
-                  <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity bg-black/30 p-1 rounded-lg border border-white/[0.04]">
-                    <button onClick={() => openEdit(obj)} className="text-muted-foreground hover:text-white p-1"><Edit size={16}/></button>
-                    <button onClick={() => handleDelete(obj.id)} className="text-muted-foreground hover:text-destructive p-1"><Trash2 size={16}/></button>
-                  </div>
-                ) : (
-                  <div className="flex gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                    {!isComplete && (
-                      <button onClick={() => startInlineEdit(obj)} className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors uppercase tracking-widest">
-                        <Pencil size={12} /> Update
-                      </button>
-                    )}
-                    <button
-                      onClick={() => openCompleteTask(obj)}
-                      className={cn(
-                        "flex items-center gap-1 text-xs uppercase tracking-widest transition-colors",
-                        isComplete
-                          ? "text-green-400 hover:text-green-300"
-                          : "text-accent hover:text-accent/80"
-                      )}
-                    >
-                      <FileText size={12} /> {isComplete ? "Add Doc" : "Complete"}
-                    </button>
-                  </div>
-                )}
+      {isLoading ? (
+        <div className="flex justify-center py-20"><div className="text-5xl animate-bounce">⚔️</div></div>
+      ) : objectives.length === 0 ? (
+        <div className="text-center py-20 roblox-card">
+          <div className="text-5xl mb-3">🏜️</div>
+          <p className="font-black text-muted-foreground">No bosses summoned yet</p>
+          {canManage && <p className="text-sm text-muted-foreground mt-1">Click "Summon Boss" to add a KPI or OKR boss fight</p>}
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {active.length > 0 && (
+            <div>
+              <div className="flex items-center gap-2 mb-4">
+                <h2 className="text-xl text-foreground">🔥 Active Bosses</h2>
+                <span className="bg-red-500/15 text-red-400 text-xs font-black px-2 py-0.5 rounded-full border border-red-500/25">{active.length} remaining</span>
               </div>
-              
-              <div className="mt-auto space-y-3">
-                <RPGProgressBar 
-                  current={obj.currentValue} 
-                  target={obj.targetValue} 
-                  type={obj.type === 'KPI' ? 'health' : 'xp'} 
-                  showConfettiOnComplete={false} 
-                />
-                {inlineEditId === obj.id && (
-                  <div className="flex items-center gap-2 pt-2 border-t border-white/[0.04]">
-                    <span className="text-xs text-muted-foreground uppercase tracking-widest">Progress:</span>
-                    <input
-                      type="number"
-                      value={inlineValue}
-                      onChange={(e) => setInlineValue(e.target.value)}
-                      className="rpg-input w-24 text-sm py-1 px-2"
-                      min={0}
-                      max={obj.targetValue}
-                      autoFocus
-                    />
-                    <span className="text-xs text-muted-foreground">/ {obj.targetValue}</span>
-                    <button onClick={() => saveInlineProgress(obj)} disabled={updateMutation.isPending} className="p-1 text-green-400 hover:text-green-300"><Check size={14} /></button>
-                    <button onClick={() => setInlineEditId(null)} className="p-1 text-muted-foreground hover:text-destructive"><X size={14} /></button>
-                  </div>
-                )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {active.map(obj => (
+                  <BossCard key={obj.id} obj={obj} canManage={canManage}
+                    onEdit={() => { setEditObj(obj); reset({ title: obj.title, type: obj.type as ObjForm["type"], targetValue: obj.targetValue, currentValue: obj.currentValue, departmentId: obj.departmentId ?? 0, assignedUserId: obj.assignedUserId ?? undefined }); }}
+                    onDelete={() => onDelete(obj.id)}
+                    onAttack={handleAttack}
+                  />
+                ))}
               </div>
             </div>
-          );
-        })}
-      </div>
+          )}
 
-      {isEmployee && availableTasks && availableTasks.length > 0 && (
-        <div className="space-y-4 pt-6 border-t border-white/[0.06]">
-          <div>
-            <h2 className="text-xl font-display text-accent flex items-center gap-2">
-              <Zap size={18} className="text-accent" /> Department Tasks — Available
-            </h2>
-            <p className="text-xs text-muted-foreground uppercase tracking-widest mt-1">
-              Unassigned tasks in your department — take one to get started
-            </p>
-          </div>
-          <div className="grid md:grid-cols-2 gap-4">
-            {availableTasks.map(obj => {
-              const dept = departments?.find(d => d.id === obj.departmentId);
-              return (
-                <div key={obj.id} className="rpg-panel p-5 border-dashed border-accent/20 hover:border-accent/40 transition-all duration-200 group">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <span className={cn(
-                        "text-[10px] uppercase tracking-widest px-2 py-0.5 rounded border font-semibold",
-                        obj.type === 'KPI' ? "bg-primary/10 text-primary border-primary/20" : "bg-accent/10 text-accent border-accent/20"
-                      )}>
-                        {obj.type}
-                      </span>
-                      <h3 className="font-semibold text-white mt-2 mb-1 truncate">{obj.title}</h3>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <span className="flex items-center gap-1"><Building size={11}/> {dept?.name || 'Unknown'}</span>
-                        <span>·</span>
-                        <span>Target: {obj.targetValue}</span>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => handleTakeTask(obj)}
-                      disabled={updateMutation.isPending}
-                      className="rpg-button rpg-button-primary text-xs py-1.5 px-3 shrink-0 flex items-center gap-1"
-                    >
-                      <Trophy size={12} /> Take Task
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          {defeated.length > 0 && (
+            <div>
+              <div className="flex items-center gap-2 mb-4">
+                <h2 className="text-xl text-foreground">💀 Defeated Bosses</h2>
+                <span className="bg-emerald-500/15 text-emerald-400 text-xs font-black px-2 py-0.5 rounded-full border border-emerald-500/25">{defeated.length} slain</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {defeated.map(obj => (
+                  <BossCard key={obj.id} obj={obj} canManage={canManage}
+                    onEdit={() => { setEditObj(obj); reset({ title: obj.title, type: obj.type as ObjForm["type"], targetValue: obj.targetValue, currentValue: obj.currentValue, departmentId: obj.departmentId ?? 0, assignedUserId: obj.assignedUserId ?? undefined }); }}
+                    onDelete={() => onDelete(obj.id)}
+                    onAttack={handleAttack}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingObj ? "Edit Objective" : "New Objective"}>
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-          <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Title</label>
-            <input {...register("title")} className="rpg-input" />
-            {errors.title && <p className="text-destructive text-xs mt-1">{errors.title.message}</p>}
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Type</label>
-              <select {...register("type")} className="rpg-input bg-card appearance-none">
-                <option value={ObjectiveType.KPI}>KPI</option>
-                <option value={ObjectiveType.OKR}>OKR</option>
-              </select>
-            </div>
-            
-            {isAdmin && (
-              <div>
-                <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Department</label>
-                <select {...register("departmentId")} className="rpg-input bg-card appearance-none">
-                  {departments?.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-              </div>
-            )}
-          </div>
-
-          <div>
-            <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Assign To</label>
-            <select {...register("assignedUserId")} className="rpg-input bg-card appearance-none">
-              <option value="">Unassigned</option>
-              {users?.filter(u => !selectedDeptId || u.departmentId === Number(selectedDeptId)).map(u => (
-                <option key={u.id} value={u.id}>{u.username}</option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4 pt-2">
-            <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1 text-primary">Current Progress</label>
-              <input type="number" {...register("currentValue")} className="rpg-input font-mono text-lg" />
-            </div>
-            <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1 text-accent">Target Goal</label>
-              <input type="number" {...register("targetValue")} className="rpg-input font-mono text-lg" />
-              {errors.targetValue && <p className="text-destructive text-xs mt-1">{errors.targetValue.message}</p>}
-            </div>
-          </div>
-
-          <div className="flex justify-end gap-3 pt-6 border-t border-white/[0.06]">
-            <button type="button" onClick={() => setIsModalOpen(false)} className="rpg-button">Cancel</button>
-            <button type="submit" disabled={createMutation.isPending || updateMutation.isPending} className="rpg-button rpg-button-primary">
-              {(createMutation.isPending || updateMutation.isPending) ? "Saving..." : "Save Objective"}
-            </button>
-          </div>
-        </form>
+      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="⚔️ Summon Boss">
+        <BossForm onSubmit={onCreate} submitLabel="👾 Summon Boss!" />
+      </Modal>
+      <Modal open={!!editObj} onClose={() => setEditObj(null)} title="✏️ Edit Boss">
+        <BossForm onSubmit={onEdit} submitLabel="💾 Save Boss" />
       </Modal>
 
-      <Modal
-        isOpen={!!completeObj}
-        onClose={() => { setCompleteObj(null); setDocSuccess(false); }}
-        title={docSuccess ? "🎉 Task Completed!" : `Complete: ${completeObj?.title}`}
-      >
-        {docSuccess ? (
-          <div className="text-center space-y-4 py-6">
-            <div className="text-5xl">🏆</div>
-            <p className="text-white font-semibold">KPI updated to {completeObj?.targetValue}!</p>
-            <p className="text-sm text-muted-foreground">Your procedure document has been saved as a draft and sent for approval.</p>
-            <button
-              onClick={() => { setCompleteObj(null); setDocSuccess(false); }}
-              className="rpg-button rpg-button-primary mx-auto"
-            >
-              Done
-            </button>
-          </div>
-        ) : (
-          <form onSubmit={docForm.handleSubmit(handleCompleteTask)} className="space-y-4">
-            <div className="rpg-panel p-4 bg-accent/5 border-accent/20 text-sm text-muted-foreground space-y-1">
-              <p className="text-accent font-semibold uppercase tracking-widest text-xs">What happens:</p>
-              <p>✓ Your KPI will be marked as <strong className="text-white">complete</strong> ({completeObj?.currentValue} → {completeObj?.targetValue})</p>
-              <p>✓ A procedure document will be created as a <strong className="text-white">draft</strong> for manager approval</p>
-            </div>
-
-            <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Document Title</label>
-              <input {...docForm.register("title")} className="rpg-input" />
-              {docForm.formState.errors.title && <p className="text-destructive text-xs mt-1">{docForm.formState.errors.title.message}</p>}
-            </div>
-
-            <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Document Type</label>
-              <select {...docForm.register("type")} className="rpg-input bg-card appearance-none">
-                <option value={DocumentType.PROCEDURE}>Procedure</option>
-                <option value={DocumentType.POLICY}>Policy</option>
-                <option value={DocumentType.GUIDE}>Guide</option>
-                <option value={DocumentType.KPI}>KPI Report</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs uppercase tracking-widest text-muted-foreground mb-1">Content</label>
-              <textarea
-                {...docForm.register("content")}
-                className="rpg-input min-h-[180px] font-mono text-sm"
-                placeholder="Fill in the procedure steps, key results, and policy notes..."
-              />
-              {docForm.formState.errors.content && <p className="text-destructive text-xs mt-1">{docForm.formState.errors.content.message}</p>}
-            </div>
-
-            <div className="flex justify-end gap-3 pt-4 border-t border-white/[0.06]">
-              <button type="button" onClick={() => setCompleteObj(null)} className="rpg-button">Cancel</button>
-              <button
-                type="submit"
-                disabled={updateMutation.isPending || createDocMutation.isPending}
-                className="rpg-button rpg-button-primary flex items-center gap-2"
-              >
-                {(updateMutation.isPending || createDocMutation.isPending) ? (
-                  <><Loader2 size={14} className="animate-spin" /> Saving...</>
-                ) : (
-                  <><Check size={14} /> Complete Task & Save Document</>
-                )}
+      {/* Victory modal */}
+      <AnimatePresence>
+        {victoryBoss && (
+          <motion.div className="fixed inset-0 z-50 flex items-center justify-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div className="absolute inset-0 bg-black/80 backdrop-blur-md" />
+            <motion.div className="relative text-center p-10 roblox-card max-w-sm w-full" initial={{ scale: 0.5 }} animate={{ scale: 1 }} exit={{ scale: 0.5 }} transition={{ type: "spring", stiffness: 280 }}>
+              <div className="text-7xl mb-4 animate-bounce">{getBossEmoji(victoryBoss.id, victoryBoss.type)}</div>
+              <div className="text-5xl mb-2">💀</div>
+              <h2 className="text-3xl text-foreground mb-1">Boss Defeated!</h2>
+              <p className="text-muted-foreground mb-2">{victoryBoss.title}</p>
+              <p className="text-emerald-400 font-black mb-6">⚔️ You slayed this boss!</p>
+              <button onClick={() => setVictoryBoss(null)} className="roblox-btn roblox-btn-blue w-full py-3">
+                🏆 Claim Victory!
               </button>
-            </div>
-          </form>
+            </motion.div>
+          </motion.div>
         )}
-      </Modal>
+      </AnimatePresence>
     </div>
   );
 }

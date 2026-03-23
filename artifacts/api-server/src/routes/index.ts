@@ -10,6 +10,8 @@ import feedRouter from "./feed";
 import storageRouter from "./storage";
 import activityLogsRouter from "./activityLogs";
 import recognitionsRouter from "./recognitions";
+import shopRouter from "./shop";
+import spinRouter from "./spin";
 
 const router: IRouter = Router();
 
@@ -24,5 +26,7 @@ router.use(feedRouter);
 router.use(storageRouter);
 router.use(activityLogsRouter);
 router.use(recognitionsRouter);
+router.use(shopRouter);
+router.use(spinRouter);
 
 export default router;

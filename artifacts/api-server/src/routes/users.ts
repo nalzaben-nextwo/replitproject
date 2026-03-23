@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, usersTable, type User, AVAILABLE_AVATARS, AVAILABLE_TITLES } from "@workspace/db";
+import { db, usersTable, type User, AVAILABLE_AVATARS, AVAILABLE_SKINS, AVAILABLE_TITLES } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import crypto from "crypto";
@@ -22,12 +22,14 @@ function formatUser(user: User) {
     departmentId: user.departmentId,
     isVerified: user.isVerified,
     avatarEmoji: user.avatarEmoji,
+    avatarStyle: user.avatarStyle ?? "shadow",
     title: user.title,
     currentStreak: user.currentStreak,
     recognitionPoints: user.recognitionPoints,
     level: user.level,
     xp: user.xp,
     goldBalance: user.goldBalance,
+    lastSpinDate: user.lastSpinDate ?? null,
     birthday: user.birthday ?? null,
     workStartDate: user.workStartDate ?? null,
     createdAt: user.createdAt.toISOString(),
@@ -36,15 +38,16 @@ function formatUser(user: User) {
 
 router.patch("/users/me/profile", requireAuth, async (req, res) => {
   try {
-    const { avatarEmoji, title, birthday, workStartDate } = req.body as {
+    const { avatarEmoji, avatarStyle, title, birthday, workStartDate } = req.body as {
       avatarEmoji?: string;
+      avatarStyle?: string;
       title?: string;
       birthday?: string | null;
       workStartDate?: string | null;
     };
     const currentUser = req.user!;
 
-    const updateData: Partial<Pick<User, "avatarEmoji" | "title" | "birthday" | "workStartDate">> = {};
+    const updateData: Partial<Pick<User, "avatarEmoji" | "avatarStyle" | "title" | "birthday" | "workStartDate">> = {};
 
     if (avatarEmoji !== undefined) {
       if (!(AVAILABLE_AVATARS as readonly string[]).includes(avatarEmoji)) {
@@ -52,6 +55,14 @@ router.patch("/users/me/profile", requireAuth, async (req, res) => {
         return;
       }
       updateData.avatarEmoji = avatarEmoji;
+    }
+
+    if (avatarStyle !== undefined) {
+      if (!(AVAILABLE_SKINS as readonly string[]).includes(avatarStyle)) {
+        res.status(400).json({ message: "Invalid skin" });
+        return;
+      }
+      updateData.avatarStyle = avatarStyle;
     }
 
     if (title !== undefined) {

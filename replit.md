@@ -42,28 +42,31 @@ artifacts-monorepo/
 └── package.json
 ```
 
-## Application: Nextwo Portal
+## Application: Nextwo Portal (RPG Edition)
 
-Internal company portal branded as **Nextwo** (matching nextwo.com design).
+Internal company portal branded as **Nextwo**, transformed into a Roblox-style multiplayer RPG experience.
 
-### Design
-- **Brand**: Nextwo logo (NT mark), "Nex" in blue + "two" in grey
-- **Fonts**: Manrope (display/headings), Outfit (body text)
-- **Colors**: Dark navy background (#0f1825), steel blue primary (#4EA8C8), grey secondary, teal accent
-- **Style**: Modern corporate dark theme with subtle gradients, rounded cards, clean shadows
-- **Gamification**: Progress bars, emoji avatars, user titles, login streaks, Hype Board achievement feed
+### Design — Roblox RPG Theme
+- **Brand**: "Nextwo RPG Portal" with ⚡ icon, Fredoka One display font
+- **Fonts**: Fredoka One (display/headings), Nunito (body — rounded, bold, Roblox-like)
+- **Colors**: Very dark navy (#0e0e14 bg), Roblox blue (#1d8fe8 primary), gold/amber (#f59e0b accent)
+- **Style**: Dark gaming UI — chunky rounded cards with glow borders, Roblox-style 3D-bottom buttons
+- **Skin Themes**: 8 gradient skins per character — shadow, fire, ice, nature, gold, royal, storm, void
+- **Character Classes**: 10 emoji heroes — Wizard🧙, Hero🦸, Ninja🥷, Astronaut🧑‍🚀, Hacker🧑‍💻, Fox🦊, Dragon🐉, Unicorn🦄, Robo🤖, Siren🧜
 
-### Features
-- **Auth**: Email/password login with scrypt hashing, express-session, OTP email verification (dev: OTP returned in response)
-- **RBAC**: Three roles — SUPER_ADMIN (global access), MANAGER (department-scoped), EMPLOYEE (own data only)
-- **Dashboard**: Role-specific dashboards with KPI/OKR progress bars, stat cards, streak counter, avatar/title widget
-- **Profile Customization**: Employees can pick from 10 emoji avatars and 10 RPG-style titles (click avatar on dashboard)
-- **Documents**: Department document management (POLICY/PROCEDURE/GUIDE). Employees submit DRAFTS, managers approve.
-  - Approved documents trigger automatic achievement posts on the Hype Board
-- **Hype Board (`/feed`)**: Team achievement feed with automated achievement posts and emoji reactions (🔥🎉🚀)
-- **AI Chat**: OpenAI-powered chat with SSE streaming via Replit AI Integrations
-- **User Management**: Role-based user CRUD (admin/manager only)
-- **Department Management**: Admin-only department CRUD
+### Features — RPG Gameplay
+- **Character + Skin Picker**: Sidebar character card (click to edit) opens a picker with 10 character classes + 8 animated skin gradients; saved via PATCH /users/me/profile
+- **Quest Board (`/documents`)**: Documents renamed to Quests. Each approved document has trivia quiz questions (3 per quest). Employees click "Start Quest" → answer trivia → earn Gold coins. Animated confetti on completion.
+- **Boss Fights (`/objectives`)**: KPI/OKR objectives are bosses with HP bars. "Attack!" button reduces HP with damage-number pop animations. Boss defeated → victory modal + confetti.
+- **Loot Shop (`/shop`)**: Shop grid with 8 seeded items (Dragon Border, Crystal Hat, Golden Aura, etc.). Buy items with Gold. Shows live gold balance. Category filters.
+- **Daily Spin Wheel**: Roblox-style spin wheel in sidebar. 8 segments with different gold amounts (10–300). Once per day. Celebrates with confetti on win.
+- **Gold Economy**: All users have `goldBalance` (default 100). Earn from quests + daily spin. Spend in shop. Shown prominently in sidebar.
+- **XP + Level**: `level` and `xp` on users table. XP bar shown in sidebar character card.
+- **Auth**: Email/password login with scrypt hashing, express-session, OTP email verification
+- **RBAC**: Three roles — SUPER_ADMIN, MANAGER, EMPLOYEE
+- **Hype Feed (`/feed`)**: Achievement feed with emoji reactions
+- **AI Oracle (`/chat`)**: OpenAI-powered chat
+- **Rankings (`/leaderboard`)**: Leaderboard with podium display
 
 ### Seeded Users
 - `admin@company.com` / `admin123` — SUPER_ADMIN (avatar: 🧙, title: Quest Crusher)
@@ -73,12 +76,14 @@ Internal company portal branded as **Nextwo** (matching nextwo.com design).
 
 ### API Routes (mounted at /api)
 - `POST /auth/register`, `POST /auth/verify-otp`, `POST /auth/login`, `POST /auth/logout`, `GET /auth/session`
-- `GET/POST/PATCH/DELETE /users`, `PATCH /users/me/profile` (avatar + title update)
+- `GET/POST/PATCH/DELETE /users`, `PATCH /users/me/profile` (avatar, title, avatarStyle)
 - `GET/POST/PATCH/DELETE /departments`
 - `GET/POST/PATCH/DELETE /documents`, `POST /documents/:id/approve` (manager/admin only)
 - `GET/POST/PATCH/DELETE /objectives`
 - `GET/POST /feed`, `POST /feed/:id/react` (fire/party/rocket reactions)
 - `POST/GET /openai/conversations`, `POST /openai/conversations/:id/messages` (SSE stream)
+- `GET /shop/items` — list all shop items; `POST /shop/buy` — buy item (deducts gold, records transaction)
+- `GET /spin/status` — check if user has spun today; `POST /spin` — spin the wheel (awards random gold, once per day)
 
 ### Frontend Routes
 - `/login`, `/register`, `/verify` — Auth pages
@@ -92,18 +97,26 @@ Internal company portal branded as **Nextwo** (matching nextwo.com design).
 
 ### Database Schema (PostgreSQL + Drizzle)
 - `departments` — id, name, description
-- `users` — id, username, email, passwordHash, role, departmentId, isVerified, avatarEmoji, title, currentStreak, lastStreakUpdate
+- `users` — id, username, email, passwordHash, role, departmentId, isVerified, avatarEmoji, title, currentStreak, lastStreakUpdate, **level** (int, default 1), **xp** (int, default 0), **goldBalance** (int, default 100), **avatarStyle** (text, default 'shadow'), **lastSpinDate** (text), recognitionPoints, birthday, workStartDate
 - `otp_codes` — id, userId, code, expiresAt
 - `documents` — id, title, content, type (POLICY/PROCEDURE/GUIDE/KPI/OKR), status (DRAFT/APPROVED), departmentId, authorId, fileUrl, fileName
 - `objectives` — id, title, type (KPI/OKR), targetValue, currentValue, departmentId, assignedUserId
-- `feed_posts` — id, content, authorId, departmentId, isAutomatedAchievement, reactions (jsonb: fire/party/rocket counts)
+- `feed_posts` — id, content, authorId, departmentId, isAutomatedAchievement, reactions (jsonb)
 - `conversations` — id, userId, title
 - `messages` — id, conversationId, role, content
-- `activity_logs` — id, userId, action (SIGN_IN/SIGN_OUT/DOC_CREATE/DOC_UPDATE/DOC_DELETE/DOC_APPROVE), entityId, entityTitle, metadata (jsonb), ipAddress, createdAt
+- `activity_logs` — id, userId, action, entityId, entityTitle, metadata (jsonb), ipAddress, createdAt
+- `shop_items` — id, name, description, cost, emoji, category, createdAt
+- `transactions` — id, userId, shopItemId, cost, createdAt
 
 ### Gamification Constants (in `lib/db/src/schema/users.ts`)
 - `AVAILABLE_AVATARS`: 10 emoji options (🧙🦸🥷🧑‍🚀🧑‍💻🦊🐉🦄🤖🧜)
 - `AVAILABLE_TITLES`: 10 RPG-style titles (Newbie → Quest Crusher)
+- `AVAILABLE_SKINS`: 8 skin options — shadow, fire, ice, nature, gold, royal, storm, void
+
+### CSS Classes (in `artifacts/portal/src/index.css`)
+- **New Roblox classes**: `.roblox-card`, `.roblox-btn`, `.roblox-btn-blue`, `.roblox-btn-gold`, `.roblox-btn-red`, `.roblox-btn-green`, `.roblox-input`, `.skin-{shadow|fire|ice|nature|gold|royal|storm|void}`, `.boss-hp-bar`, `.quest-card`, `.shop-item`
+- **Backward-compat aliases**: `.rpg-panel`, `.rpg-input`, `.rpg-button`, `.rpg-button-primary`, `.bar-container`, `.bar-fill`, `.health-bar`, `.xp-bar`, `.mana-bar`
+- **Animations**: float, damage-pop, shake, boss-pulse, badge-pop, spin-wheel, glow-pulse
 
 ## TypeScript & Composite Projects
 

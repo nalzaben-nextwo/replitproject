@@ -1,9 +1,9 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800;900&family=Fredoka+One&display=swap');
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: 'Outfit', sans-serif;
-  --font-display: 'Manrope', sans-serif;
+  --font-sans: 'Nunito', sans-serif;
+  --font-display: 'Fredoka One', cursive;
 
   --color-background: hsl(var(--background));
   --color-foreground: hsl(var(--foreground));
@@ -24,143 +24,343 @@
 }
 
 :root {
-  --background: 216 40% 7%;
-  --foreground: 210 20% 90%;
-  
-  --card: 216 35% 11%;
-  --card-foreground: 210 20% 90%;
-  
-  --primary: 199 55% 52%;
-  --primary-foreground: 216 40% 7%;
-  
-  --secondary: 215 15% 50%;
-  --secondary-foreground: 0 0% 100%;
-  
-  --accent: 199 70% 45%;
-  --accent-foreground: 216 40% 7%;
-  
-  --destructive: 0 70% 45%;
+  --background: 232 25% 7%;
+  --foreground: 0 0% 97%;
+
+  --card: 232 22% 11%;
+  --card-foreground: 0 0% 97%;
+
+  --primary: 213 96% 54%;
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 232 18% 18%;
+  --secondary-foreground: 0 0% 85%;
+
+  --accent: 38 95% 54%;
+  --accent-foreground: 0 0% 0%;
+
+  --destructive: 0 72% 51%;
   --destructive-foreground: 0 0% 100%;
-  
-  --muted-foreground: 215 15% 55%;
-  --border: 216 25% 18%;
-  --input: 216 35% 13%;
-  --ring: 199 55% 52%;
+
+  --muted-foreground: 232 12% 52%;
+  --border: 232 18% 16%;
+  --input: 232 22% 13%;
+  --ring: 213 96% 54%;
 }
 
 @layer base {
   body {
-    @apply bg-background text-foreground antialiased font-sans min-h-screen selection:bg-primary/30 selection:text-primary;
-    background-image: radial-gradient(circle at 50% 0%, hsl(var(--primary)/0.04) 0%, transparent 60%);
+    @apply bg-background text-foreground antialiased font-sans min-h-screen;
+    background-image:
+      radial-gradient(ellipse at 20% 0%, hsl(213 96% 54% / 0.06) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 100%, hsl(265 60% 40% / 0.05) 0%, transparent 50%);
     background-attachment: fixed;
   }
 
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display);
-    @apply font-bold tracking-tight;
+    @apply tracking-wide;
   }
+
+  * { @apply border-border; }
 }
 
 @layer components {
+  /* ─── ROBLOX CARDS ─────────────────────────────── */
+  .roblox-card {
+    @apply rounded-2xl border relative overflow-hidden transition-all duration-200;
+    background: hsl(var(--card));
+    border-color: hsl(var(--border));
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+
+  .roblox-card:hover {
+    border-color: hsl(var(--primary) / 0.3);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5), 0 0 0 1px hsl(var(--primary) / 0.1), inset 0 1px 0 rgba(255,255,255,0.06);
+    transform: translateY(-2px);
+  }
+
+  /* ─── ROBLOX BUTTONS ───────────────────────────── */
+  .roblox-btn {
+    @apply inline-flex items-center justify-center gap-2 font-bold rounded-xl px-5 py-2.5 text-sm transition-all duration-150 select-none cursor-pointer;
+    letter-spacing: 0.02em;
+  }
+
+  .roblox-btn:active { transform: scale(0.96); }
+
+  .roblox-btn-blue {
+    background: linear-gradient(180deg, hsl(213 96% 58%) 0%, hsl(213 96% 46%) 100%);
+    border-bottom: 3px solid hsl(213 96% 34%);
+    @apply text-white;
+    box-shadow: 0 2px 12px hsl(213 96% 54% / 0.4);
+  }
+  .roblox-btn-blue:hover {
+    background: linear-gradient(180deg, hsl(213 96% 64%) 0%, hsl(213 96% 52%) 100%);
+    box-shadow: 0 4px 20px hsl(213 96% 54% / 0.55);
+  }
+
+  .roblox-btn-gold {
+    background: linear-gradient(180deg, hsl(38 95% 58%) 0%, hsl(38 95% 46%) 100%);
+    border-bottom: 3px solid hsl(38 95% 34%);
+    @apply text-zinc-900 font-black;
+    box-shadow: 0 2px 12px hsl(38 95% 54% / 0.4);
+  }
+  .roblox-btn-gold:hover {
+    background: linear-gradient(180deg, hsl(38 95% 64%) 0%, hsl(38 95% 52%) 100%);
+    box-shadow: 0 4px 20px hsl(38 95% 54% / 0.55);
+  }
+
+  .roblox-btn-red {
+    background: linear-gradient(180deg, hsl(0 72% 55%) 0%, hsl(0 72% 43%) 100%);
+    border-bottom: 3px solid hsl(0 72% 31%);
+    @apply text-white;
+    box-shadow: 0 2px 12px hsl(0 72% 51% / 0.4);
+  }
+  .roblox-btn-red:hover {
+    background: linear-gradient(180deg, hsl(0 72% 62%) 0%, hsl(0 72% 50%) 100%);
+  }
+
+  .roblox-btn-green {
+    background: linear-gradient(180deg, hsl(142 71% 48%) 0%, hsl(142 71% 36%) 100%);
+    border-bottom: 3px solid hsl(142 71% 24%);
+    @apply text-white;
+    box-shadow: 0 2px 12px hsl(142 71% 45% / 0.4);
+  }
+  .roblox-btn-green:hover {
+    background: linear-gradient(180deg, hsl(142 71% 56%) 0%, hsl(142 71% 44%) 100%);
+  }
+
+  .roblox-btn-ghost {
+    background: hsl(var(--secondary));
+    border-bottom: 3px solid hsl(232 18% 12%);
+    @apply text-foreground;
+  }
+  .roblox-btn-ghost:hover { background: hsl(232 18% 22%); }
+
+  /* ─── SKIN GRADIENTS ───────────────────────────── */
+  .skin-shadow  { background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%); }
+  .skin-fire    { background: linear-gradient(135deg, #7f1d1d 0%, #dc2626 50%, #f97316 100%); }
+  .skin-ice     { background: linear-gradient(135deg, #1e3a5f 0%, #0ea5e9 50%, #7dd3fc 100%); }
+  .skin-nature  { background: linear-gradient(135deg, #14532d 0%, #16a34a 50%, #4ade80 100%); }
+  .skin-gold    { background: linear-gradient(135deg, #78350f 0%, #d97706 50%, #fcd34d 100%); }
+  .skin-royal   { background: linear-gradient(135deg, #3b0764 0%, #7c3aed 50%, #c084fc 100%); }
+  .skin-storm   { background: linear-gradient(135deg, #0c4a6e 0%, #2563eb 50%, #93c5fd 100%); }
+  .skin-void    { background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%); }
+
+  .skin-border-shadow { border-color: #0f3460; box-shadow: 0 0 20px rgba(15,52,96,0.6); }
+  .skin-border-fire   { border-color: #f97316; box-shadow: 0 0 20px rgba(249,115,22,0.6); }
+  .skin-border-ice    { border-color: #7dd3fc; box-shadow: 0 0 20px rgba(125,211,252,0.6); }
+  .skin-border-nature { border-color: #4ade80; box-shadow: 0 0 20px rgba(74,222,128,0.6); }
+  .skin-border-gold   { border-color: #fcd34d; box-shadow: 0 0 20px rgba(252,211,77,0.6); }
+  .skin-border-royal  { border-color: #c084fc; box-shadow: 0 0 20px rgba(192,132,252,0.6); }
+  .skin-border-storm  { border-color: #93c5fd; box-shadow: 0 0 20px rgba(147,197,253,0.6); }
+  .skin-border-void   { border-color: #334155; box-shadow: 0 0 20px rgba(51,65,85,0.6); }
+
+  /* ─── BARS ─────────────────────────────────────── */
+  .bar-track {
+    @apply h-2.5 rounded-full overflow-hidden relative;
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .bar-fill-xp {
+    @apply h-full rounded-full transition-all duration-700;
+    background: linear-gradient(90deg, #16a34a, #4ade80);
+    box-shadow: 0 0 8px rgba(74,222,128,0.5);
+  }
+
+  .bar-fill-hp {
+    @apply h-full rounded-full transition-all duration-700;
+    background: linear-gradient(90deg, #dc2626, #f97316);
+    box-shadow: 0 0 8px rgba(239,68,68,0.5);
+  }
+
+  .bar-fill-blue {
+    @apply h-full rounded-full transition-all duration-700;
+    background: linear-gradient(90deg, #1d4ed8, #3b82f6);
+    box-shadow: 0 0 8px rgba(59,130,246,0.5);
+  }
+
+  /* ─── GOLD BADGE ───────────────────────────────── */
+  .gold-badge {
+    @apply inline-flex items-center gap-1.5 font-black text-sm px-3 py-1 rounded-full;
+    background: linear-gradient(135deg, hsl(38 95% 20%), hsl(38 95% 14%));
+    border: 1px solid hsl(38 95% 40%);
+    color: hsl(38 95% 65%);
+    box-shadow: 0 0 12px hsl(38 95% 40% / 0.3);
+  }
+
+  /* ─── INPUT ────────────────────────────────────── */
+  .roblox-input {
+    @apply w-full rounded-xl border px-4 py-3 text-foreground font-sans text-sm transition-all duration-200;
+    background: hsl(var(--input));
+    border-color: hsl(var(--border));
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.3);
+    outline: none;
+  }
+
+  .roblox-input:focus {
+    border-color: hsl(var(--primary));
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.3), 0 0 0 2px hsl(var(--primary) / 0.15);
+  }
+
+  /* ─── QUEST PARCHMENT ──────────────────────────── */
+  .quest-card {
+    @apply rounded-2xl border relative overflow-hidden transition-all duration-200 p-5;
+    background: linear-gradient(135deg, hsl(232 22% 13%) 0%, hsl(232 22% 10%) 100%);
+    border-color: hsl(var(--border));
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+
+  .quest-card:hover {
+    border-color: hsl(38 95% 50% / 0.25);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.06);
+    transform: translateY(-2px);
+  }
+
+  /* ─── BOSS HP BAR ──────────────────────────────── */
+  .boss-hp-bar {
+    @apply h-8 rounded-2xl overflow-hidden relative;
+    background: rgba(0,0,0,0.6);
+    border: 2px solid rgba(255,255,255,0.08);
+  }
+
+  .boss-hp-fill {
+    @apply h-full transition-all duration-1000;
+    background: linear-gradient(90deg, #7f1d1d, #dc2626, #f97316);
+    box-shadow: 0 0 20px rgba(239,68,68,0.6), inset 0 2px 0 rgba(255,255,255,0.15);
+    position: relative;
+  }
+
+  .boss-hp-fill::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 40%;
+    background: linear-gradient(to bottom, rgba(255,255,255,0.2), transparent);
+    border-radius: 9999px;
+  }
+
+  /* ─── SHOP ITEM ────────────────────────────────── */
+  .shop-item {
+    @apply rounded-2xl border relative overflow-hidden transition-all duration-200 flex flex-col items-center text-center p-4 cursor-pointer;
+    background: hsl(var(--card));
+    border-color: hsl(var(--border));
+    box-shadow: 0 4px 20px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+
+  .shop-item:hover {
+    border-color: hsl(var(--primary) / 0.3);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.5), 0 0 0 1px hsl(var(--primary) / 0.1);
+    transform: translateY(-2px);
+  }
+
+  .shop-item-thumb {
+    @apply w-20 h-20 rounded-xl flex items-center justify-center text-4xl mb-3 border-2;
+    background: hsl(var(--secondary));
+    border-color: hsl(var(--border));
+  }
+
+  /* ─── ANIMATIONS ───────────────────────────────── */
+  @keyframes float {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-8px); }
+  }
+
+  @keyframes damage-pop {
+    0% { transform: translateY(0) scale(1); opacity: 1; }
+    100% { transform: translateY(-60px) scale(1.4); opacity: 0; }
+  }
+
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px) rotate(-1deg); }
+    40% { transform: translateX(6px) rotate(1deg); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(4px); }
+  }
+
+  @keyframes boss-pulse {
+    0%, 100% { box-shadow: 0 0 20px rgba(239,68,68,0.3); }
+    50% { box-shadow: 0 0 40px rgba(239,68,68,0.6); }
+  }
+
+  @keyframes spin-wheel {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(var(--spin-angle, 1440deg)); }
+  }
+
+  @keyframes glow-pulse {
+    0%, 100% { opacity: 0.6; }
+    50% { opacity: 1; }
+  }
+
+  @keyframes badge-pop {
+    0% { transform: scale(0.5) rotate(-10deg); opacity: 0; }
+    60% { transform: scale(1.2) rotate(3deg); }
+    100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  }
+
+  .animate-float { animation: float 3s ease-in-out infinite; }
+  .animate-damage-pop { animation: damage-pop 0.8s ease-out forwards; }
+  .animate-shake { animation: shake 0.4s ease-in-out; }
+  .animate-boss-pulse { animation: boss-pulse 2s ease-in-out infinite; }
+  .animate-badge-pop { animation: badge-pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+
+  /* ─── SCROLLBAR ────────────────────────────────── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: hsl(var(--background)); }
+  ::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb:hover { background: hsl(var(--primary) / 0.5); }
+
+  /* ─── BACKWARD-COMPAT ALIASES ──────────────────── */
   .rpg-panel {
-    @apply bg-card border border-white/[0.06] rounded-2xl shadow-2xl relative overflow-hidden;
+    @apply rounded-2xl border relative overflow-hidden;
+    background: hsl(var(--card));
+    border-color: hsl(var(--border));
     box-shadow: 0 8px 32px -8px rgba(0,0,0,0.6), inset 0 1px 1px rgba(255,255,255,0.03);
   }
 
-  .rpg-panel::before {
-    content: '';
-    @apply absolute inset-0 opacity-0 transition-opacity duration-500 pointer-events-none;
-    box-shadow: inset 0 0 20px hsl(var(--primary)/0.08);
+  .rpg-input {
+    @apply w-full rounded-xl border px-4 py-3 text-foreground font-sans text-sm transition-all duration-200;
+    background: hsl(var(--input));
+    border-color: hsl(var(--border));
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.3);
+    outline: none;
   }
-  
-  .rpg-panel:hover::before {
-    @apply opacity-100;
+  .rpg-input:focus {
+    border-color: hsl(var(--primary));
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.3), 0 0 0 2px hsl(var(--primary) / 0.15);
   }
 
   .rpg-button {
-    @apply relative px-5 py-2.5 rounded-lg font-display font-semibold uppercase tracking-wider text-sm overflow-hidden transition-all duration-300;
-    background: linear-gradient(to bottom, hsl(var(--card)), hsl(216, 35%, 8%));
-    border: 1px solid hsl(var(--border));
-    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    @apply inline-flex items-center justify-center gap-2 font-bold rounded-xl px-5 py-2.5 text-sm transition-all duration-150 select-none cursor-pointer;
+    background: hsl(var(--secondary));
+    border: 2px solid hsl(var(--border));
+    color: hsl(var(--foreground));
   }
-
-  .rpg-button::after {
-    content: '';
-    @apply absolute inset-0 opacity-0 transition-opacity duration-300;
-    background: linear-gradient(to bottom, transparent, hsl(var(--primary)/0.15));
-  }
-
-  .rpg-button:hover {
-    border-color: hsl(var(--primary)/0.4);
-    box-shadow: 0 0 12px hsl(var(--primary)/0.15), 0 2px 8px rgba(0,0,0,0.3);
-    transform: translateY(-1px);
-  }
-
-  .rpg-button:hover::after {
-    @apply opacity-100;
-  }
-
-  .rpg-button:active {
-    transform: translateY(0px);
-    box-shadow: 0 1px 4px rgba(0,0,0,0.3);
-  }
+  .rpg-button:hover { background: hsl(232 18% 22%); transform: translateY(-1px); }
+  .rpg-button:active { transform: scale(0.96); }
 
   .rpg-button-primary {
-    @apply text-white font-semibold;
-    background: linear-gradient(135deg, hsl(var(--primary)), hsl(199, 60%, 40%));
-    border: 1px solid hsl(var(--primary)/0.5);
-    box-shadow: 0 0 16px hsl(var(--primary)/0.2);
+    background: linear-gradient(180deg, hsl(213 96% 58%) 0%, hsl(213 96% 46%) 100%);
+    border-bottom: 3px solid hsl(213 96% 34%);
+    border-color: hsl(213 96% 50%);
+    color: white;
+    box-shadow: 0 2px 12px hsl(213 96% 54% / 0.4);
   }
-
   .rpg-button-primary:hover {
-    background: linear-gradient(135deg, hsl(199, 55%, 58%), hsl(var(--primary)));
-    box-shadow: 0 0 24px hsl(var(--primary)/0.35);
-    border-color: hsl(var(--primary)/0.8);
-  }
-
-  .rpg-input {
-    @apply w-full bg-input border border-border rounded-lg px-4 py-3 text-foreground font-sans focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all duration-300;
-    box-shadow: inset 0 2px 4px rgba(0,0,0,0.3);
-  }
-
-  .glow-text-primary {
-    color: hsl(var(--primary));
-  }
-
-  .glow-text-accent {
-    color: hsl(var(--accent));
-  }
-
-  .glow-text-secondary {
-    color: hsl(var(--secondary));
+    background: linear-gradient(180deg, hsl(213 96% 64%) 0%, hsl(213 96% 52%) 100%);
+    box-shadow: 0 4px 20px hsl(213 96% 54% / 0.55);
   }
 
   .bar-container {
-    @apply h-3 rounded-full bg-black/40 border border-white/[0.06] overflow-hidden relative;
+    @apply h-3 rounded-full overflow-hidden relative;
+    background: rgba(0,0,0,0.5);
+    border: 1px solid rgba(255,255,255,0.06);
   }
-
-  .bar-fill {
-    @apply h-full transition-all duration-1000 ease-out relative rounded-full;
-  }
-
-  .bar-fill::after {
-    content: '';
-    @apply absolute top-0 left-0 right-0 bottom-1/2 opacity-25 rounded-full;
-    background: linear-gradient(to bottom, white, transparent);
-  }
-
-  .health-bar {
-    background: linear-gradient(to right, hsl(199, 55%, 42%), hsl(199, 55%, 58%));
-    box-shadow: 0 0 8px hsl(199, 55%, 50%, 0.4);
-  }
-
-  .xp-bar {
-    background: linear-gradient(to right, hsl(160, 60%, 38%), hsl(160, 60%, 50%));
-    box-shadow: 0 0 8px hsl(160, 60%, 44%, 0.4);
-  }
-
-  .mana-bar {
-    background: linear-gradient(to right, hsl(265, 50%, 50%), hsl(265, 50%, 62%));
-    box-shadow: 0 0 8px hsl(265, 50%, 56%, 0.4);
-  }
+  .bar-fill { @apply h-full transition-all duration-1000 ease-out relative rounded-full; }
+  .health-bar { background: linear-gradient(to right, hsl(199, 55%, 42%), hsl(199, 55%, 58%)); }
+  .xp-bar { background: linear-gradient(to right, hsl(160, 60%, 38%), hsl(160, 60%, 50%)); }
+  .mana-bar { background: linear-gradient(to right, hsl(265, 50%, 50%), hsl(265, 50%, 62%)); }
 }

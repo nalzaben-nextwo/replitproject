@@ -19,6 +19,7 @@ import { ObjectivesPage } from "@/pages/objectives/ObjectivesPage";
 import { HypeBoardPage } from "@/pages/feed/HypeBoardPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
 import { LeaderboardPage } from "@/pages/leaderboard/LeaderboardPage";
+import { ShopPage } from "@/pages/shop/ShopPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -28,16 +29,12 @@ function ProtectedRoute({ component: Component, allowedRoles }: { component: Rea
   const [, setLocation] = useLocation();
 
   useEffect(() => {
-    if (!isLoading && !user) {
-      setLocation("/login");
-    } else if (!isLoading && user && allowedRoles && !allowedRoles.includes(user.role)) {
-      setLocation("/");
-    }
+    if (!isLoading && !user) setLocation("/login");
+    else if (!isLoading && user && allowedRoles && !allowedRoles.includes(user.role)) setLocation("/");
   }, [user, isLoading, allowedRoles, setLocation]);
 
   if (isLoading || !user) return null;
   if (allowedRoles && !allowedRoles.includes(user.role)) return null;
-
   return <Component />;
 }
 
@@ -47,65 +44,38 @@ function Router() {
       <Route path="/login" component={Login} />
       <Route path="/register" component={Register} />
       <Route path="/verify" component={Verify} />
-      
       <Route path="/">
-        <Layout>
-          <ProtectedRoute component={DashboardRouter} />
-        </Layout>
+        <Layout><ProtectedRoute component={DashboardRouter} /></Layout>
       </Route>
-      
       <Route path="/chat">
-        <Layout>
-          <ProtectedRoute component={ChatPage} />
-        </Layout>
+        <Layout><ProtectedRoute component={ChatPage} /></Layout>
       </Route>
-
       <Route path="/documents">
-        <Layout>
-          <ProtectedRoute component={DocumentsPage} />
-        </Layout>
+        <Layout><ProtectedRoute component={DocumentsPage} /></Layout>
       </Route>
-
       <Route path="/objectives">
-        <Layout>
-          <ProtectedRoute component={ObjectivesPage} />
-        </Layout>
+        <Layout><ProtectedRoute component={ObjectivesPage} /></Layout>
       </Route>
-
       <Route path="/departments">
-        <Layout>
-          <ProtectedRoute component={DepartmentsPage} allowedRoles={["SUPER_ADMIN"]} />
-        </Layout>
+        <Layout><ProtectedRoute component={DepartmentsPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
       </Route>
-
       <Route path="/users">
-        <Layout>
-          <ProtectedRoute component={UsersPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} />
-        </Layout>
+        <Layout><ProtectedRoute component={UsersPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
-
       <Route path="/feed">
-        <Layout>
-          <ProtectedRoute component={HypeBoardPage} />
-        </Layout>
+        <Layout><ProtectedRoute component={HypeBoardPage} /></Layout>
       </Route>
-
       <Route path="/leaderboard">
-        <Layout>
-          <ProtectedRoute component={LeaderboardPage} />
-        </Layout>
+        <Layout><ProtectedRoute component={LeaderboardPage} /></Layout>
       </Route>
-
       <Route path="/activity-log">
-        <Layout>
-          <ProtectedRoute component={ActivityLogPage} allowedRoles={["SUPER_ADMIN"]} />
-        </Layout>
+        <Layout><ProtectedRoute component={ActivityLogPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
       </Route>
-
+      <Route path="/shop">
+        <Layout><ProtectedRoute component={ShopPage} /></Layout>
+      </Route>
       <Route>
-        <Layout>
-          <NotFound />
-        </Layout>
+        <Layout><NotFound /></Layout>
       </Route>
     </Switch>
   );

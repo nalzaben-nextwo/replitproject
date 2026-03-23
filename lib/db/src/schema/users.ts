@@ -6,6 +6,23 @@ import { departmentsTable } from "./departments";
 export const userRoleEnum = pgEnum("user_role", ["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]);
 
 export const AVAILABLE_AVATARS = ["🧙", "🦸", "🥷", "🧑‍🚀", "🧑‍💻", "🦊", "🐉", "🦄", "🤖", "🧜"] as const;
+export type AvatarEmoji = typeof AVAILABLE_AVATARS[number];
+
+export const AVAILABLE_SKINS = ["shadow", "fire", "ice", "nature", "gold", "royal", "storm", "void"] as const;
+export type AvatarSkin = typeof AVAILABLE_SKINS[number];
+
+export const CHARACTER_CLASSES: Record<string, { name: string; description: string }> = {
+  "🧙": { name: "Wizard", description: "Master of Spells" },
+  "🦸": { name: "Hero", description: "Guild Protector" },
+  "🥷": { name: "Ninja", description: "Shadow Operative" },
+  "🧑‍🚀": { name: "Astronaut", description: "Cosmic Explorer" },
+  "🧑‍💻": { name: "Hacker", description: "Code Wizard" },
+  "🦊": { name: "Fox Spirit", description: "Cunning Trickster" },
+  "🐉": { name: "Dragon Knight", description: "Fire Breather" },
+  "🦄": { name: "Unicorn", description: "The Legendary One" },
+  "🤖": { name: "Robo", description: "Digital Entity" },
+  "🧜": { name: "Siren", description: "Deep Sea Oracle" },
+};
 
 export const AVAILABLE_TITLES = [
   "Newbie",
@@ -29,6 +46,7 @@ export const usersTable = pgTable("users", {
   departmentId: integer("department_id").references(() => departmentsTable.id),
   isVerified: boolean("is_verified").notNull().default(false),
   avatarEmoji: text("avatar_emoji").notNull().default("🧑‍💻"),
+  avatarStyle: text("avatar_style").notNull().default("shadow"),
   title: text("title").notNull().default("Newbie"),
   currentStreak: integer("current_streak").notNull().default(0),
   lastStreakUpdate: timestamp("last_streak_update"),
@@ -36,6 +54,7 @@ export const usersTable = pgTable("users", {
   level: integer("level").notNull().default(1),
   xp: integer("xp").notNull().default(0),
   goldBalance: integer("gold_balance").notNull().default(100),
+  lastSpinDate: text("last_spin_date"),
   birthday: text("birthday"),
   workStartDate: text("work_start_date"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
