@@ -26,7 +26,7 @@ router.get("/shop/items", requireAuth, async (_req, res) => {
 
 router.post("/shop/purchase/:itemId", requireAuth, async (req, res) => {
   try {
-    const itemId = parseInt(req.params.itemId);
+    const itemId = parseInt(String(req.params.itemId));
     const user = req.user!;
 
     const [item] = await db.select().from(shopItemsTable).where(eq(shopItemsTable.id, itemId));

@@ -185,13 +185,13 @@ export function DocumentsPage() {
   }
 
   async function onCreate(data: DocForm) {
-    await createMutation.mutateAsync({ title: data.title, content: data.content ?? "", type: data.type, departmentId: data.departmentId, fileUrl: data.fileUrl ?? null, fileName: data.fileName ?? null });
+    await createMutation.mutateAsync({ data: { title: data.title, content: data.content ?? "", type: data.type, departmentId: data.departmentId, fileUrl: data.fileUrl ?? null, fileName: data.fileName ?? null } });
     reset(); setShowCreate(false); refetch();
   }
 
   async function onEdit(data: DocForm) {
     if (!editDoc) return;
-    await updateMutation.mutateAsync({ id: editDoc.id, body: { title: data.title, content: data.content ?? "", type: data.type, departmentId: data.departmentId, fileUrl: data.fileUrl ?? null, fileName: data.fileName ?? null } });
+    await updateMutation.mutateAsync({ id: editDoc.id, data: { title: data.title, content: data.content ?? "", type: data.type, fileUrl: data.fileUrl ?? null, fileName: data.fileName ?? null } });
     setEditDoc(null); refetch();
   }
 
@@ -350,10 +350,10 @@ export function DocumentsPage() {
         </div>
       )}
 
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="📜 Create New Quest">
+      <Modal isOpen={showCreate} onClose={() => setShowCreate(false)} title="📜 Create New Quest">
         <QuestForm onSubmit={onCreate} submitLabel="⚔️ Post Quest" />
       </Modal>
-      <Modal open={!!editDoc} onClose={() => setEditDoc(null)} title="✏️ Edit Quest">
+      <Modal isOpen={!!editDoc} onClose={() => setEditDoc(null)} title="✏️ Edit Quest">
         <QuestForm onSubmit={onEdit} submitLabel="💾 Save Changes" />
       </Modal>
 

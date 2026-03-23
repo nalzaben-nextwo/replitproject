@@ -204,13 +204,13 @@ export function ObjectivesPage() {
   });
 
   async function onCreate(data: ObjForm) {
-    await createMutation.mutateAsync({ title: data.title, type: data.type, targetValue: data.targetValue, currentValue: data.currentValue, departmentId: data.departmentId, assignedUserId: data.assignedUserId || undefined });
+    await createMutation.mutateAsync({ data: { title: data.title, type: data.type, targetValue: data.targetValue, currentValue: data.currentValue, departmentId: data.departmentId, assignedUserId: data.assignedUserId || undefined } });
     reset(); setShowCreate(false); refetch();
   }
 
   async function onEdit(data: ObjForm) {
     if (!editObj) return;
-    await updateMutation.mutateAsync({ id: editObj.id, body: { title: data.title, type: data.type, targetValue: data.targetValue, currentValue: data.currentValue, departmentId: data.departmentId, assignedUserId: data.assignedUserId || undefined } });
+    await updateMutation.mutateAsync({ id: editObj.id, data: { title: data.title, targetValue: data.targetValue, currentValue: data.currentValue, assignedUserId: data.assignedUserId || undefined } });
     setEditObj(null); refetch();
   }
 
@@ -221,7 +221,7 @@ export function ObjectivesPage() {
 
   async function handleAttack(obj: Objective, amount: number) {
     const newVal = Math.min(obj.currentValue + amount, obj.targetValue);
-    await updateMutation.mutateAsync({ id: obj.id, body: { currentValue: newVal } });
+    await updateMutation.mutateAsync({ id: obj.id, data: { currentValue: newVal } });
     refetch();
     if (newVal >= obj.targetValue) {
       setTimeout(() => {
@@ -347,10 +347,10 @@ export function ObjectivesPage() {
         </div>
       )}
 
-      <Modal open={showCreate} onClose={() => setShowCreate(false)} title="⚔️ Summon Boss">
+      <Modal isOpen={showCreate} onClose={() => setShowCreate(false)} title="⚔️ Summon Boss">
         <BossForm onSubmit={onCreate} submitLabel="👾 Summon Boss!" />
       </Modal>
-      <Modal open={!!editObj} onClose={() => setEditObj(null)} title="✏️ Edit Boss">
+      <Modal isOpen={!!editObj} onClose={() => setEditObj(null)} title="✏️ Edit Boss">
         <BossForm onSubmit={onEdit} submitLabel="💾 Save Boss" />
       </Modal>
 

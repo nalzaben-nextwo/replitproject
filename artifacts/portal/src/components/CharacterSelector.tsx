@@ -35,7 +35,7 @@ interface Props {
 export function CharacterSelector({ open, onClose, onSaved }: Props) {
   const { user } = useAuth();
   const [selectedAvatar, setSelectedAvatar] = useState(user?.avatarEmoji ?? "🧙‍♂️");
-  const [selectedSkin, setSelectedSkin] = useState(user?.avatarStyle ?? "shadow");
+  const [selectedSkin, setSelectedSkin] = useState((user as unknown as { avatarStyle?: string })?.avatarStyle ?? "shadow");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
