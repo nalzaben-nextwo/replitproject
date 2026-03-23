@@ -4,7 +4,6 @@ import { useAuth } from "@/hooks/use-auth-context";
 import { Loader2, LogOut } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CharacterSelector } from "./CharacterSelector";
-import { DailySpinWheel } from "./DailySpinWheel";
 
 const SKIN_GRAD: Record<string, string> = {
   shadow: "from-[#1a1a2e] via-[#16213e] to-[#0f3460]",
@@ -55,7 +54,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const { user, isLoading, logout } = useAuth();
   const [location] = useLocation();
   const [showCharSelector, setShowCharSelector] = useState(false);
-  const [showSpin, setShowSpin] = useState(false);
   const [localAvatar, setLocalAvatar] = useState<string | null>(null);
   const [localSkin, setLocalSkin] = useState<string | null>(null);
   const [localGold, setLocalGold] = useState<number | null>(null);
@@ -144,16 +142,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </div>
 
-        {/* Daily Spin */}
-        <div className="px-3 pb-2">
-          <button
-            onClick={() => setShowSpin(true)}
-            className="roblox-btn roblox-btn-gold w-full text-xs py-2"
-          >
-            🎰 Daily Spin
-          </button>
-        </div>
-
         {/* Nav */}
         <nav className="flex-1 overflow-y-auto px-2 pb-3">
           <div className="space-y-0.5">
@@ -201,11 +189,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
         open={showCharSelector}
         onClose={() => setShowCharSelector(false)}
         onSaved={(emoji, style) => { setLocalAvatar(emoji); setLocalSkin(style); }}
-      />
-      <DailySpinWheel
-        open={showSpin}
-        onClose={() => setShowSpin(false)}
-        onGoldEarned={(amt) => setLocalGold(g => (g ?? gold) + amt)}
       />
     </div>
   );

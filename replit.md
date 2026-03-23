@@ -59,7 +59,6 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - **Quest Board (`/documents`)**: Documents renamed to Quests. Each approved document has trivia quiz questions (3 per quest). Employees click "Start Quest" → answer trivia → earn Gold coins. Animated confetti on completion.
 - **Boss Fights (`/objectives`)**: KPI/OKR objectives are bosses with HP bars. "Attack!" button reduces HP with damage-number pop animations. Boss defeated → victory modal + confetti.
 - **Loot Shop (`/shop`)**: Shop grid with 8 seeded items (Dragon Border, Crystal Hat, Golden Aura, etc.). Buy items with Gold. Shows live gold balance. Category filters.
-- **Daily Spin Wheel**: Roblox-style spin wheel in sidebar. 8 segments with different gold amounts (10–300). Once per day. Celebrates with confetti on win.
 - **Gold Economy**: All users have `goldBalance` (default 100). Earn from quests + daily spin. Spend in shop. Shown prominently in sidebar.
 - **XP + Level**: `level` and `xp` on users table. XP bar shown in sidebar character card.
 - **Auth**: Email/password login with scrypt hashing, express-session, OTP email verification
@@ -82,8 +81,10 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `GET/POST/PATCH/DELETE /objectives`
 - `GET/POST /feed`, `POST /feed/:id/react` (fire/party/rocket reactions)
 - `POST/GET /openai/conversations`, `POST /openai/conversations/:id/messages` (SSE stream)
-- `GET /shop/items` — list all shop items; `POST /shop/buy` — buy item (deducts gold, records transaction)
-- `GET /spin/status` — check if user has spun today; `POST /spin` — spin the wheel (awards random gold, once per day)
+- `GET /shop/items` — list available shop items (all authenticated users)
+- `POST /shop/purchase/:itemId` — buy item (deducts gold, records transaction)
+- `POST /shop/items` — admin only: create a new shop item (name, description, emoji, cost, category)
+- `DELETE /shop/items/:itemId` — admin only: mark item unavailable (soft delete)
 
 ### Frontend Routes
 - `/login`, `/register`, `/verify` — Auth pages

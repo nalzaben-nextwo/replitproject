@@ -57,4 +57,57 @@ router.post("/shop/purchase/:itemId", requireAuth, async (req, res) => {
   }
 });
 
+const VALID_CATEGORIES = ["AVATAR", "BORDER", "PERK", "COSMETIC"] as const;
+type ShopCategory = typeof VALID_CATEGORIES[number];
+
+router.post("/shop/items", requireAuth, async (req, res) => {
+  const user = req.user!;
+  if (user.role !== "SUPER_ADMIN") {
+    return void res.status(403).json({ message: "Admin only" });
+  }
+  const { name, description, emoji, cost, category } = req.body as Record<string, unknown>;
+  if (typeof name !== "string" || !name.trim()) {
+    return void res.status(400).json({ message: "Item name is required" });
+  }
+  if (typeof emoji !== "string" || !emoji.trim()) {
+    return void res.status(400).json({ message: "Emoji is required" });
+  }
+  const costNum = typeof cost === "number" ? cost : parseInt(String(cost));
+  if (isNaN(costNum) || costNum < 1) {
+    return void res.status(400).json({ message: "Price must be at least 1 gold" });
+  }
+  const cat: ShopCategory = typeof category === "string" && (VALID_CATEGORIES as readonly string[]).includes(category)
+    ? (category as ShopCategory)
+    : "COSMETIC";
+  try {
+    const [item] = await db.insert(shopItemsTable).values({
+      name: name.trim(),
+      description: typeof description === "string" ? description.trim() : "",
+      emoji: emoji.trim(),
+      cost: costNum,
+      category: cat,
+      isAvailable: true,
+    }).returning();
+    res.status(201).json(item);
+  } catch {
+    res.status(500).json({ message: "Failed to create item" });
+  }
+});
+
+router.delete("/shop/items/:itemId", requireAuth, async (req, res) => {
+  const user = req.user!;
+  if (user.role !== "SUPER_ADMIN") {
+    return void res.status(403).json({ message: "Admin only" });
+  }
+  const itemId = parseInt(String(req.params.itemId));
+  try {
+    await db.update(shopItemsTable)
+      .set({ isAvailable: false })
+      .where(eq(shopItemsTable.id, itemId));
+    res.json({ success: true });
+  } catch {
+    res.status(500).json({ message: "Failed to remove item" });
+  }
+});
+
 export default router;
