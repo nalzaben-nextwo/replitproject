@@ -172,7 +172,8 @@ function ChatActiveArea({
 
     if (!firstMessageSent.current) {
       firstMessageSent.current = true;
-      const title = trimmed.length > 40 ? trimmed.slice(0, 40) + "…" : trimmed;
+      const words = trimmed.split(/\s+/);
+      const title = words.length > 4 ? words.slice(0, 4).join(" ") + "…" : trimmed;
       onFirstMessage(conversationId, title);
     }
 
