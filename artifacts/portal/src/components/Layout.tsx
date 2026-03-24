@@ -27,6 +27,7 @@ const NAV = [
   { label: "Quest Board",   emoji: "📜", href: "/documents",    role: null },
   { label: "Boss Fights",   emoji: "⚔️",  href: "/objectives",  role: null },
   { label: "KPI Tasks",     emoji: "📋", href: "/tasks",        role: null },
+  { label: "Workspace",     emoji: "🏢", href: "/workspace",    role: "manage" },
   { label: "Loot Shop",     emoji: "🛒", href: "/shop",         role: null },
   { label: "AI Oracle",     emoji: "🔮", href: "/chat",         role: null },
   { label: "Rankings",      emoji: "🏆", href: "/leaderboard",  role: null },
