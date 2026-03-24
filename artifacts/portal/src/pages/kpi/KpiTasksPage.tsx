@@ -157,17 +157,24 @@ function ReviewCard({
   task, onReview,
 }: {
   task: KpiTask;
-  onReview: (id: number, action: "approve" | "reject", comment: string) => Promise<void>;
+  onReview: (id: number, action: "approve" | "reject", comment: string, progressPercentage?: number) => Promise<void>;
 }) {
-  const [showReject, setShowReject] = useState(false);
+  const [mode, setMode] = useState<"idle" | "sendback">("idle");
   const [comment, setComment] = useState("");
+  const [returnPct, setReturnPct] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
-  async function handle(action: "approve" | "reject") {
+  async function handleApprove() {
     setSubmitting(true);
-    await onReview(task.id, action, action === "reject" ? comment : "");
+    await onReview(task.id, "approve", comment);
     setSubmitting(false);
-    setShowReject(false);
+  }
+
+  async function handleSendBack() {
+    setSubmitting(true);
+    await onReview(task.id, "reject", comment, returnPct);
+    setSubmitting(false);
+    setMode("idle");
   }
 
   return (
@@ -176,6 +183,7 @@ function ReviewCard({
       animate={{ opacity: 1, scale: 1 }}
       className="roblox-card p-4 border-amber-500/30 space-y-3"
     >
+      {/* Task info */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-black text-sm text-foreground truncate">{task.title}</p>
@@ -186,47 +194,86 @@ function ReviewCard({
             <span className="text-xs text-muted-foreground">{task.assignedUserName}</span>
           </div>
         </div>
-        <span className="text-xs font-black text-amber-400 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-full shrink-0">
-          100% Done
+        <span className="text-xs font-black text-amber-400 bg-amber-500/10 border border-amber-500/25 px-2 py-0.5 rounded-full shrink-0 flex items-center gap-1">
+          <Clock size={10} /> Pending Review
         </span>
       </div>
 
-      <ProgressBar pct={100} color="green" />
+      <ProgressBar pct={task.progressPercentage} color="green" />
+      <p className="text-right text-xs font-black text-emerald-400">{task.progressPercentage}%</p>
 
-      {!showReject ? (
+      {/* Optional approve note (always visible) */}
+      {mode === "idle" && (
+        <textarea
+          className="rpg-input w-full text-xs resize-none"
+          rows={2}
+          placeholder="Leave a note (optional)…"
+          value={comment}
+          onChange={e => setComment(e.target.value)}
+        />
+      )}
+
+      {/* Action buttons */}
+      {mode === "idle" && (
         <div className="flex gap-2">
           <button
-            onClick={() => handle("approve")}
+            onClick={handleApprove}
             disabled={submitting}
             className="roblox-btn roblox-btn-green flex-1 flex items-center justify-center gap-1.5 text-sm py-2"
           >
-            <ThumbsUp size={14} /> Approve
+            <ThumbsUp size={14} /> {submitting ? "Saving…" : "Approve ✅"}
           </button>
           <button
-            onClick={() => setShowReject(true)}
+            onClick={() => { setMode("sendback"); setComment(""); setReturnPct(0); }}
             className="roblox-btn roblox-btn-ghost flex-1 flex items-center justify-center gap-1.5 text-sm py-2 text-red-400 border-red-500/30 hover:bg-red-500/10"
           >
             <ThumbsDown size={14} /> Send Back
           </button>
         </div>
-      ) : (
-        <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
+      )}
+
+      {/* Send-back panel */}
+      {mode === "sendback" && (
+        <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
+          {/* Comment */}
           <textarea
             className="rpg-input w-full text-xs resize-none"
             rows={3}
-            placeholder="Tell the employee what needs to be changed… (optional)"
+            placeholder="Tell the employee what needs to be changed…"
             value={comment}
             onChange={e => setComment(e.target.value)}
           />
+
+          {/* Manager sets return percentage */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                Set Progress to Return At
+              </label>
+              <span className="text-xs font-black text-amber-400 tabular-nums">{returnPct}%</span>
+            </div>
+            <ProgressBar pct={returnPct} color="amber" />
+            <input
+              type="range" min={0} max={95} step={5}
+              value={returnPct}
+              onChange={e => setReturnPct(Number(e.target.value))}
+              className="w-full accent-primary cursor-pointer"
+            />
+            <p className="text-[10px] text-muted-foreground">Employee will restart from this percentage</p>
+          </div>
+
           <div className="flex gap-2">
             <button
-              onClick={() => handle("reject")}
+              onClick={handleSendBack}
               disabled={submitting}
               className="roblox-btn roblox-btn-red flex-1 text-sm py-2"
             >
               {submitting ? "Sending…" : "↩️ Send Back"}
             </button>
-            <button onClick={() => { setShowReject(false); setComment(""); }} className="roblox-btn roblox-btn-ghost px-4 py-2 text-sm">
+            <button
+              onClick={() => { setMode("idle"); setComment(""); setReturnPct(0); }}
+              className="roblox-btn roblox-btn-ghost px-4 py-2 text-sm"
+            >
               Cancel
             </button>
           </div>
@@ -353,12 +400,12 @@ export function KpiTasksPage() {
     await load();
   }
 
-  async function handleReview(taskId: number, action: "approve" | "reject", comment: string) {
+  async function handleReview(taskId: number, action: "approve" | "reject", comment: string, progressPercentage?: number) {
     const res = await fetch(`${import.meta.env.BASE_URL}api/kpi-tasks/${taskId}/review`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ action, comment }),
+      body: JSON.stringify({ action, comment, progressPercentage }),
     });
     if (res.ok) {
       showToast(action === "approve" ? "✅ Task approved!" : "↩️ Task sent back for revision", true);

@@ -184,7 +184,7 @@ router.post("/kpi-tasks/:id/review", requireAuth, requireRole("SUPER_ADMIN", "MA
       return void res.status(403).json({ message: "Insufficient permissions" });
     }
 
-    const { action, comment } = req.body as Record<string, unknown>;
+    const { action, comment, progressPercentage } = req.body as Record<string, unknown>;
     if (action !== "approve" && action !== "reject") {
       return void res.status(400).json({ message: "action must be 'approve' or 'reject'" });
     }
@@ -195,8 +195,11 @@ router.post("/kpi-tasks/:id/review", requireAuth, requireRole("SUPER_ADMIN", "MA
     if (action === "approve") {
       updatedFields = { status: "approved", managerComment };
     } else {
-      // Reject: reset progress so employee can redo
-      updatedFields = { status: "pending", progressPercentage: 0, managerComment };
+      // Reject: manager can optionally set the percentage to return to (default 0)
+      const returnPct = typeof progressPercentage === "number"
+        ? Math.min(95, Math.max(0, Math.round(progressPercentage)))
+        : 0;
+      updatedFields = { status: "pending", progressPercentage: returnPct, managerComment };
     }
 
     const [updated] = await db.update(kpiTasksTable).set(updatedFields).where(eq(kpiTasksTable.id, taskId)).returning() as RawTask[];
