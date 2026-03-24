@@ -20,6 +20,7 @@ import { HypeBoardPage } from "@/pages/feed/HypeBoardPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
 import { LeaderboardPage } from "@/pages/leaderboard/LeaderboardPage";
 import { ShopPage } from "@/pages/shop/ShopPage";
+import { KpiTasksPage } from "@/pages/kpi/KpiTasksPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -73,6 +74,9 @@ function Router() {
       </Route>
       <Route path="/shop">
         <Layout><ProtectedRoute component={ShopPage} /></Layout>
+      </Route>
+      <Route path="/tasks">
+        <Layout><ProtectedRoute component={KpiTasksPage} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>

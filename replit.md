@@ -59,6 +59,7 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - **Quest Board (`/documents`)**: Documents renamed to Quests. Each approved document has trivia quiz questions (3 per quest). Employees click "Start Quest" → answer trivia → earn Gold coins. Animated confetti on completion.
 - **Boss Fights (`/objectives`)**: KPI/OKR objectives are bosses with HP bars. "Attack!" button reduces HP with damage-number pop animations. Boss defeated → victory modal + confetti.
 - **Loot Shop (`/shop`)**: Shop grid with 8 seeded items (Dragon Border, Crystal Hat, Golden Aura, etc.). Buy items with Gold. Shows live gold balance. Category filters.
+- **KPI Tasks (`/tasks`)**: Task management system linked to KPI objectives. Managers create tasks and assign to employees; employees update progress via slider. KPI progress auto-recalculates as avg of all linked task percentages.
 - **Gold Economy**: All users have `goldBalance` (default 100). Earn from quests + daily spin. Spend in shop. Shown prominently in sidebar.
 - **XP + Level**: `level` and `xp` on users table. XP bar shown in sidebar character card.
 - **Auth**: Email/password login with scrypt hashing, express-session, OTP email verification
@@ -85,6 +86,10 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `POST /shop/purchase/:itemId` — buy item (deducts gold, records transaction)
 - `POST /shop/items` — admin only: create a new shop item (name, description, emoji, cost, category)
 - `DELETE /shop/items/:itemId` — admin only: mark item unavailable (soft delete)
+- `GET /kpi-tasks` — list tasks (employee: own tasks; manager: all dept tasks; admin: all)
+- `POST /kpi-tasks` — manager/admin: create task linked to a KPI, assigned to employee
+- `PATCH /kpi-tasks/:id` — update task (employee: only progressPercentage; manager: all fields)
+- `DELETE /kpi-tasks/:id` — manager/admin: delete task; KPI progress auto-recalculates
 
 ### Frontend Routes
 - `/login`, `/register`, `/verify` — Auth pages
@@ -108,6 +113,7 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `activity_logs` — id, userId, action, entityId, entityTitle, metadata (jsonb), ipAddress, createdAt
 - `shop_items` — id, name, description, cost, emoji, category, createdAt
 - `transactions` — id, userId, shopItemId, cost, createdAt
+- `kpi_tasks` — id, title, kpiId (FK→objectives), assignedUserId (FK→users), progressPercentage (int 0-100), createdAt
 
 ### Gamification Constants (in `lib/db/src/schema/users.ts`)
 - `AVAILABLE_AVATARS`: 10 emoji options (🧙🦸🥷🧑‍🚀🧑‍💻🦊🐉🦄🤖🧜)

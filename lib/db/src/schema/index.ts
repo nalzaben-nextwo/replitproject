@@ -10,3 +10,4 @@ export * from "./activityLogs";
 export * from "./recognitions";
 export * from "./transactions";
 export * from "./shopItems";
+export * from "./kpiTasks";
