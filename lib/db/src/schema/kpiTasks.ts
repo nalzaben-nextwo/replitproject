@@ -10,6 +10,8 @@ export const kpiTasksTable = pgTable("kpi_tasks", {
   kpiId: integer("kpi_id").notNull().references(() => objectivesTable.id, { onDelete: "cascade" }),
   assignedUserId: integer("assigned_user_id").notNull().references(() => usersTable.id),
   progressPercentage: integer("progress_percentage").notNull().default(0),
+  status: text("status").notNull().default("pending"),
+  managerComment: text("manager_comment"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

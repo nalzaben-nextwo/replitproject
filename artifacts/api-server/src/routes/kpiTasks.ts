@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, kpiTasksTable, objectivesTable, usersTable } from "@workspace/db";
-import { eq, and, avg, inArray } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import "../types";
 
@@ -19,7 +19,18 @@ async function recalcKpiProgress(kpiId: number) {
     .where(eq(objectivesTable.id, kpiId));
 }
 
-function formatTask(t: { id: number; title: string; kpiId: number; assignedUserId: number; progressPercentage: number; createdAt: Date }, userName?: string) {
+type RawTask = {
+  id: number;
+  title: string;
+  kpiId: number;
+  assignedUserId: number;
+  progressPercentage: number;
+  status: string;
+  managerComment: string | null;
+  createdAt: Date;
+};
+
+function formatTask(t: RawTask, userName?: string) {
   return {
     id: t.id,
     title: t.title,
@@ -27,20 +38,23 @@ function formatTask(t: { id: number; title: string; kpiId: number; assignedUserI
     assignedUserId: t.assignedUserId,
     assignedUserName: userName ?? null,
     progressPercentage: t.progressPercentage,
+    status: t.status,
+    managerComment: t.managerComment,
     createdAt: t.createdAt.toISOString(),
   };
 }
 
+// GET /kpi-tasks
 router.get("/kpi-tasks", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
     const kpiId = req.query.kpiId ? Number(req.query.kpiId) : undefined;
 
-    let tasks;
+    let tasks: RawTask[];
     if (user.role === "EMPLOYEE") {
       const conditions = [eq(kpiTasksTable.assignedUserId, user.id)];
       if (kpiId) conditions.push(eq(kpiTasksTable.kpiId, kpiId));
-      tasks = await db.select().from(kpiTasksTable).where(and(...conditions));
+      tasks = await db.select().from(kpiTasksTable).where(and(...conditions)) as RawTask[];
     } else if (user.role === "MANAGER") {
       const deptKpis = user.departmentId
         ? await db.select({ id: objectivesTable.id })
@@ -51,12 +65,12 @@ router.get("/kpi-tasks", requireAuth, async (req, res) => {
       if (kpiIds.length === 0) return void res.json([]);
       const conditions = [inArray(kpiTasksTable.kpiId, kpiIds)];
       if (kpiId) conditions.push(eq(kpiTasksTable.kpiId, kpiId));
-      tasks = await db.select().from(kpiTasksTable).where(and(...conditions));
+      tasks = await db.select().from(kpiTasksTable).where(and(...conditions)) as RawTask[];
     } else {
       const conditions = kpiId ? [eq(kpiTasksTable.kpiId, kpiId)] : [];
-      tasks = conditions.length > 0
+      tasks = (conditions.length > 0
         ? await db.select().from(kpiTasksTable).where(and(...conditions))
-        : await db.select().from(kpiTasksTable);
+        : await db.select().from(kpiTasksTable)) as RawTask[];
     }
 
     const userIds = [...new Set(tasks.map(t => t.assignedUserId))];
@@ -71,6 +85,7 @@ router.get("/kpi-tasks", requireAuth, async (req, res) => {
   }
 });
 
+// POST /kpi-tasks
 router.post("/kpi-tasks", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const user = req.user!;
@@ -101,7 +116,8 @@ router.post("/kpi-tasks", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), as
       kpiId: kpiIdNum,
       assignedUserId: assignedUserIdNum,
       progressPercentage: pct,
-    }).returning();
+      status: pct >= 100 ? "submitted" : "pending",
+    }).returning() as RawTask[];
 
     await recalcKpiProgress(kpiIdNum);
     res.status(201).json(formatTask(task, assignee.username));
@@ -110,20 +126,27 @@ router.post("/kpi-tasks", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), as
   }
 });
 
+// PATCH /kpi-tasks/:id  (employee updates progress; manager edits task details)
 router.patch("/kpi-tasks/:id", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
-    const taskId = Number(req.params.id);
-    const [task] = await db.select().from(kpiTasksTable).where(eq(kpiTasksTable.id, taskId)).limit(1);
+    const taskId = Number(req.params["id"]);
+    const [task] = await db.select().from(kpiTasksTable).where(eq(kpiTasksTable.id, taskId)).limit(1) as RawTask[];
     if (!task) return void res.status(404).json({ message: "Task not found" });
 
     const { title, kpiId, assignedUserId, progressPercentage } = req.body as Record<string, unknown>;
 
     if (user.role === "EMPLOYEE") {
       if (task.assignedUserId !== user.id) return void res.status(403).json({ message: "Not your task" });
+      if (task.status === "approved") return void res.status(400).json({ message: "Task already approved" });
       if (typeof progressPercentage !== "number") return void res.status(400).json({ message: "progressPercentage required" });
       const pct = Math.min(100, Math.max(0, Math.round(progressPercentage)));
-      const [updated] = await db.update(kpiTasksTable).set({ progressPercentage: pct }).where(eq(kpiTasksTable.id, taskId)).returning();
+      // Auto-submit when 100%; reset to pending if they edit a rejected task
+      const newStatus = pct >= 100 ? "submitted" : task.status === "rejected" ? "pending" : task.status;
+      const [updated] = await db.update(kpiTasksTable)
+        .set({ progressPercentage: pct, status: newStatus, managerComment: newStatus === "pending" ? null : task.managerComment })
+        .where(eq(kpiTasksTable.id, taskId))
+        .returning() as RawTask[];
       await recalcKpiProgress(task.kpiId);
       return void res.json(formatTask(updated));
     }
@@ -139,7 +162,7 @@ router.patch("/kpi-tasks/:id", requireAuth, async (req, res) => {
     if (typeof assignedUserId === "number" && assignedUserId) updates.assignedUserId = assignedUserId;
     if (typeof progressPercentage === "number") updates.progressPercentage = Math.min(100, Math.max(0, Math.round(progressPercentage)));
 
-    const [updated] = await db.update(kpiTasksTable).set(updates).where(eq(kpiTasksTable.id, taskId)).returning();
+    const [updated] = await db.update(kpiTasksTable).set(updates).where(eq(kpiTasksTable.id, taskId)).returning() as RawTask[];
     await recalcKpiProgress(updated.kpiId);
     const [assignee] = await db.select({ username: usersTable.username }).from(usersTable).where(eq(usersTable.id, updated.assignedUserId)).limit(1);
     res.json(formatTask(updated, assignee?.username));
@@ -148,11 +171,50 @@ router.patch("/kpi-tasks/:id", requireAuth, async (req, res) => {
   }
 });
 
+// POST /kpi-tasks/:id/review  (manager approves or rejects)
+router.post("/kpi-tasks/:id/review", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const user = req.user!;
+    const taskId = Number(req.params["id"]);
+    const [task] = await db.select().from(kpiTasksTable).where(eq(kpiTasksTable.id, taskId)).limit(1) as RawTask[];
+    if (!task) return void res.status(404).json({ message: "Task not found" });
+
+    const [kpi] = await db.select().from(objectivesTable).where(eq(objectivesTable.id, task.kpiId)).limit(1);
+    if (user.role === "MANAGER" && kpi?.departmentId !== user.departmentId) {
+      return void res.status(403).json({ message: "Insufficient permissions" });
+    }
+
+    const { action, comment } = req.body as Record<string, unknown>;
+    if (action !== "approve" && action !== "reject") {
+      return void res.status(400).json({ message: "action must be 'approve' or 'reject'" });
+    }
+
+    const managerComment = typeof comment === "string" && comment.trim() ? comment.trim() : null;
+
+    let updatedFields: Partial<{ status: string; progressPercentage: number; managerComment: string | null }>;
+    if (action === "approve") {
+      updatedFields = { status: "approved", managerComment };
+    } else {
+      // Reject: reset progress so employee can redo
+      updatedFields = { status: "pending", progressPercentage: 0, managerComment };
+    }
+
+    const [updated] = await db.update(kpiTasksTable).set(updatedFields).where(eq(kpiTasksTable.id, taskId)).returning() as RawTask[];
+    await recalcKpiProgress(task.kpiId);
+
+    const [assignee] = await db.select({ username: usersTable.username }).from(usersTable).where(eq(usersTable.id, updated.assignedUserId)).limit(1);
+    res.json(formatTask(updated, assignee?.username));
+  } catch {
+    res.status(500).json({ message: "Failed to review task" });
+  }
+});
+
+// DELETE /kpi-tasks/:id
 router.delete("/kpi-tasks/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const user = req.user!;
-    const taskId = Number(req.params.id);
-    const [task] = await db.select().from(kpiTasksTable).where(eq(kpiTasksTable.id, taskId)).limit(1);
+    const taskId = Number(req.params["id"]);
+    const [task] = await db.select().from(kpiTasksTable).where(eq(kpiTasksTable.id, taskId)).limit(1) as RawTask[];
     if (!task) return void res.status(404).json({ message: "Task not found" });
 
     const [kpi] = await db.select().from(objectivesTable).where(eq(objectivesTable.id, task.kpiId)).limit(1);
