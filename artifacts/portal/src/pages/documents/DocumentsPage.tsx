@@ -94,7 +94,7 @@ function TriviaModal({ doc, onClose, onSuccess }: {
       <div className="text-center p-8 space-y-4">
         <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 280 }}>
           <div className="text-6xl mb-3">🏆</div>
-          <h3 className="text-3xl text-foreground">Quest Complete!</h3>
+          <h3 className="text-3xl text-foreground">Finished Task</h3>
           <p className="text-muted-foreground mt-1">All questions answered correctly!</p>
           <div className="gold-badge text-xl px-8 py-3 mx-auto mt-4 inline-flex">
             🪙 +{gold} Gold Earned!

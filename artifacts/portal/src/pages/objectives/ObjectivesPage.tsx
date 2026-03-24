@@ -135,12 +135,12 @@ function BossCard({ obj, canManage, onEdit, onDelete, onAttack }: {
         </div>
       </div>
 
-      {/* Attack */}
+      {/* Start Tasks */}
       {!defeated && (
         <div>
           {!showAttack ? (
             <button onClick={() => setShowAttack(true)} className="roblox-btn roblox-btn-red w-full py-2.5 text-sm">
-              ⚔️ ATTACK!
+              📋 Start Tasks
             </button>
           ) : (
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-2">
@@ -169,7 +169,7 @@ function BossCard({ obj, canManage, onEdit, onDelete, onAttack }: {
 
       {defeated && (
         <div className="text-center py-2">
-          <span className="text-emerald-400 font-black text-sm">🏆 Boss Slain! Quest Complete!</span>
+          <span className="text-emerald-400 font-black text-sm">✅ Finished Task</span>
         </div>
       )}
     </motion.div>
