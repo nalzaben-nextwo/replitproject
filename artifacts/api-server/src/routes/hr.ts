@@ -204,7 +204,7 @@ router.get("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANAG
     q += ` ORDER BY t.id`;
 
     const rows = await db.execute(sql.raw(q));
-    res.json(rows);
+    res.json(Array.from(rows as any));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to load weekly tracking" });
