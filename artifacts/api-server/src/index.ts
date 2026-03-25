@@ -1,6 +1,7 @@
 import app from "./app";
 import { seedIfEmpty } from "./seed";
 import { seedKpiTemplatesIfEmpty } from "./seedKpiTemplates";
+import { runMigrations } from "./migrations";
 
 const rawPort = process.env["PORT"];
 
@@ -16,7 +17,8 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-seedIfEmpty()
+runMigrations()
+  .then(() => seedIfEmpty())
   .then(() => seedKpiTemplatesIfEmpty())
   .then(() => {
     app.listen(port, () => {

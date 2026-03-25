@@ -18,40 +18,36 @@ function monthKey(dateStr: string | null): string | null {
   return m ? m[1] : null;
 }
 
-// GET /hr/metrics?month=YYYY-MM
+// GET /hr/metrics?month=YYYY-MM&departmentId=N
 router.get("/hr/metrics", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const monthParam = (req.query.month as string) || new Date().toISOString().slice(0, 7);
     const parsed = parseMonth(monthParam);
     if (!parsed) return void res.status(400).json({ message: "Invalid month format. Use YYYY-MM" });
 
-    const allUsers = await db.select().from(usersTable);
+    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
 
-    // New hires this month (workStartDate starts with YYYY-MM)
+    let allUsers = await db.select().from(usersTable);
+    if (departmentId) {
+      allUsers = allUsers.filter(u => u.departmentId === departmentId);
+    }
+
     const newHires = allUsers.filter(u => monthKey(u.workStartDate) === monthParam);
-
-    // Resignations this month (resignedAt starts with YYYY-MM)
     const resignations = allUsers.filter(u => monthKey((u as any).resignedAt) === monthParam);
-
-    // Active headcount now
     const totalActive = allUsers.filter(u => (u as any).employmentStatus !== "RESIGNED").length;
 
-    // New hires by client
     const hiresByClient: Record<string, number> = {};
     for (const u of newHires) {
       const client = (u as any).clientName || "Unassigned";
       hiresByClient[client] = (hiresByClient[client] || 0) + 1;
     }
 
-    // Turnover rate: resignations / avg headcount * 100
-    // Avg headcount approximation: total active + resignations this month (= start of month headcount)
     const startHeadcount = totalActive + resignations.length;
     const avgHeadcount = (startHeadcount + totalActive) / 2;
     const turnoverRate = avgHeadcount > 0
       ? Math.round((resignations.length / avgHeadcount) * 100 * 10) / 10
       : 0;
 
-    // Last 6 months history for chart
     const history: { month: string; hires: number; resignations: number }[] = [];
     for (let i = 5; i >= 0; i--) {
       const d = new Date(parsed.year, parsed.month - 1 - i, 1);
@@ -62,7 +58,6 @@ router.get("/hr/metrics", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), as
       history.push({ month: label, hires, resignations: resigns });
     }
 
-    // Resignation details for this month
     const resignationDetails = resignations.map(u => ({
       id: u.id,
       username: u.username,
@@ -72,7 +67,6 @@ router.get("/hr/metrics", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), as
       clientName: (u as any).clientName || null,
     }));
 
-    // New hire details for this month
     const newHireDetails = newHires.map(u => ({
       id: u.id,
       username: u.username,
@@ -96,11 +90,11 @@ router.get("/hr/metrics", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), as
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Failed to load HR metrics" });
+    res.status(500).json({ message: "Failed to load metrics" });
   }
 });
 
-// PATCH /hr/users/:id  — admin/manager: update HR fields (status, resignedAt, clientName, workStartDate)
+// PATCH /hr/users/:id
 router.patch("/hr/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const userId = Number(req.params["id"]);
@@ -133,22 +127,24 @@ router.patch("/hr/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
     });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: "Failed to update HR data" });
+    res.status(500).json({ message: "Failed to update data" });
   }
 });
 
 // ─── KPI Templates ────────────────────────────────────────────────────────────
 
-// GET /hr/kpi-templates?role=
+// GET /hr/kpi-templates?role=&department=
 router.get("/hr/kpi-templates", requireAuth, async (req, res) => {
   try {
     const role = req.query["role"] as string | undefined;
-    let rows: any;
-    if (role) {
-      rows = await db.execute(sql`SELECT * FROM hr_kpi_templates WHERE role = ${role} ORDER BY id`);
-    } else {
-      rows = await db.execute(sql`SELECT * FROM hr_kpi_templates ORDER BY role, id`);
-    }
+    const department = req.query["department"] as string | undefined;
+
+    let q = sql`SELECT * FROM hr_kpi_templates WHERE 1=1`;
+    if (role) q = sql`${q} AND role = ${role}`;
+    if (department) q = sql`${q} AND department = ${department}`;
+    q = sql`${q} ORDER BY department, role, id`;
+
+    const rows = await db.execute(q);
     res.json((rows as any).rows ?? []);
   } catch (err) {
     console.error(err);
@@ -159,11 +155,11 @@ router.get("/hr/kpi-templates", requireAuth, async (req, res) => {
 // POST /hr/kpi-templates (admin only)
 router.post("/hr/kpi-templates", requireAuth, requireRole("SUPER_ADMIN"), async (req, res) => {
   try {
-    const { role, taskArea, kpiName, description, measurementMethod, target, frequency, weight } = req.body as Record<string, unknown>;
+    const { role, department, taskArea, kpiName, description, measurementMethod, target, frequency, weight } = req.body as Record<string, unknown>;
     if (!role || !taskArea || !kpiName) return void res.status(400).json({ message: "role, taskArea, kpiName required" });
     const rows = await db.execute(sql`
-      INSERT INTO hr_kpi_templates (role,task_area,kpi_name,description,measurement_method,target,frequency,weight)
-      VALUES (${role},${taskArea},${kpiName},${description || ""},${measurementMethod || ""},${target || ""},${frequency || ""},${Number(weight) || 0})
+      INSERT INTO hr_kpi_templates (department,role,task_area,kpi_name,description,measurement_method,target,frequency,weight)
+      VALUES (${department || ""},${role},${taskArea},${kpiName},${description || ""},${measurementMethod || ""},${target || ""},${frequency || ""},${Number(weight) || 0})
       RETURNING *
     `);
     res.status(201).json((rows as any).rows?.[0] ?? null);
@@ -187,11 +183,12 @@ router.delete("/hr/kpi-templates/:id", requireAuth, requireRole("SUPER_ADMIN"), 
 
 // ─── Weekly Tracking ──────────────────────────────────────────────────────────
 
-// GET /hr/weekly-tracking?weekLabel=&role=&employeeName=
+// GET /hr/weekly-tracking?weekLabel=&role=&department=&employeeName=
 router.get("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const weekLabel = req.query["weekLabel"] as string | undefined;
     const role = req.query["role"] as string | undefined;
+    const department = req.query["department"] as string | undefined;
     const employeeName = req.query["employeeName"] as string | undefined;
 
     let q = sql`SELECT t.*, k.kpi_name, k.task_area, k.weight, k.target, k.measurement_method, k.frequency
@@ -200,6 +197,7 @@ router.get("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANAG
              WHERE 1=1`;
     if (weekLabel) q = sql`${q} AND t.week_label = ${weekLabel}`;
     if (role) q = sql`${q} AND t.role = ${role}`;
+    if (department) q = sql`${q} AND k.department = ${department}`;
     if (employeeName) q = sql`${q} AND LOWER(t.employee_name) LIKE ${'%' + employeeName.toLowerCase() + '%'}`;
     q = sql`${q} ORDER BY t.id`;
 

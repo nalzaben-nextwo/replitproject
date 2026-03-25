@@ -28,7 +28,7 @@ const NAV = [
   { label: "Boss Fights",   emoji: "⚔️",  href: "/objectives",  role: null },
   { label: "KPI Tasks",     emoji: "📋", href: "/tasks",        role: null },
   { label: "Workspace",     emoji: "🏢", href: "/workspace",    role: "manage" },
-  { label: "HR Analytics",  emoji: "📊", href: "/hr-dashboard", role: "manage" },
+  { label: "Dept Analytics", emoji: "📊", href: "/hr-dashboard", role: "manage" },
   { label: "KPI Framework", emoji: "📋", href: "/hr-kpis",      role: null },
   { label: "Weekly Report", emoji: "📅", href: "/hr-weekly",    role: "manage" },
   { label: "Loot Shop",     emoji: "🛒", href: "/shop",         role: null },
