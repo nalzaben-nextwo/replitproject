@@ -1,5 +1,6 @@
 import app from "./app";
 import { seedIfEmpty } from "./seed";
+import { seedKpiTemplatesIfEmpty } from "./seedKpiTemplates";
 
 const rawPort = process.env["PORT"];
 
@@ -15,11 +16,14 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-seedIfEmpty().then(() => {
-  app.listen(port, () => {
-    console.log(`Server listening on port ${port}`);
+seedIfEmpty()
+  .then(() => seedKpiTemplatesIfEmpty())
+  .then(() => {
+    app.listen(port, () => {
+      console.log(`Server listening on port ${port}`);
+    });
+  })
+  .catch((err) => {
+    console.error("Seed failed:", err);
+    process.exit(1);
   });
-}).catch((err) => {
-  console.error("Seed failed:", err);
-  process.exit(1);
-});

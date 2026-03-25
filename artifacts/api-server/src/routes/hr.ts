@@ -149,7 +149,7 @@ router.get("/hr/kpi-templates", requireAuth, async (req, res) => {
     } else {
       rows = await db.execute(sql`SELECT * FROM hr_kpi_templates ORDER BY role, id`);
     }
-    res.json(Array.from(rows));
+    res.json((rows as any).rows ?? []);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to load KPI templates" });
@@ -204,7 +204,7 @@ router.get("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANAG
     q += ` ORDER BY t.id`;
 
     const rows = await db.execute(sql.raw(q));
-    res.json(Array.from(rows as any));
+    res.json((rows as any).rows ?? []);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to load weekly tracking" });
