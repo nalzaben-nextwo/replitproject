@@ -12,6 +12,7 @@ import activityLogsRouter from "./activityLogs";
 import recognitionsRouter from "./recognitions";
 import shopRouter from "./shop";
 import kpiTasksRouter from "./kpiTasks";
+import hrRouter from "./hr";
 
 const router: IRouter = Router();
 
@@ -28,5 +29,6 @@ router.use(activityLogsRouter);
 router.use(recognitionsRouter);
 router.use(shopRouter);
 router.use(kpiTasksRouter);
+router.use(hrRouter);
 
 export default router;

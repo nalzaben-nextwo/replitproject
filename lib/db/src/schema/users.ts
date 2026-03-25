@@ -57,6 +57,9 @@ export const usersTable = pgTable("users", {
   lastSpinDate: text("last_spin_date"),
   birthday: text("birthday"),
   workStartDate: text("work_start_date"),
+  employmentStatus: text("employment_status").notNull().default("ACTIVE"),
+  resignedAt: text("resigned_at"),
+  clientName: text("client_name"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

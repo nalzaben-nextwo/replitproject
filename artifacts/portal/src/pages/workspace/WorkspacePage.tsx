@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Plus, X, ThumbsUp, ThumbsDown, Clock, CheckCircle2,
   AlertCircle, ChevronDown, ChevronRight, Target, ListChecks,
-  Users, BarChart3, MessageSquare,
+  Users, BarChart3, MessageSquare, Upload,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -157,11 +157,12 @@ function ReviewPanel({ task, onReview }: {
 
 // ─── Employee Card ─────────────────────────────────────────────────────────────
 
-function EmployeeCard({ employee, tasks, objectives, onAddTask, onReview }: {
+function EmployeeCard({ employee, tasks, objectives, onAddTask, onAssignKPI, onReview }: {
   employee: Employee;
   tasks: Task[];
   objectives: Objective[];
   onAddTask: (employeeId: number, employeeName: string) => void;
+  onAssignKPI: (employeeId: number, employeeName: string, departmentId: number | null) => void;
   onReview: (id: number, action: "approve" | "reject", comment: string, pct?: number) => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(false);
@@ -231,12 +232,18 @@ function EmployeeCard({ employee, tasks, objectives, onAddTask, onReview }: {
         </div>
 
         {/* Actions */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
             onClick={() => onAddTask(employee.id, employee.username)}
             className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 flex items-center gap-1"
           >
             <Plus size={12} /> Add Task
+          </button>
+          <button
+            onClick={() => onAssignKPI(employee.id, employee.username, employee.departmentId)}
+            className="roblox-btn roblox-btn-ghost text-xs py-1.5 px-3 flex items-center gap-1 text-violet-400 border-violet-500/30 hover:bg-violet-500/10"
+          >
+            <Upload size={12} /> Assign KPI
           </button>
           <button
             onClick={() => setExpanded(e => !e)}
@@ -462,18 +469,140 @@ function AddTaskModal({ kpis, employees, defaultEmployeeId, onClose, onCreated }
   );
 }
 
+// ─── Assign KPI Modal ─────────────────────────────────────────────────────────
+
+function AssignKPIModal({ employeeId, employeeName, defaultDeptId, departments, onClose, onCreated }: {
+  employeeId: number;
+  employeeName: string;
+  defaultDeptId: number | null;
+  departments: { id: number; name: string }[];
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const [title, setTitle]       = useState("");
+  const [type, setType]         = useState<"KPI" | "OKR">("KPI");
+  const [targetValue, setTarget] = useState(100);
+  const [deptId, setDeptId]     = useState<number | "">(defaultDeptId ?? "");
+  const [error, setError]       = useState("");
+  const [busy, setBusy]         = useState(false);
+
+  async function submit() {
+    setError("");
+    if (!title.trim())  return setError("Title is required");
+    if (!deptId)        return setError("Select a department");
+    if (targetValue < 1) return setError("Target must be at least 1");
+    setBusy(true);
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}api/objectives`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          title: title.trim(),
+          type,
+          targetValue: Number(targetValue),
+          currentValue: 0,
+          departmentId: Number(deptId),
+          assignedUserId: employeeId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setError(data.message ?? "Failed to create KPI");
+      onCreated();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <motion.div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+    >
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
+      <motion.div
+        className="roblox-card w-full max-w-md z-10 overflow-hidden"
+        initial={{ scale: 0.9, y: 16 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 16 }}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+          <h2 className="font-black text-lg text-foreground flex items-center gap-2">
+            <Upload size={18} className="text-violet-400" />
+            Assign KPI to {employeeName}
+          </h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={20} /></button>
+        </div>
+
+        <div className="p-6 space-y-4">
+          <div>
+            <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">KPI / OKR Title *</label>
+            <input
+              className="rpg-input"
+              placeholder="e.g. Increase client satisfaction to 90%"
+              value={title}
+              onChange={e => setTitle(e.target.value)}
+              autoFocus
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Type *</label>
+              <select className="rpg-input" value={type} onChange={e => setType(e.target.value as "KPI" | "OKR")}>
+                <option value="KPI">📊 KPI</option>
+                <option value="OKR">🎯 OKR</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Target Value *</label>
+              <input
+                type="number"
+                className="rpg-input"
+                min={1}
+                value={targetValue}
+                onChange={e => setTarget(Number(e.target.value))}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Department *</label>
+            <select className="rpg-input" value={deptId} onChange={e => setDeptId(Number(e.target.value) || "")}>
+              <option value="">— Select Department —</option>
+              {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </div>
+
+          <div className="roblox-card bg-violet-500/5 border-violet-500/20 p-3 text-xs text-muted-foreground">
+            This KPI will be created and directly assigned to <span className="text-violet-400 font-black">{employeeName}</span>.
+            It will appear as a boss fight on their dashboard.
+          </div>
+
+          {error && <p className="text-destructive text-sm font-bold">{error}</p>}
+
+          <button onClick={submit} disabled={busy} className="roblox-btn roblox-btn-blue w-full flex items-center justify-center gap-2">
+            <Upload size={15} />
+            {busy ? "Assigning…" : "🎯 Assign KPI"}
+          </button>
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
 export function WorkspacePage() {
   const { user } = useAuth();
   const isManager = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
 
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [tasks, setTasks]         = useState<Task[]>([]);
+  const [employees, setEmployees]   = useState<Employee[]>([]);
+  const [tasks, setTasks]           = useState<Task[]>([]);
   const [objectives, setObjectives] = useState<Objective[]>([]);
-  const [loading, setLoading]     = useState(true);
+  const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
+  const [loading, setLoading]       = useState(true);
 
-  const [addForEmployee, setAddForEmployee] = useState<{ id: number; name: string } | null>(null);
+  const [addForEmployee, setAddForEmployee]     = useState<{ id: number; name: string } | null>(null);
+  const [assignKPIForEmployee, setAssignKPIForEmployee] = useState<{ id: number; name: string; deptId: number | null } | null>(null);
   const [search, setSearch]       = useState("");
   const [filterStatus, setFilterStatus] = useState<"all" | "pending" | "submitted" | "approved">("all");
 
@@ -484,14 +613,16 @@ export function WorkspacePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [uRes, tRes, oRes] = await Promise.all([
+      const [uRes, tRes, oRes, dRes] = await Promise.all([
         fetch(`${import.meta.env.BASE_URL}api/users`, { credentials: "include" }),
         fetch(`${import.meta.env.BASE_URL}api/kpi-tasks`, { credentials: "include" }),
         fetch(`${import.meta.env.BASE_URL}api/objectives`, { credentials: "include" }),
+        fetch(`${import.meta.env.BASE_URL}api/departments`, { credentials: "include" }),
       ]);
       setEmployees(uRes.ok ? (await uRes.json()).filter((u: Employee) => u.role === "EMPLOYEE") : []);
       setTasks(tRes.ok ? await tRes.json() : []);
       setObjectives(oRes.ok ? await oRes.json() : []);
+      setDepartments(dRes.ok ? await dRes.json() : []);
     } finally {
       setLoading(false);
     }
@@ -631,6 +762,7 @@ export function WorkspacePage() {
               tasks={tasks.filter(t => t.assignedUserId === emp.id)}
               objectives={objectives.filter(o => o.departmentId === emp.departmentId)}
               onAddTask={(id, name) => setAddForEmployee({ id, name })}
+              onAssignKPI={(id, name, deptId) => setAssignKPIForEmployee({ id, name, deptId })}
               onReview={handleReview}
             />
           ))}
@@ -648,6 +780,24 @@ export function WorkspacePage() {
             onCreated={async () => {
               setAddForEmployee(null);
               showToast("✅ Task created!");
+              await load();
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Assign KPI Modal */}
+      <AnimatePresence>
+        {assignKPIForEmployee !== null && (
+          <AssignKPIModal
+            employeeId={assignKPIForEmployee.id}
+            employeeName={assignKPIForEmployee.name}
+            defaultDeptId={assignKPIForEmployee.deptId}
+            departments={departments}
+            onClose={() => setAssignKPIForEmployee(null)}
+            onCreated={async () => {
+              setAssignKPIForEmployee(null);
+              showToast("🎯 KPI assigned successfully!");
               await load();
             }}
           />

@@ -60,6 +60,8 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - **Boss Fights (`/objectives`)**: KPI/OKR objectives are bosses with HP bars. "Attack!" button reduces HP with damage-number pop animations. Boss defeated → victory modal + confetti.
 - **Loot Shop (`/shop`)**: Shop grid with 8 seeded items (Dragon Border, Crystal Hat, Golden Aura, etc.). Buy items with Gold. Shows live gold balance. Category filters.
 - **KPI Tasks (`/tasks`)**: Task management system linked to KPI objectives. Managers create tasks and assign to employees; employees update progress via slider. KPI progress auto-recalculates as avg of all linked task percentages.
+- **Workspace (`/workspace`)**: Manager dashboard with employee cards, task review queue, inline approve/reject, + Add Task modal, and **Assign KPI** button (creates an objective directly linked to a specific employee).
+- **HR Analytics (`/hr-dashboard`)**: Real-time HR dashboard showing new hires by month, resignations, active headcount, and automatic turnover rate calculation. Includes 6-month bar chart, new hires by client pie chart, hire/resignation detail lists. Register Hire and Register Resignation modals let managers log events.
 - **Gold Economy**: All users have `goldBalance` (default 100). Earn from quests + daily spin. Spend in shop. Shown prominently in sidebar.
 - **XP + Level**: `level` and `xp` on users table. XP bar shown in sidebar character card.
 - **Auth**: Email/password login with scrypt hashing, express-session, OTP email verification
