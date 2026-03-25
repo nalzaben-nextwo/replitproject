@@ -194,16 +194,16 @@ router.get("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANAG
     const role = req.query["role"] as string | undefined;
     const employeeName = req.query["employeeName"] as string | undefined;
 
-    let q = `SELECT t.*, k.kpi_name, k.task_area, k.weight, k.target, k.measurement_method, k.frequency
+    let q = sql`SELECT t.*, k.kpi_name, k.task_area, k.weight, k.target, k.measurement_method, k.frequency
              FROM hr_weekly_tracking t
              LEFT JOIN hr_kpi_templates k ON t.kpi_template_id = k.id
              WHERE 1=1`;
-    if (weekLabel) q += ` AND t.week_label = '${weekLabel.replace(/'/g, "''")}'`;
-    if (role) q += ` AND t.role = '${role.replace(/'/g, "''")}'`;
-    if (employeeName) q += ` AND LOWER(t.employee_name) LIKE '%${employeeName.toLowerCase().replace(/'/g, "''")}%'`;
-    q += ` ORDER BY t.id`;
+    if (weekLabel) q = sql`${q} AND t.week_label = ${weekLabel}`;
+    if (role) q = sql`${q} AND t.role = ${role}`;
+    if (employeeName) q = sql`${q} AND LOWER(t.employee_name) LIKE ${'%' + employeeName.toLowerCase() + '%'}`;
+    q = sql`${q} ORDER BY t.id`;
 
-    const rows = await db.execute(sql.raw(q));
+    const rows = await db.execute(q);
     res.json((rows as any).rows ?? []);
   } catch (err) {
     console.error(err);
