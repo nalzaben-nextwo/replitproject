@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, usersTable } from "@workspace/db";
-import { eq, and, gte, lte, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import "../types";
 
@@ -134,6 +134,152 @@ router.patch("/hr/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to update HR data" });
+  }
+});
+
+// ─── KPI Templates ────────────────────────────────────────────────────────────
+
+// GET /hr/kpi-templates?role=
+router.get("/hr/kpi-templates", requireAuth, async (req, res) => {
+  try {
+    const role = req.query["role"] as string | undefined;
+    let rows: any;
+    if (role) {
+      rows = await db.execute(sql`SELECT * FROM hr_kpi_templates WHERE role = ${role} ORDER BY id`);
+    } else {
+      rows = await db.execute(sql`SELECT * FROM hr_kpi_templates ORDER BY role, id`);
+    }
+    res.json(Array.from(rows));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to load KPI templates" });
+  }
+});
+
+// POST /hr/kpi-templates (admin only)
+router.post("/hr/kpi-templates", requireAuth, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const { role, taskArea, kpiName, description, measurementMethod, target, frequency, weight } = req.body as Record<string, unknown>;
+    if (!role || !taskArea || !kpiName) return void res.status(400).json({ message: "role, taskArea, kpiName required" });
+    const rows = await db.execute(sql`
+      INSERT INTO hr_kpi_templates (role,task_area,kpi_name,description,measurement_method,target,frequency,weight)
+      VALUES (${role},${taskArea},${kpiName},${description || ""},${measurementMethod || ""},${target || ""},${frequency || ""},${Number(weight) || 0})
+      RETURNING *
+    `);
+    res.status(201).json((rows as any)[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to create KPI template" });
+  }
+});
+
+// DELETE /hr/kpi-templates/:id (admin only)
+router.delete("/hr/kpi-templates/:id", requireAuth, requireRole("SUPER_ADMIN"), async (req, res) => {
+  try {
+    const id = Number(req.params["id"]);
+    await db.execute(sql`DELETE FROM hr_kpi_templates WHERE id = ${id}`);
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to delete KPI template" });
+  }
+});
+
+// ─── Weekly Tracking ──────────────────────────────────────────────────────────
+
+// GET /hr/weekly-tracking?weekLabel=&role=&employeeName=
+router.get("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const weekLabel = req.query["weekLabel"] as string | undefined;
+    const role = req.query["role"] as string | undefined;
+    const employeeName = req.query["employeeName"] as string | undefined;
+
+    let q = `SELECT t.*, k.kpi_name, k.task_area, k.weight, k.target, k.measurement_method, k.frequency
+             FROM hr_weekly_tracking t
+             LEFT JOIN hr_kpi_templates k ON t.kpi_template_id = k.id
+             WHERE 1=1`;
+    if (weekLabel) q += ` AND t.week_label = '${weekLabel.replace(/'/g, "''")}'`;
+    if (role) q += ` AND t.role = '${role.replace(/'/g, "''")}'`;
+    if (employeeName) q += ` AND LOWER(t.employee_name) LIKE '%${employeeName.toLowerCase().replace(/'/g, "''")}%'`;
+    q += ` ORDER BY t.id`;
+
+    const rows = await db.execute(sql.raw(q));
+    res.json(rows);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to load weekly tracking" });
+  }
+});
+
+// POST /hr/weekly-tracking
+router.post("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const {
+      weekLabel, employeeName, role, kpiArea, kpiTemplateId, employeeId,
+      status, riskIndicator, pressureLevel, supportNeeded,
+      keyNotes, actionPlan, owner, followUpDate,
+    } = req.body as Record<string, unknown>;
+
+    if (!weekLabel || !employeeName || !kpiArea) {
+      return void res.status(400).json({ message: "weekLabel, employeeName, kpiArea required" });
+    }
+
+    const rows = await db.execute(sql`
+      INSERT INTO hr_weekly_tracking
+        (week_label,employee_name,role,kpi_area,kpi_template_id,employee_id,status,risk_indicator,pressure_level,support_needed,key_notes,action_plan,owner,follow_up_date)
+      VALUES (
+        ${weekLabel},${employeeName},${role || ""},${kpiArea},
+        ${kpiTemplateId ? Number(kpiTemplateId) : null},${employeeId ? Number(employeeId) : null},
+        ${status || "GREEN"},${!!riskIndicator},${pressureLevel || "LOW"},${!!supportNeeded},
+        ${keyNotes || ""},${actionPlan || ""},${owner || ""},${followUpDate || ""}
+      )
+      RETURNING *
+    `);
+    res.status(201).json((rows as any)[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to create tracking entry" });
+  }
+});
+
+// PATCH /hr/weekly-tracking/:id
+router.patch("/hr/weekly-tracking/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const id = Number(req.params["id"]);
+    const {
+      status, riskIndicator, pressureLevel, supportNeeded,
+      keyNotes, actionPlan, owner, followUpDate,
+    } = req.body as Record<string, unknown>;
+
+    const rows = await db.execute(sql`
+      UPDATE hr_weekly_tracking SET
+        status = COALESCE(${status as string | undefined}, status),
+        risk_indicator = COALESCE(${riskIndicator !== undefined ? !!riskIndicator : null}, risk_indicator),
+        pressure_level = COALESCE(${pressureLevel as string | undefined}, pressure_level),
+        support_needed = COALESCE(${supportNeeded !== undefined ? !!supportNeeded : null}, support_needed),
+        key_notes = COALESCE(${keyNotes as string | undefined}, key_notes),
+        action_plan = COALESCE(${actionPlan as string | undefined}, action_plan),
+        owner = COALESCE(${owner as string | undefined}, owner),
+        follow_up_date = COALESCE(${followUpDate as string | undefined}, follow_up_date)
+      WHERE id = ${id}
+      RETURNING *
+    `);
+    res.json((rows as any)[0]);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to update tracking entry" });
+  }
+});
+
+// DELETE /hr/weekly-tracking/:id
+router.delete("/hr/weekly-tracking/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const id = Number(req.params["id"]);
+    await db.execute(sql`DELETE FROM hr_weekly_tracking WHERE id = ${id}`);
+    res.json({ success: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to delete tracking entry" });
   }
 });
 

@@ -23,6 +23,8 @@ import { ShopPage } from "@/pages/shop/ShopPage";
 import { KpiTasksPage } from "@/pages/kpi/KpiTasksPage";
 import { WorkspacePage } from "@/pages/workspace/WorkspacePage";
 import { HRDashboardPage } from "@/pages/hr/HRDashboardPage";
+import { HRKpiFrameworkPage } from "@/pages/hr/HRKpiFrameworkPage";
+import { HRWeeklyTrackingPage } from "@/pages/hr/HRWeeklyTrackingPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -85,6 +87,12 @@ function Router() {
       </Route>
       <Route path="/hr-dashboard">
         <Layout><ProtectedRoute component={HRDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
+      </Route>
+      <Route path="/hr-kpis">
+        <Layout><ProtectedRoute component={HRKpiFrameworkPage} /></Layout>
+      </Route>
+      <Route path="/hr-weekly">
+        <Layout><ProtectedRoute component={HRWeeklyTrackingPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>
