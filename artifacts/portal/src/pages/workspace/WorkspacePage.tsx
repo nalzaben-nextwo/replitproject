@@ -19,6 +19,7 @@ interface Task {
   progressPercentage: number;
   status: "pending" | "submitted" | "approved" | "rejected";
   managerComment: string | null;
+  resolution: string | null;
   createdAt: string;
 }
 

@@ -12,6 +12,7 @@ export const kpiTasksTable = pgTable("kpi_tasks", {
   progressPercentage: integer("progress_percentage").notNull().default(0),
   status: text("status").notNull().default("pending"),
   managerComment: text("manager_comment"),
+  resolution: text("resolution"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

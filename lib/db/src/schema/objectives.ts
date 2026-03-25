@@ -14,6 +14,7 @@ export const objectivesTable = pgTable("objectives", {
   currentValue: real("current_value").notNull().default(0),
   departmentId: integer("department_id").notNull().references(() => departmentsTable.id),
   assignedUserId: integer("assigned_user_id").references(() => usersTable.id),
+  resolution: text("resolution"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

@@ -57,6 +57,24 @@ function BossCard({ obj, canManage, onEdit, onDelete, onAttack }: {
   const [attackAmt, setAttackAmt] = useState(1);
   const nextId = useRef(0);
 
+  const existingResolution = (obj as unknown as { resolution?: string | null }).resolution ?? "";
+  const [resolution, setResolution] = useState(existingResolution);
+  const [savingRes, setSavingRes] = useState(false);
+  const [resSaved, setResSaved] = useState(false);
+
+  async function saveResolution() {
+    setSavingRes(true);
+    await fetch(`${import.meta.env.BASE_URL}api/objectives/${obj.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ resolution }),
+    });
+    setSavingRes(false);
+    setResSaved(true);
+    setTimeout(() => setResSaved(false), 2000);
+  }
+
   function triggerAttack(amount: number) {
     if (defeated) return;
     setShaking(true);
@@ -168,8 +186,32 @@ function BossCard({ obj, canManage, onEdit, onDelete, onAttack }: {
       )}
 
       {defeated && (
-        <div className="text-center py-2">
-          <span className="text-emerald-400 font-black text-sm">✅ Finished Task</span>
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center gap-2">
+            <span className="text-emerald-400 font-black text-xs">✅ Finished Task</span>
+            {resSaved && <span className="text-emerald-400 text-xs font-bold">— Saved!</span>}
+          </div>
+          <div>
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground block mb-1">
+              📝 Resolution
+            </label>
+            <textarea
+              rows={3}
+              className="roblox-input w-full text-xs resize-none"
+              placeholder="Write what was achieved, how this objective was completed…"
+              value={resolution}
+              onChange={e => setResolution(e.target.value)}
+            />
+          </div>
+          {resolution !== existingResolution && (
+            <button
+              onClick={saveResolution}
+              disabled={savingRes}
+              className="roblox-btn roblox-btn-green w-full text-xs py-2"
+            >
+              {savingRes ? "Saving…" : "💾 Save Resolution"}
+            </button>
+          )}
         </div>
       )}
     </motion.div>

@@ -16,6 +16,7 @@ function formatObjective(o: Objective) {
     currentValue: o.currentValue,
     departmentId: o.departmentId,
     assignedUserId: o.assignedUserId,
+    resolution: (o as unknown as { resolution?: string | null }).resolution ?? null,
     createdAt: o.createdAt.toISOString(),
   };
 }
@@ -179,11 +180,13 @@ router.patch("/objectives/:id", requireAuth, async (req, res) => {
       }
     }
 
-    const updateData: Partial<Pick<Objective, "title" | "targetValue" | "currentValue" | "assignedUserId">> = {};
+    const resolution = typeof req.body.resolution === "string" ? req.body.resolution : undefined;
+    const updateData: Partial<Pick<Objective, "title" | "targetValue" | "currentValue" | "assignedUserId"> & { resolution: string | null }> = {};
     if (body.title !== undefined) updateData.title = body.title;
     if (body.targetValue !== undefined) updateData.targetValue = body.targetValue;
     if (body.currentValue !== undefined) updateData.currentValue = body.currentValue;
     if (body.assignedUserId !== undefined) updateData.assignedUserId = body.assignedUserId;
+    if (resolution !== undefined) updateData.resolution = resolution || null;
 
     const [updated] = await db.update(objectivesTable).set(updateData).where(eq(objectivesTable.id, id)).returning();
     res.json(formatObjective(updated));

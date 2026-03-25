@@ -13,6 +13,7 @@ interface KpiTask {
   progressPercentage: number;
   status: "pending" | "submitted" | "approved" | "rejected";
   managerComment: string | null;
+  resolution: string | null;
   createdAt: string;
 }
 
@@ -60,16 +61,18 @@ function EmployeeTaskCard({
   task, onUpdateProgress,
 }: {
   task: KpiTask;
-  onUpdateProgress: (id: number, pct: number) => Promise<void>;
+  onUpdateProgress: (id: number, pct: number, resolution?: string) => Promise<void>;
 }) {
   const [localPct, setLocalPct] = useState(task.progressPercentage);
+  const [resolution, setResolution] = useState(task.resolution ?? "");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => { setLocalPct(task.progressPercentage); }, [task.progressPercentage]);
+  useEffect(() => { setResolution(task.resolution ?? ""); }, [task.resolution]);
 
   async function save() {
     setSaving(true);
-    await onUpdateProgress(task.id, localPct);
+    await onUpdateProgress(task.id, localPct, resolution);
     setSaving(false);
   }
 
@@ -129,7 +132,22 @@ function EmployeeTaskCard({
               onChange={e => setLocalPct(Number(e.target.value))}
               className="w-full accent-primary h-1.5 cursor-pointer"
             />
-            {localPct !== task.progressPercentage && (
+            {/* Resolution — shown when task reaches 100% */}
+            {localPct >= 100 && (
+              <div className="space-y-1.5 pt-1">
+                <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground block">
+                  📝 Resolution — what did you do to complete this?
+                </label>
+                <textarea
+                  rows={3}
+                  className="rpg-input w-full text-xs resize-none"
+                  placeholder="Describe what you did, what you achieved, and any notes…"
+                  value={resolution}
+                  onChange={e => setResolution(e.target.value)}
+                />
+              </div>
+            )}
+            {(localPct !== task.progressPercentage || (localPct >= 100 && resolution !== (task.resolution ?? ""))) && (
               <button
                 onClick={save}
                 disabled={saving}
@@ -139,6 +157,14 @@ function EmployeeTaskCard({
               </button>
             )}
           </>
+        )}
+
+        {/* Show written resolution when submitted or approved */}
+        {(task.status === "submitted" || task.status === "approved") && task.resolution && (
+          <div className="bg-white/[0.04] border border-border rounded-xl px-3 py-2">
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1">📝 Your Resolution</p>
+            <p className="text-xs text-foreground/80 whitespace-pre-wrap">{task.resolution}</p>
+          </div>
         )}
 
         {task.status === "submitted" && (
@@ -201,6 +227,16 @@ function ReviewCard({
 
       <ProgressBar pct={task.progressPercentage} color="green" />
       <p className="text-right text-xs font-black text-emerald-400">{task.progressPercentage}%</p>
+
+      {/* Employee's resolution (read-only for manager) */}
+      {task.resolution && (
+        <div className="bg-primary/5 border border-primary/15 rounded-xl px-3 py-2">
+          <p className="text-[10px] font-black uppercase tracking-wider text-primary mb-1 flex items-center gap-1">
+            <MessageSquare size={10} /> Employee's Resolution
+          </p>
+          <p className="text-xs text-foreground/80 whitespace-pre-wrap">{task.resolution}</p>
+        </div>
+      )}
 
       {/* Optional approve note (always visible) */}
       {mode === "idle" && (
@@ -390,12 +426,12 @@ export function KpiTasksPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  async function handleUpdateProgress(taskId: number, pct: number) {
+  async function handleUpdateProgress(taskId: number, pct: number, resolution?: string) {
     await fetch(`${import.meta.env.BASE_URL}api/kpi-tasks/${taskId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
-      body: JSON.stringify({ progressPercentage: pct }),
+      body: JSON.stringify({ progressPercentage: pct, resolution }),
     });
     await load();
   }

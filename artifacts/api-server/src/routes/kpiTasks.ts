@@ -27,6 +27,7 @@ type RawTask = {
   progressPercentage: number;
   status: string;
   managerComment: string | null;
+  resolution: string | null;
   createdAt: Date;
 };
 
@@ -40,6 +41,7 @@ function formatTask(t: RawTask, userName?: string) {
     progressPercentage: t.progressPercentage,
     status: t.status,
     managerComment: t.managerComment,
+    resolution: t.resolution,
     createdAt: t.createdAt.toISOString(),
   };
 }
@@ -143,8 +145,9 @@ router.patch("/kpi-tasks/:id", requireAuth, async (req, res) => {
       const pct = Math.min(100, Math.max(0, Math.round(progressPercentage)));
       // Auto-submit when 100%; reset to pending if they edit a rejected task
       const newStatus = pct >= 100 ? "submitted" : task.status === "rejected" ? "pending" : task.status;
+      const resolution = typeof req.body.resolution === "string" ? req.body.resolution || null : task.resolution;
       const [updated] = await db.update(kpiTasksTable)
-        .set({ progressPercentage: pct, status: newStatus, managerComment: newStatus === "pending" ? null : task.managerComment })
+        .set({ progressPercentage: pct, status: newStatus, managerComment: newStatus === "pending" ? null : task.managerComment, resolution })
         .where(eq(kpiTasksTable.id, taskId))
         .returning() as RawTask[];
       await recalcKpiProgress(task.kpiId);
