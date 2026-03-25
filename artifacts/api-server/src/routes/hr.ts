@@ -166,7 +166,7 @@ router.post("/hr/kpi-templates", requireAuth, requireRole("SUPER_ADMIN"), async 
       VALUES (${role},${taskArea},${kpiName},${description || ""},${measurementMethod || ""},${target || ""},${frequency || ""},${Number(weight) || 0})
       RETURNING *
     `);
-    res.status(201).json((rows as any)[0]);
+    res.status(201).json((rows as any).rows?.[0] ?? null);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to create KPI template" });
@@ -235,7 +235,7 @@ router.post("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANA
       )
       RETURNING *
     `);
-    res.status(201).json((rows as any)[0]);
+    res.status(201).json((rows as any).rows?.[0] ?? null);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to create tracking entry" });
@@ -264,7 +264,7 @@ router.patch("/hr/weekly-tracking/:id", requireAuth, requireRole("SUPER_ADMIN", 
       WHERE id = ${id}
       RETURNING *
     `);
-    res.json((rows as any)[0]);
+    res.json((rows as any).rows?.[0] ?? null);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to update tracking entry" });
