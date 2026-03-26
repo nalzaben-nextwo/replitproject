@@ -101,5 +101,43 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // Job title column for real position display (separate from RPG title)
+  await db.execute(sql`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS job_title TEXT NOT NULL DEFAULT ''
+  `);
+  await db.execute(sql`
+    UPDATE users SET job_title = CASE id
+      WHEN 1  THEN 'Chief Executive Officer'
+      WHEN 2  THEN 'Financial Manager'
+      WHEN 3  THEN 'Chief Accountant'
+      WHEN 4  THEN 'Senior Accountant'
+      WHEN 5  THEN 'Accountant'
+      WHEN 6  THEN 'Business Dev. Manager'
+      WHEN 7  THEN 'Sales Director'
+      WHEN 8  THEN 'Sales Manager'
+      WHEN 9  THEN 'Account Mgmt Lead'
+      WHEN 10 THEN 'Sales Executive'
+      WHEN 11 THEN 'Key Account Manager'
+      WHEN 12 THEN 'HR Operations Manager'
+      WHEN 13 THEN 'HR Business Manager'
+      WHEN 14 THEN 'Admin & Gov. Relations Mgr'
+      WHEN 15 THEN 'Senior HR'
+      WHEN 16 THEN 'Senior HRBP'
+      WHEN 17 THEN 'HR Senior Specialist'
+      WHEN 18 THEN 'HR Specialist'
+      WHEN 19 THEN 'HR Business Partner'
+      WHEN 21 THEN 'IT Senior Specialist'
+      WHEN 23 THEN 'Admin Senior Specialist'
+      WHEN 24 THEN 'Admin Specialist'
+      WHEN 25 THEN 'Legal Consultant - Jordan'
+      WHEN 26 THEN 'Legal Consultant - ESA'
+      WHEN 27 THEN 'Technical IT Auditor'
+      WHEN 28 THEN 'Audit Manager'
+      WHEN 32 THEN 'IT Operations Manager'
+      ELSE job_title
+    END
+    WHERE job_title = ''
+  `);
+
   console.log("Migrations applied.");
 }

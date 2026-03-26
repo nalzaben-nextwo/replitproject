@@ -55,6 +55,7 @@ export const usersTable = pgTable("users", {
   xp: integer("xp").notNull().default(0),
   goldBalance: integer("gold_balance").notNull().default(100),
   lastSpinDate: text("last_spin_date"),
+  jobTitle: text("job_title").notNull().default(""),
   birthday: text("birthday"),
   workStartDate: text("work_start_date"),
   employmentStatus: text("employment_status").notNull().default("ACTIVE"),

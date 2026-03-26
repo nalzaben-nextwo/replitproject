@@ -13,6 +13,7 @@ interface OrgUser {
   departmentId: number | null;
   avatarEmoji: string;
   title: string;
+  jobTitle?: string;
   birthday?: string | null;
   workStartDate?: string | null;
   employmentStatus?: string;
@@ -83,7 +84,7 @@ function PersonNode({
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-xs font-black text-foreground truncate leading-tight">{user.username}</p>
-            <p className="text-[10px] text-muted-foreground truncate">{user.email.split("@")[0]}</p>
+            <p className="text-[10px] text-muted-foreground truncate">{user.jobTitle || user.email.split("@")[0]}</p>
           </div>
         </div>
       </div>
@@ -278,6 +279,7 @@ function UserModal({
     role:             existing?.role             ?? "EMPLOYEE",
     departmentId:     existing?.departmentId     ?? defaultDeptId ?? ("" as number | ""),
     avatarEmoji:      existing?.avatarEmoji      ?? "🧑‍💻",
+    jobTitle:         existing?.jobTitle         ?? "",
     birthday:         existing?.birthday         ?? "",
     workStartDate:    existing?.workStartDate    ?? "",
     employmentStatus: existing?.employmentStatus ?? "ACTIVE",
@@ -305,6 +307,7 @@ function UserModal({
             role:             form.role,
             departmentId:     form.departmentId || null,
             avatarEmoji:      form.avatarEmoji,
+            jobTitle:         form.jobTitle,
             birthday:         form.birthday   || null,
             workStartDate:    form.workStartDate || null,
             employmentStatus: form.employmentStatus,
@@ -317,6 +320,7 @@ function UserModal({
             role:        form.role,
             departmentId: form.departmentId || null,
             avatarEmoji: form.avatarEmoji,
+            jobTitle:    form.jobTitle,
           };
       const res = await fetch(url, {
         method: existing ? "PATCH" : "POST",
@@ -407,6 +411,13 @@ function UserModal({
           {/* ── POSITION TAB ── */}
           {tab === "position" && existing && (
             <>
+              <div>
+                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Job Title / Position *</label>
+                <input className="rpg-input text-sm" value={form.jobTitle}
+                  onChange={e => set("jobTitle", e.target.value)}
+                  placeholder="e.g. HR Operations Manager, Senior Accountant…" />
+                <p className="text-[10px] text-muted-foreground mt-1">This is the real job position shown on the org chart.</p>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Role</label>
@@ -477,24 +488,32 @@ function UserModal({
 
           {/* ── NEW USER — also show position fields ── */}
           {!existing && (
-            <div className="grid grid-cols-2 gap-3">
+            <>
               <div>
-                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Role</label>
-                <select className="rpg-input text-sm" value={form.role} onChange={e => set("role", e.target.value)}>
-                  <option value="EMPLOYEE">Employee</option>
-                  <option value="MANAGER">Manager</option>
-                  <option value="SUPER_ADMIN">Administrator</option>
-                </select>
+                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Job Title / Position</label>
+                <input className="rpg-input text-sm" value={form.jobTitle}
+                  onChange={e => set("jobTitle", e.target.value)}
+                  placeholder="e.g. HR Operations Manager, Senior Accountant…" />
               </div>
-              <div>
-                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Department</label>
-                <select className="rpg-input text-sm" value={form.departmentId}
-                  onChange={e => set("departmentId", Number(e.target.value) || "")}>
-                  <option value="">— Unassigned —</option>
-                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Role</label>
+                  <select className="rpg-input text-sm" value={form.role} onChange={e => set("role", e.target.value)}>
+                    <option value="EMPLOYEE">Employee</option>
+                    <option value="MANAGER">Manager</option>
+                    <option value="SUPER_ADMIN">Administrator</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Department</label>
+                  <select className="rpg-input text-sm" value={form.departmentId}
+                    onChange={e => set("departmentId", Number(e.target.value) || "")}>
+                    <option value="">— Unassigned —</option>
+                    {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                </div>
               </div>
-            </div>
+            </>
           )}
 
           {error && (
