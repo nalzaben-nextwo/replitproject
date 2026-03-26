@@ -25,6 +25,7 @@ import { WorkspacePage } from "@/pages/workspace/WorkspacePage";
 import { HRDashboardPage } from "@/pages/hr/HRDashboardPage";
 import { HRKpiFrameworkPage } from "@/pages/hr/HRKpiFrameworkPage";
 import { HRWeeklyTrackingPage } from "@/pages/hr/HRWeeklyTrackingPage";
+import { HROpsPage } from "@/pages/hr/HROpsPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -93,6 +94,9 @@ function Router() {
       </Route>
       <Route path="/hr-weekly">
         <Layout><ProtectedRoute component={HRWeeklyTrackingPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
+      </Route>
+      <Route path="/hr-ops">
+        <Layout><ProtectedRoute component={HROpsPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>
