@@ -16,6 +16,12 @@ interface KpiTemplate {
   weight: number;
 }
 
+interface Department {
+  id: number;
+  name: string;
+  description: string | null;
+}
+
 function WeightBar({ weight, max = 10 }: { weight: number; max?: number }) {
   const pct = Math.min(100, (weight / max) * 100);
   const color = weight >= 7 ? "bg-red-500" : weight >= 5 ? "bg-amber-500" : weight >= 3 ? "bg-primary" : "bg-emerald-500";
@@ -102,28 +108,43 @@ function KpiTable({ rows }: { rows: KpiTemplate[] }) {
 const DEPT_ICONS: Record<string, string> = {
   HR: "👥",
   Engineering: "⚙️",
+  Finance: "💰",
+  Commercial: "🤝",
+  "IT Operations": "🖥️",
+  "Admin & Governance": "📋",
+  Legal: "⚖️",
+  Audit: "🔍",
 };
 
 export function HRKpiFrameworkPage() {
-  const [kpis, setKpis]           = useState<KpiTemplate[]>([]);
-  const [loading, setLoading]     = useState(true);
-  const [deptFilter, setDeptFilter] = useState<string>("All");
-  const [roleFilter, setRoleFilter] = useState<string>("All");
-  const [search, setSearch]       = useState("");
-  const [freqFilter, setFreq]     = useState<string>("All");
+  const [kpis, setKpis]                   = useState<KpiTemplate[]>([]);
+  const [departments, setDepartments]     = useState<Department[]>([]);
+  const [loading, setLoading]             = useState(true);
+  const [deptFilter, setDeptFilter]       = useState<string>("All");
+  const [roleFilter, setRoleFilter]       = useState<string>("All");
+  const [search, setSearch]               = useState("");
+  const [freqFilter, setFreq]             = useState<string>("All");
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${import.meta.env.BASE_URL}api/hr/kpi-templates`, { credentials: "include" });
-      if (res.ok) setKpis(await res.json());
+      const [kpiRes, deptRes] = await Promise.all([
+        fetch(`${import.meta.env.BASE_URL}api/hr/kpi-templates`, { credentials: "include" }),
+        fetch(`${import.meta.env.BASE_URL}api/departments`, { credentials: "include" }),
+      ]);
+      if (kpiRes.ok) setKpis(await kpiRes.json());
+      if (deptRes.ok) setDepartments(await deptRes.json());
     } finally { setLoading(false); }
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
-  const allDepartments = Array.from(new Set(kpis.map(k => k.department).filter(Boolean))).sort();
-  const frequencies    = Array.from(new Set(kpis.map(k => k.frequency)));
+  // Departments come from the DB; fall back to unique values in templates if API returns none
+  const allDepartments: string[] = departments.length > 0
+    ? departments.map(d => d.name)
+    : Array.from(new Set(kpis.map(k => k.department).filter(Boolean))).sort();
+
+  const frequencies = Array.from(new Set(kpis.map(k => k.frequency)));
 
   const deptKpis = deptFilter === "All" ? kpis : kpis.filter(k => k.department === deptFilter);
   const rolesInDept = Array.from(new Set(deptKpis.map(k => k.role))).sort();
@@ -141,6 +162,9 @@ export function HRKpiFrameworkPage() {
   const totalKpis  = kpis.length;
   const totalDepts = allDepartments.length;
 
+  // Departments that actually have KPI templates defined
+  const deptsWithKpis = new Set(kpis.map(k => k.department));
+
   return (
     <div className="space-y-5">
       {/* Header */}
@@ -156,13 +180,20 @@ export function HRKpiFrameworkPage() {
         {allDepartments.map(dept => {
           const deptKpiList = kpis.filter(k => k.department === dept);
           const roles = Array.from(new Set(deptKpiList.map(k => k.role)));
+          const hasKpis = deptKpiList.length > 0;
           return (
-            <div key={dept} className="roblox-card p-4 text-center cursor-pointer hover:border-primary/30 transition-colors"
-              onClick={() => { setDeptFilter(dept); setRoleFilter("All"); }}>
+            <div key={dept}
+              className={cn("roblox-card p-4 text-center transition-colors",
+                hasKpis ? "cursor-pointer hover:border-primary/30" : "opacity-60")}
+              onClick={() => hasKpis && (setDeptFilter(dept), setRoleFilter("All"))}>
               <p className="text-2xl mb-1">{DEPT_ICONS[dept] ?? "📁"}</p>
-              <p className="text-2xl font-black text-foreground">{deptKpiList.length}</p>
-              <p className="text-xs font-black uppercase tracking-wider text-muted-foreground mt-1">{dept} KPIs</p>
-              <p className="text-[10px] text-muted-foreground mt-0.5">{roles.length} roles</p>
+              <p className={cn("text-2xl font-black", hasKpis ? "text-foreground" : "text-muted-foreground")}>
+                {hasKpis ? deptKpiList.length : "—"}
+              </p>
+              <p className="text-xs font-black uppercase tracking-wider text-muted-foreground mt-1">{dept}</p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">
+                {hasKpis ? `${roles.length} role${roles.length !== 1 ? "s" : ""}` : "No templates yet"}
+              </p>
             </div>
           );
         })}
@@ -183,17 +214,18 @@ export function HRKpiFrameworkPage() {
       {/* Filters */}
       <div className="flex flex-wrap gap-3 items-center">
         {/* Department tabs */}
-        <div className="flex rounded-xl border border-border overflow-hidden">
-          {(["All", ...allDepartments] as string[]).map(d => (
+        <div className="flex flex-wrap rounded-xl border border-border overflow-hidden">
+          {(["All", ...allDepartments]).map(d => (
             <button key={d} onClick={() => { setDeptFilter(d); setRoleFilter("All"); }}
-              className={cn("px-4 py-2 text-xs font-black transition-colors",
-                deptFilter === d ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
-              {d === "All" ? "All Depts" : `${DEPT_ICONS[d] ?? ""} ${d}`}
+              className={cn("px-3 py-2 text-xs font-black transition-colors",
+                deptFilter === d ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5",
+                d !== "All" && !deptsWithKpis.has(d) ? "opacity-50" : "")}>
+              {d === "All" ? "All Depts" : `${DEPT_ICONS[d] ?? "📁"} ${d}`}
             </button>
           ))}
         </div>
 
-        {/* Role tabs (when dept selected) */}
+        {/* Role tabs (when dept selected and has multiple roles) */}
         {deptFilter !== "All" && rolesInDept.length > 1 && (
           <div className="flex rounded-xl border border-border overflow-hidden">
             <button onClick={() => setRoleFilter("All")}
@@ -227,6 +259,14 @@ export function HRKpiFrameworkPage() {
 
       {loading ? (
         <div className="flex justify-center py-20"><div className="text-4xl animate-bounce">📋</div></div>
+      ) : deptFilter !== "All" && !deptsWithKpis.has(deptFilter) ? (
+        /* Department selected but no templates yet */
+        <div className="roblox-card p-16 text-center text-muted-foreground">
+          <div className="text-5xl mb-3">{DEPT_ICONS[deptFilter] ?? "📁"}</div>
+          <p className="font-black text-foreground">{deptFilter}</p>
+          <p className="text-sm mt-2">No KPI templates defined for this department yet.</p>
+          <p className="text-xs mt-1 text-muted-foreground">Templates can be added by updating the KPI seed data.</p>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="roblox-card p-16 text-center text-muted-foreground">
           <div className="text-5xl mb-3">🔍</div>
@@ -257,7 +297,7 @@ export function HRKpiFrameworkPage() {
           )}
         </div>
       ) : (
-        /* All departments view — group by dept then role */
+        /* All departments view — show all real depts, group by dept then role */
         <div className="space-y-8">
           {allDepartments.map(dept => {
             const deptRows = filtered.filter(k => k.department === dept);
