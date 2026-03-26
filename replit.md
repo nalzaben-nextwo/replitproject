@@ -102,6 +102,11 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `/departments` — Departments (admin only)
 - `/users` — User management (admin/manager)
 - `/chat` — AI Assistant chat (all roles)
+- `/hr-dashboard` — Dept Analytics (admin/manager)
+- `/hr-kpis` — KPI Framework (all roles)
+- `/hr-weekly` — Weekly KPI Report (admin/manager)
+- `/hr-ops` — HR Operations Scorecard (admin/manager); 4-tab view with auto-calculated weighted scores
+- `/company-structure` — Company Structure org chart (SUPER_ADMIN only); visual department hierarchy, add/edit/delete employees and departments
 
 ### Database Schema (PostgreSQL + Drizzle)
 - `departments` — id, name, description
