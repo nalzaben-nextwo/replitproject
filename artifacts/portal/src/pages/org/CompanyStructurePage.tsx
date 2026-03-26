@@ -13,6 +13,15 @@ interface OrgUser {
   departmentId: number | null;
   avatarEmoji: string;
   title: string;
+  birthday?: string | null;
+  workStartDate?: string | null;
+  employmentStatus?: string;
+  clientName?: string | null;
+  level?: number;
+  xp?: number;
+  goldBalance?: number;
+  currentStreak?: number;
+  recognitionPoints?: number;
 }
 interface Department {
   id: number;
@@ -219,85 +228,284 @@ function DeptSubtree({
   );
 }
 
+// ─── Avatar Picker ────────────────────────────────────────────────────────────
+const QUICK_AVATARS = ["🧙","🦸","🥷","🧑‍🚀","🧑‍💻","🦊","🐉","🦄","🤖","🧜",
+  "💼","🌟","🦁","🤝","⭐","🔑","📊","📋","🎯","📈",
+  "💫","🌸","🎓","🔎","🔍","⚖️","🏛️","📁","📝","👑"];
+
+function AvatarPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [custom, setCustom] = useState("");
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5">
+        {QUICK_AVATARS.map(e => (
+          <button key={e} type="button" onClick={() => onChange(e)}
+            className={cn("w-8 h-8 rounded-lg text-lg flex items-center justify-center transition-all",
+              value === e ? "bg-primary/20 ring-2 ring-primary scale-110" : "bg-white/5 hover:bg-white/10")}>
+            {e}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2 items-center">
+        <input
+          className="rpg-input text-sm w-24 text-center text-lg"
+          placeholder="✏️ custom"
+          value={custom}
+          onChange={e => { setCustom(e.target.value); if (e.target.value) onChange(e.target.value); }}
+          maxLength={4}
+        />
+        <span className="text-xs text-muted-foreground">or type any emoji</span>
+        {value && <span className="text-2xl">{value}</span>}
+      </div>
+    </div>
+  );
+}
+
 // ─── User Modal ───────────────────────────────────────────────────────────────
 function UserModal({
   existing, departments, defaultDeptId, onClose, onSaved,
 }: {
-  existing?: OrgUser; departments: Department[]; defaultDeptId?: number;
-  onClose: () => void; onSaved: () => void;
+  existing?: OrgUser;
+  departments: Department[];
+  defaultDeptId?: number;
+  onClose: () => void;
+  onSaved: () => void;
 }) {
   const [form, setForm] = useState({
-    username: existing?.username ?? "",
-    email: existing?.email ?? "",
-    password: "",
-    role: existing?.role ?? "EMPLOYEE",
-    departmentId: existing?.departmentId ?? defaultDeptId ?? "",
+    username:         existing?.username         ?? "",
+    email:            existing?.email            ?? "",
+    password:         "",
+    role:             existing?.role             ?? "EMPLOYEE",
+    departmentId:     existing?.departmentId     ?? defaultDeptId ?? ("" as number | ""),
+    avatarEmoji:      existing?.avatarEmoji      ?? "🧑‍💻",
+    birthday:         existing?.birthday         ?? "",
+    workStartDate:    existing?.workStartDate    ?? "",
+    employmentStatus: existing?.employmentStatus ?? "ACTIVE",
+    clientName:       existing?.clientName       ?? "",
   });
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy,  setBusy]  = useState(false);
+  const [tab,   setTab]   = useState<"profile"|"position"|"personal">("profile");
+
   const set = (k: string, v: unknown) => setForm(f => ({ ...f, [k]: v }));
 
   async function submit() {
-    if (!form.username || !form.email) return setError("Username and email are required");
+    if (!form.username.trim()) return setError("Username is required");
+    if (!form.email.trim())    return setError("Email is required");
     if (!existing && !form.password) return setError("Password is required for new employees");
+    if (form.password && form.password.length < 6) return setError("Password must be at least 6 characters");
     setBusy(true); setError("");
     try {
       const url = existing ? `${BASE}api/users/${existing.id}` : `${BASE}api/users`;
       const body = existing
-        ? { role: form.role, departmentId: form.departmentId || null }
-        : { username: form.username, email: form.email, password: form.password, role: form.role, departmentId: form.departmentId || null };
-      const res = await fetch(url, { method: existing ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify(body) });
+        ? {
+            username:         form.username,
+            email:            form.email,
+            ...(form.password ? { password: form.password } : {}),
+            role:             form.role,
+            departmentId:     form.departmentId || null,
+            avatarEmoji:      form.avatarEmoji,
+            birthday:         form.birthday   || null,
+            workStartDate:    form.workStartDate || null,
+            employmentStatus: form.employmentStatus,
+            clientName:       form.clientName  || null,
+          }
+        : {
+            username:    form.username,
+            email:       form.email,
+            password:    form.password,
+            role:        form.role,
+            departmentId: form.departmentId || null,
+            avatarEmoji: form.avatarEmoji,
+          };
+      const res = await fetch(url, {
+        method: existing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
       const data = await res.json();
       if (!res.ok) return setError(data.message ?? "Failed");
       onSaved();
     } finally { setBusy(false); }
   }
 
+  const TABS = [
+    { id: "profile",  label: "👤 Profile"  },
+    { id: "position", label: "💼 Position"  },
+    { id: "personal", label: "📋 Details"   },
+  ] as const;
+
   return (
-    <motion.div className="fixed inset-0 z-50 flex items-center justify-center p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+    <motion.div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
       <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
-      <motion.div className="roblox-card w-full max-w-md z-10" initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }}>
+      <motion.div className="roblox-card w-full max-w-lg z-10 overflow-hidden"
+        initial={{ scale: 0.9, y: 20 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9 }}>
+
+        {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-          <h2 className="font-black text-lg text-foreground">{existing ? "✏️ Edit Employee" : "➕ Add Employee"}</h2>
+          <div className="flex items-center gap-3">
+            <div className="text-2xl">{form.avatarEmoji}</div>
+            <div>
+              <h2 className="font-black text-base text-foreground">
+                {existing ? `Edit: ${existing.username}` : "➕ Add Employee"}
+              </h2>
+              {existing && <p className="text-xs text-muted-foreground">{existing.email}</p>}
+            </div>
+          </div>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={20} /></button>
         </div>
-        <div className="p-6 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Username *</label>
-              <input className="rpg-input text-sm" value={form.username} onChange={e => set("username", e.target.value)} disabled={!!existing} />
-            </div>
-            <div>
-              <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Email *</label>
-              <input className="rpg-input text-sm" type="email" value={form.email} onChange={e => set("email", e.target.value)} disabled={!!existing} />
-            </div>
+
+        {/* Tabs */}
+        {existing && (
+          <div className="flex border-b border-border px-6">
+            {TABS.map(t => (
+              <button key={t.id} onClick={() => setTab(t.id)}
+                className={cn("px-3 py-2.5 text-xs font-black transition-colors border-b-2 -mb-px",
+                  tab === t.id
+                    ? "border-primary text-primary"
+                    : "border-transparent text-muted-foreground hover:text-foreground")}>
+                {t.label}
+              </button>
+            ))}
           </div>
+        )}
+
+        <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+
+          {/* ── PROFILE TAB (or new user — all fields) ── */}
+          {(tab === "profile" || !existing) && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Full Name / Username *</label>
+                  <input className="rpg-input text-sm" value={form.username}
+                    onChange={e => set("username", e.target.value)} placeholder="e.g. Raed Hamdan" />
+                </div>
+                <div>
+                  <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Email Address *</label>
+                  <input className="rpg-input text-sm" type="email" value={form.email}
+                    onChange={e => set("email", e.target.value)} placeholder="name@nextwo.com" />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">{existing ? "Reset Password (leave blank to keep)" : "Password *"}</label>
+                <input className="rpg-input text-sm" type="password" value={form.password}
+                  onChange={e => set("password", e.target.value)}
+                  placeholder={existing ? "Enter new password to reset…" : "Minimum 6 characters"} />
+              </div>
+
+              <div>
+                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Avatar / Profile Picture</label>
+                <AvatarPicker value={form.avatarEmoji} onChange={v => set("avatarEmoji", v)} />
+              </div>
+            </>
+          )}
+
+          {/* ── POSITION TAB ── */}
+          {tab === "position" && existing && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Role</label>
+                  <select className="rpg-input text-sm" value={form.role} onChange={e => set("role", e.target.value)}>
+                    <option value="EMPLOYEE">Employee</option>
+                    <option value="MANAGER">Manager</option>
+                    <option value="SUPER_ADMIN">Administrator</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Department</label>
+                  <select className="rpg-input text-sm" value={form.departmentId}
+                    onChange={e => set("departmentId", Number(e.target.value) || "")}>
+                    <option value="">— Unassigned —</option>
+                    {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Employment Status</label>
+                  <select className="rpg-input text-sm" value={form.employmentStatus}
+                    onChange={e => set("employmentStatus", e.target.value)}>
+                    <option value="ACTIVE">Active</option>
+                    <option value="ON_HOLD">On Hold</option>
+                    <option value="RESIGNED">Resigned</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Work Start Date</label>
+                  <input className="rpg-input text-sm" type="date" value={form.workStartDate}
+                    onChange={e => set("workStartDate", e.target.value)} />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Client Name (if external / seconded)</label>
+                <input className="rpg-input text-sm" value={form.clientName}
+                  onChange={e => set("clientName", e.target.value)}
+                  placeholder="e.g. Company XYZ (leave blank if internal)" />
+              </div>
+            </>
+          )}
+
+          {/* ── PERSONAL TAB ── */}
+          {tab === "personal" && existing && (
+            <>
+              <div>
+                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Date of Birth</label>
+                <input className="rpg-input text-sm" type="date" value={form.birthday}
+                  onChange={e => set("birthday", e.target.value)} />
+              </div>
+
+              <div className="roblox-card p-4 bg-white/2 space-y-2">
+                <p className="text-xs font-black text-muted-foreground uppercase tracking-wider">System Info (read-only)</p>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div><span className="text-muted-foreground">Level:</span> <span className="font-bold text-foreground">{(existing as any).level ?? 1}</span></div>
+                  <div><span className="text-muted-foreground">XP:</span> <span className="font-bold text-foreground">{(existing as any).xp ?? 0}</span></div>
+                  <div><span className="text-muted-foreground">Gold:</span> <span className="font-bold text-foreground">{(existing as any).goldBalance ?? 100} 🪙</span></div>
+                  <div><span className="text-muted-foreground">Streak:</span> <span className="font-bold text-foreground">{(existing as any).currentStreak ?? 0} 🔥</span></div>
+                  <div><span className="text-muted-foreground">Points:</span> <span className="font-bold text-foreground">{(existing as any).recognitionPoints ?? 0} ⭐</span></div>
+                  <div><span className="text-muted-foreground">Title:</span> <span className="font-bold text-foreground">{(existing as any).title ?? "Newbie"}</span></div>
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* ── NEW USER — also show position fields ── */}
           {!existing && (
-            <div>
-              <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Password *</label>
-              <input className="rpg-input text-sm" type="password" value={form.password} onChange={e => set("password", e.target.value)} placeholder="Temporary password" />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Role</label>
+                <select className="rpg-input text-sm" value={form.role} onChange={e => set("role", e.target.value)}>
+                  <option value="EMPLOYEE">Employee</option>
+                  <option value="MANAGER">Manager</option>
+                  <option value="SUPER_ADMIN">Administrator</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Department</label>
+                <select className="rpg-input text-sm" value={form.departmentId}
+                  onChange={e => set("departmentId", Number(e.target.value) || "")}>
+                  <option value="">— Unassigned —</option>
+                  {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </div>
             </div>
           )}
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Role</label>
-              <select className="rpg-input text-sm" value={form.role} onChange={e => set("role", e.target.value)}>
-                <option value="EMPLOYEE">Employee</option>
-                <option value="MANAGER">Manager</option>
-                <option value="SUPER_ADMIN">Administrator</option>
-              </select>
+
+          {error && (
+            <div className="flex items-center gap-2 text-destructive text-sm font-bold bg-destructive/10 rounded-xl px-3 py-2">
+              ⚠️ {error}
             </div>
-            <div>
-              <label className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1.5 block">Department</label>
-              <select className="rpg-input text-sm" value={form.departmentId} onChange={e => set("departmentId", Number(e.target.value) || "")}>
-                <option value="">— Unassigned —</option>
-                {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-              </select>
-            </div>
-          </div>
-          {error && <p className="text-destructive text-sm font-bold">{error}</p>}
-          <button onClick={submit} disabled={busy} className="roblox-btn roblox-btn-blue w-full flex items-center justify-center gap-2">
-            <Save size={14} /> {busy ? "Saving…" : existing ? "Save Changes" : "Create Employee"}
+          )}
+
+          <button onClick={submit} disabled={busy}
+            className="roblox-btn roblox-btn-blue w-full flex items-center justify-center gap-2">
+            <Save size={14} /> {busy ? "Saving…" : existing ? "Save All Changes" : "Create Employee"}
           </button>
         </div>
       </motion.div>

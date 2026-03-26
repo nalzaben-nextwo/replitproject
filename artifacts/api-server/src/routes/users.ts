@@ -32,6 +32,8 @@ function formatUser(user: User) {
     lastSpinDate: user.lastSpinDate ?? null,
     birthday: user.birthday ?? null,
     workStartDate: user.workStartDate ?? null,
+    employmentStatus: user.employmentStatus ?? "ACTIVE",
+    clientName: user.clientName ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -194,8 +196,17 @@ router.get("/users/:id", requireAuth, async (req, res) => {
 router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { role, departmentId, isVerified } = req.body as { role?: string; departmentId?: number | null; isVerified?: boolean };
     const currentUser = req.user!;
+    const {
+      role, departmentId, isVerified,
+      username, email, password,
+      avatarEmoji, birthday, workStartDate, employmentStatus, clientName,
+    } = req.body as {
+      role?: string; departmentId?: number | null; isVerified?: boolean;
+      username?: string; email?: string; password?: string;
+      avatarEmoji?: string; birthday?: string | null; workStartDate?: string | null;
+      employmentStatus?: string; clientName?: string | null;
+    };
 
     if (currentUser.role === "MANAGER") {
       const [targetUser] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
@@ -203,26 +214,47 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
         res.status(403).json({ message: "Insufficient permissions" });
         return;
       }
-      if (role) {
-        res.status(403).json({ message: "Managers cannot change user roles" });
-        return;
-      }
-      if (departmentId !== undefined) {
-        res.status(403).json({ message: "Managers cannot change department assignments" });
-        return;
-      }
+      if (role) { res.status(403).json({ message: "Managers cannot change user roles" }); return; }
+      if (departmentId !== undefined) { res.status(403).json({ message: "Managers cannot change department assignments" }); return; }
+      if (username || email || password) { res.status(403).json({ message: "Managers cannot change login credentials" }); return; }
     }
 
-    const updateData: Partial<Pick<User, "role" | "departmentId" | "isVerified">> = {};
-    if (role !== undefined) updateData.role = role as User["role"];
-    if (departmentId !== undefined) updateData.departmentId = departmentId;
-    if (isVerified !== undefined) updateData.isVerified = isVerified;
+    // Build update payload
+    const updateData: Partial<User> = {};
+    if (role !== undefined)             updateData.role = role as User["role"];
+    if (departmentId !== undefined)     updateData.departmentId = departmentId;
+    if (isVerified !== undefined)       updateData.isVerified = isVerified;
+    if (avatarEmoji !== undefined)      updateData.avatarEmoji = avatarEmoji;
+    if (birthday !== undefined)         updateData.birthday = birthday;
+    if (workStartDate !== undefined)    updateData.workStartDate = workStartDate;
+    if (employmentStatus !== undefined) updateData.employmentStatus = employmentStatus;
+    if (clientName !== undefined)       updateData.clientName = clientName;
+
+    // Username — check uniqueness
+    if (username !== undefined) {
+      const existing = await db.select().from(usersTable).where(eq(usersTable.username, username)).limit(1);
+      if (existing.length > 0 && existing[0].id !== id) {
+        res.status(400).json({ message: "Username already taken" }); return;
+      }
+      updateData.username = username;
+    }
+
+    // Email — check uniqueness
+    if (email !== undefined) {
+      const existing = await db.select().from(usersTable).where(eq(usersTable.email, email)).limit(1);
+      if (existing.length > 0 && existing[0].id !== id) {
+        res.status(400).json({ message: "Email already in use" }); return;
+      }
+      updateData.email = email;
+    }
+
+    // Password reset
+    if (password && password.length >= 6) {
+      updateData.passwordHash = hashPassword(password);
+    }
 
     const [updated] = await db.update(usersTable).set(updateData).where(eq(usersTable.id, id)).returning();
-    if (!updated) {
-      res.status(404).json({ message: "User not found" });
-      return;
-    }
+    if (!updated) { res.status(404).json({ message: "User not found" }); return; }
 
     res.json(formatUser(updated));
   } catch (error: unknown) {
