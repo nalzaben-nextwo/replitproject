@@ -1,0 +1,25 @@
+Act as an expert UX/UI Designer and Full-Stack React Developer. We need to refactor our application to fix "feature bloat." 
+
+Currently, we have separate concepts for a Quest Board, Boss Fights, a Workspace, a KPI Framework, and Weekly Reports. The user experience is getting cluttered because these all serve the exact same goal. 
+
+Please MERGE all of these into a single, unified module called "The Campaign Dashboard."
+
+Here is how the unified "Campaign Dashboard" must work:
+
+1. Unified UI Layout (The Campaign Screen):
+- The Boss Fight (KPI): At the very top of the screen is the selected KPI, visualized as a "Boss" with a large, Framer Motion-animated Health/Progress bar.
+- The Battleground (Workspace + Quests): Directly beneath the Boss are the "Active Bounties" (Tasks) linked to that specific Boss. The employee uses this area as their daily workspace to update task percentages.
+- The Damage Log (Automated Weekly Report): On the right side of the screen is a scrolling log. When an employee updates a task, it automatically logs the action here (e.g., "Tuesday: John completed the Onboarding Draft - dealt 15 damage"). Managers can export this log as the "Weekly Report."
+
+2. What to Remove / Refactor:
+- DELETE any separate "Workspace" page. Tasks now live directly under the Boss they belong to.
+- DELETE the separate "KPI Framework" page. The KPI *is* the Boss.
+- DELETE the manual "Weekly Report" form. The system must auto-generate reports based on task completion timestamps (The Damage Log).
+- MERGE "Quests" (reading policies) and "Tasks" (daily work) into a single unified list called "Bounties."
+
+3. The Manager View vs. Employee View:
+- Manager: Sees the Campaign Dashboard with an "Edit Mode" to spawn Bosses, add Bounties under them, and assign those Bounties to players. They can click an "Export Report" button to turn the Damage Log into a Weekly Report.
+- Employee: Sees only the Campaigns/Bosses they have active Bounties for. They use the Battleground area to update their progress and watch the Boss health drop.
+
+Please confirm you understand this UX simplification. 
+Step 1: Outline the updated Drizzle ORM schema combining these overlapping models (Boss, Bounty, DamageLog).
