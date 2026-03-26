@@ -11,3 +11,6 @@ export * from "./recognitions";
 export * from "./transactions";
 export * from "./shopItems";
 export * from "./kpiTasks";
+export * from "./campaignBosses";
+export * from "./bounties";
+export * from "./damageLog";

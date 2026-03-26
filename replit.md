@@ -88,23 +88,27 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `POST /shop/purchase/:itemId` — buy item (deducts gold, records transaction)
 - `POST /shop/items` — admin only: create a new shop item (name, description, emoji, cost, category)
 - `DELETE /shop/items/:itemId` — admin only: mark item unavailable (soft delete)
-- `GET /kpi-tasks` — list tasks (employee: own tasks; manager: all dept tasks; admin: all)
-- `POST /kpi-tasks` — manager/admin: create task linked to a KPI, assigned to employee
-- `PATCH /kpi-tasks/:id` — update task (employee: only progressPercentage; manager: all fields)
-- `DELETE /kpi-tasks/:id` — manager/admin: delete task; KPI progress auto-recalculates
+- `GET /campaigns` — list campaigns (managers: all; employees: only ones with assigned bounties)
+- `POST /campaigns` — manager/admin: create a new campaign boss
+- `PATCH /campaigns/:id` — update campaign boss (title, emoji, dept, due date, status)
+- `DELETE /campaigns/:id` — delete campaign and all its bounties
+- `GET /campaigns/:id/bounties` — list bounties for a campaign (with assigned user info)
+- `POST /campaigns/:id/bounties` — manager/admin: add bounty to a campaign
+- `PATCH /bounties/:id` — update bounty (employee: progress only; manager: all fields); auto-logs to damage_log
+- `DELETE /bounties/:id` — manager/admin: remove bounty; boss HP recalculates
+- `GET /campaigns/:id/damage-log` — latest 100 damage log entries for a campaign
+- `GET /campaigns/:id/report` — export last 7 days as a weekly report text file
 
 ### Frontend Routes
 - `/login`, `/register`, `/verify` — Auth pages
 - `/` — Dashboard (role-specific KPI/OKR view, avatar widget, streak counter)
 - `/feed` — Hype Board (achievement feed with emoji reactions)
-- `/documents` — Documents (all roles; employees submit drafts, managers approve)
-- `/objectives` — Objectives (all roles, employees see "My Objectives")
+- `/campaign` — **Campaign Dashboard** (all roles): unified Boss Fights + Tasks + Damage Log
+- `/documents` — Quest Board (all roles; employees submit drafts, managers approve)
 - `/departments` — Departments (admin only)
 - `/users` — User management (admin/manager)
 - `/chat` — AI Assistant chat (all roles)
 - `/hr-dashboard` — Dept Analytics (admin/manager)
-- `/hr-kpis` — KPI Framework (all roles)
-- `/hr-weekly` — Weekly KPI Report (admin/manager)
 - `/hr-ops` — HR Operations Scorecard (admin/manager); 4-tab view with auto-calculated weighted scores
 - `/company-structure` — Company Structure org chart (SUPER_ADMIN only); visual department hierarchy, add/edit/delete employees and departments
 
@@ -121,6 +125,9 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `shop_items` — id, name, description, cost, emoji, category, createdAt
 - `transactions` — id, userId, shopItemId, cost, createdAt
 - `kpi_tasks` — id, title, kpiId (FK→objectives), assignedUserId (FK→users), progressPercentage (int 0-100), createdAt
+- `campaign_bosses` — id, title, description, bossEmoji, departmentId, createdBy, status, currentValue (auto-computed), dueDate, createdAt, updatedAt
+- `bounties` — id, bossId (FK→campaign_bosses CASCADE), title, description, type (TASK|QUEST), assignedUserId, progressPercentage, status, weight, dueDate, managerComment, createdAt, updatedAt
+- `damage_log` — id, bountyId, bossId, userId, bountyTitle, progressBefore, progressAfter, damageDealt, note (auto-generated), loggedAt
 
 ### Gamification Constants (in `lib/db/src/schema/users.ts`)
 - `AVAILABLE_AVATARS`: 10 emoji options (🧙🦸🥷🧑‍🚀🧑‍💻🦊🐉🦄🤖🧜)
