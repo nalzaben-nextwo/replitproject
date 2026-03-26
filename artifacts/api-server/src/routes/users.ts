@@ -1,6 +1,10 @@
 import { Router, type IRouter } from "express";
-import { db, usersTable, type User, AVAILABLE_AVATARS, AVAILABLE_SKINS, AVAILABLE_TITLES } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import {
+  db, usersTable, type User, AVAILABLE_AVATARS, AVAILABLE_SKINS, AVAILABLE_TITLES,
+  otpCodesTable, objectivesTable, conversations as conversationsTable,
+  feedPostsTable, documentsTable, recognitionsTable, transactionsTable, kpiTasksTable,
+} from "@workspace/db";
+import { eq, or } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import crypto from "crypto";
 import "../types";
@@ -280,11 +284,29 @@ router.delete("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), 
       }
     }
 
-    const [deleted] = await db.delete(usersTable).where(eq(usersTable.id, id)).returning();
-    if (!deleted) {
+    // Verify the user exists first
+    const [target] = await db.select({ id: usersTable.id }).from(usersTable).where(eq(usersTable.id, id)).limit(1);
+    if (!target) {
       res.status(404).json({ message: "User not found" });
       return;
     }
+
+    // Clean up all FK-constrained records before deleting the user
+    await db.transaction(async (tx) => {
+      await tx.delete(otpCodesTable).where(eq(otpCodesTable.userId, id));
+      await tx.delete(recognitionsTable).where(or(eq(recognitionsTable.fromUserId, id), eq(recognitionsTable.toUserId, id)));
+      await tx.delete(transactionsTable).where(eq(transactionsTable.userId, id));
+      await tx.delete(kpiTasksTable).where(eq(kpiTasksTable.assignedUserId, id));
+      await tx.delete(conversationsTable).where(eq(conversationsTable.userId, id));
+      // Nullable author refs — set to null rather than deleting the content
+      await tx.update(feedPostsTable).set({ authorId: null }).where(eq(feedPostsTable.authorId, id));
+      await tx.update(documentsTable).set({ authorId: null }).where(eq(documentsTable.authorId, id));
+      // Objectives can remain; just unassign
+      await tx.update(objectivesTable).set({ assignedUserId: null }).where(eq(objectivesTable.assignedUserId, id));
+      // Finally delete the user
+      await tx.delete(usersTable).where(eq(usersTable.id, id));
+    });
+
     res.json({ message: "User deleted" });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Internal server error";
