@@ -1,0 +1,48 @@
+Act as an Expert UX/UI Designer and Lead Full-Stack Engineer. We need to fix severe "feature bloat" in our navigation and implement strict mathematical calculation engines based on our corporate KPI trackers.
+
+Our current sidebar has too many tabs: "Quest Board", "Boss Fights", "KPI Tasks", "Workspace", and "Weekly KPI Tracking". These all serve the same goal and are confusing the user.
+
+TASK 1: UX/UI REFACTOR - MERGE INTO "THE WAR ROOM"
+Please DELETE the separate routes/pages for Boss Fights, Quest Board, KPI Tasks, Workspace, and Weekly Tracking. 
+Replace them with a SINGLE unified dashboard route called "The War Room" (or "Active Campaign").
+
+The War Room Layout must be:
+1. Top Section (The Boss / Overall Score): Displays the Department's aggregate Weighted Score as a massive Boss Health Bar. It calculates in real-time based on the KPI Engine (defined below).
+2. Main Arena (The Workspace / Bounties): This replaces "KPI Tasks" and "Workspace". It is a list of data-entry inputs where employees update their monthly metrics (e.g., "Contracts Signed", "Meetings Held"). Updating these inputs deals damage to the Boss.
+3. Right Panel (The Battle Log / Weekly Tracking): A scrolling, automated feed. When a user updates a Bounty, it auto-logs here (e.g., "Sarah updated Q1 ACV to 50k"). This REPLACES the manual Weekly Tracking tab. Managers can export this log as a report.
+4. Floating Action / Side Modal (The Library / Quests): Move the "Quest Board" (Policies and Procedures) into a clean side-panel or modal so users can read policies without leaving the War Room.
+
+TASK 2: IMPLEMENT THE CALCULATION ENGINES (CRITICAL)
+The game must calculate progress exactly like our official Excel Trackers. Create a robust calculation utility (e.g., `lib/kpiEngine.ts`) that enforces the following rules for our Guilds:
+
+General Rule: KPI Score = (Actual / Target). Cap the maximum score at 150% to prevent distortion. Multiply by the KPI Weight to get the Weighted Score.
+
+SALES GUILD ENGINE:
+- S1: New Sales Revenue (ACV). Target: 750,000. Weight: 30%.
+- S2: New Logos Acquired. Target: 6. Weight: 20%.
+- S3: Average Deal Margin. Target: 15%. Weight: 10%.
+- S4: T2 Qualified Meetings. Target: 60. Weight: 20%.
+- S5: Pipeline Health (Coverage & Opps). Target: 15 Opps. Weight: 20%.
+*Total Boss Health = The sum of these weighted scores.*
+
+ACCOUNT MANAGEMENT (AM) GUILD ENGINE:
+- AM1: Net Revenue Retention (NRR). Target: 100%. Weight: 20%.
+- AM2: Upselling Revenue. Target: 325,000/Quarter. Weight: 20%.
+- AM3: Collection On Time. Target: 90%. Weight: 20%.
+- AM4: Client Satisfaction Score. Target: 80%. Weight: 10%.
+- AM5-AM9: (Engagement, Visits, Stability, Payment Terms, Audit). Combined Weight: 30%.
+
+HR OPERATIONS GUILD ENGINE:
+- HR1: Existing Employee Retention. Target: 90%. Weight: 30%.
+- HR2: New Employee Retention. Target: 90%. Weight: 15%.
+- HR3: Resignation Notification SLA. Target: 100%. Weight: 10%.
+- HR4: Leadership Retention. Target: 100% (3/3). Weight: 10%.
+- HR5: Timesheet Submission to Finance. Target: 100%. Weight: 10%.
+- HR6 & HR7: (Survey & Audit). Combined Weight: 25%.
+
+Execution Plan:
+Step 1: Update the database schema to support logging monthly data entries that feed into these quarterly targets.
+Step 2: Build the `kpiEngine.ts` utility to handle the weighted math, quarter-to-date aggregation, and 150% capping.
+Step 3: Refactor the frontend. Delete the cluttered sidebar routes and build the unified "War Room" layout using Framer Motion for the Boss health bar.
+
+Do not write the whole app at once. Start with Step 1 and Step 2 (Schema and Math Engine) and wait for my approval.

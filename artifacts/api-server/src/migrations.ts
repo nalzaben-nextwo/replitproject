@@ -51,6 +51,43 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // ── War Room: KPI monthly data entries ───────────────────────────────────
+  // Stores the actual value an employee logs for a KPI key in a given month.
+  // Targets and weights live in kpiEngine.ts; only actuals are persisted.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS kpi_entries (
+      id          SERIAL PRIMARY KEY,
+      department  TEXT        NOT NULL,               -- must match GuildConfig.id
+      kpi_key     TEXT        NOT NULL,               -- e.g. 'S1', 'AM3', 'HR2'
+      year        INTEGER     NOT NULL,
+      month       INTEGER     NOT NULL CHECK (month BETWEEN 1 AND 12),
+      actual_value NUMERIC(14,4) NOT NULL DEFAULT 0,
+      updated_by  INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+      updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (department, kpi_key, year, month)
+    )
+  `);
+
+  // ── War Room: Battle Log ──────────────────────────────────────────────────
+  // Immutable audit trail of every KPI update — powers the scrolling battle log
+  // and the exportable manager report.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS kpi_battle_log (
+      id          SERIAL PRIMARY KEY,
+      department  TEXT        NOT NULL,
+      kpi_key     TEXT        NOT NULL,
+      kpi_label   TEXT        NOT NULL,
+      old_value   NUMERIC(14,4),                      -- NULL on first entry
+      new_value   NUMERIC(14,4) NOT NULL,
+      year        INTEGER     NOT NULL,
+      month       INTEGER     NOT NULL CHECK (month BETWEEN 1 AND 12),
+      updated_by  INTEGER     REFERENCES users(id) ON DELETE SET NULL,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_kpi_battle_log_dept_year ON kpi_battle_log (department, year)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_kpi_entries_dept_year    ON kpi_entries    (department, year)`);
+
   // Spin prizes — configurable by super admin
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS spin_prizes (
