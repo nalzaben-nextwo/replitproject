@@ -212,6 +212,12 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
       employmentStatus?: string; clientName?: string | null;
     };
 
+    // Only SUPER_ADMIN can change username or email (for any user)
+    if (currentUser.role !== "SUPER_ADMIN" && (username !== undefined || email !== undefined)) {
+      res.status(403).json({ message: "Only administrators can change names or emails" });
+      return;
+    }
+
     if (currentUser.role === "MANAGER") {
       const [targetUser] = await db.select().from(usersTable).where(eq(usersTable.id, id)).limit(1);
       if (!targetUser || targetUser.departmentId !== currentUser.departmentId) {
@@ -220,7 +226,7 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
       }
       if (role) { res.status(403).json({ message: "Managers cannot change user roles" }); return; }
       if (departmentId !== undefined) { res.status(403).json({ message: "Managers cannot change department assignments" }); return; }
-      if (username || email || password) { res.status(403).json({ message: "Managers cannot change login credentials" }); return; }
+      if (password) { res.status(403).json({ message: "Managers cannot change passwords" }); return; }
     }
 
     // Build update payload

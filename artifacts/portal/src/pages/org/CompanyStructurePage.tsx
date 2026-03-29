@@ -338,8 +338,8 @@ function CreateUserModal({ departments, defaultDeptId, onClose, onSaved }: {
 }
 
 // ─── Edit User Modal ──────────────────────────────────────────────────────────
-function EditUserModal({ user, departments, onClose, onSaved }: {
-  user: OrgUser; departments: Department[]; onClose: () => void; onSaved: () => void;
+function EditUserModal({ user, departments, isAdmin, onClose, onSaved }: {
+  user: OrgUser; departments: Department[]; isAdmin: boolean; onClose: () => void; onSaved: () => void;
 }) {
   const [form, setForm] = useState({
     username: user.username, email: user.email, password: "",
@@ -354,11 +354,16 @@ function EditUserModal({ user, departments, onClose, onSaved }: {
     setBusy(true); setError("");
     try {
       const body: Record<string, unknown> = {
-        username: form.username, email: form.email, role: form.role,
+        role: form.role,
         departmentId: form.departmentId || null, avatarEmoji: form.avatarEmoji,
         employmentStatus: form.employmentStatus, clientName: form.clientName || null,
         birthday: form.birthday || null, workStartDate: form.workStartDate || null,
       };
+      // Only send name/email if the current user is SUPER_ADMIN
+      if (isAdmin) {
+        body.username = form.username;
+        body.email    = form.email;
+      }
       if (form.password) body.password = form.password;
       const res = await fetch(`${BASE}api/users/${user.id}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "include",
@@ -387,12 +392,29 @@ function EditUserModal({ user, departments, onClose, onSaved }: {
         <div className="p-5 space-y-3 max-h-[75vh] overflow-y-auto">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Name</label>
-              <input className="rpg-input text-sm" value={form.username} onChange={e => set("username", e.target.value)} />
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1">
+                Name {!isAdmin && <span className="text-[8px] text-amber-400 font-black bg-amber-500/15 border border-amber-500/30 px-1 py-0.5 rounded-full">Admin only</span>}
+              </label>
+              <input
+                className={cn("rpg-input text-sm", !isAdmin && "opacity-50 cursor-not-allowed select-none")}
+                value={form.username}
+                onChange={e => isAdmin && set("username", e.target.value)}
+                readOnly={!isAdmin}
+                title={!isAdmin ? "Only administrators can change names" : undefined}
+              />
             </div>
             <div>
-              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Email</label>
-              <input className="rpg-input text-sm" type="email" value={form.email} onChange={e => set("email", e.target.value)} />
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1">
+                Email {!isAdmin && <span className="text-[8px] text-amber-400 font-black bg-amber-500/15 border border-amber-500/30 px-1 py-0.5 rounded-full">Admin only</span>}
+              </label>
+              <input
+                className={cn("rpg-input text-sm", !isAdmin && "opacity-50 cursor-not-allowed select-none")}
+                type="email"
+                value={form.email}
+                onChange={e => isAdmin && set("email", e.target.value)}
+                readOnly={!isAdmin}
+                title={!isAdmin ? "Only administrators can change emails" : undefined}
+              />
             </div>
             <div>
               <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Role</label>
@@ -840,7 +862,7 @@ export function CompanyStructurePage() {
         {deleteDept   && <ConfirmDelete label={deleteDept.name} onClose={() => setDeleteDept(null)} onConfirm={() => doDeleteDept(deleteDept)} />}
         {assignDept   && <AssignEmployeeModal dept={assignDept} allUsers={users} onClose={() => setAssignDept(null)} onAssigned={() => { setAssignDept(null); showToast("✅ Employee assigned!"); load(); }} />}
         {createUser   && <CreateUserModal departments={departments} defaultDeptId={createUser.deptId} onClose={() => setCreateUser(null)} onSaved={() => { setCreateUser(null); showToast("✅ Employee created!"); load(); }} />}
-        {editUser     && <EditUserModal user={editUser} departments={departments} onClose={() => setEditUser(null)} onSaved={() => { setEditUser(null); showToast("✅ Saved!"); load(); }} />}
+        {editUser     && <EditUserModal user={editUser} departments={departments} isAdmin={isAdmin} onClose={() => setEditUser(null)} onSaved={() => { setEditUser(null); showToast("✅ Saved!"); load(); }} />}
         {deleteUser   && <ConfirmDelete label={deleteUser.username} onClose={() => setDeleteUser(null)} onConfirm={() => doDeleteUser(deleteUser)} />}
         {unassignUser && <ConfirmDelete label={`Remove ${unassignUser.username} from department?`} onClose={() => setUnassignUser(null)} onConfirm={() => doUnassignUser(unassignUser)} />}
       </AnimatePresence>
