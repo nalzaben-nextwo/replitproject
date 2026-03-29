@@ -14,7 +14,6 @@ import shopRouter from "./shop";
 import kpiTasksRouter from "./kpiTasks";
 import hrRouter from "./hr";
 import hrOpsRouter from "./hr-ops";
-import campaignsRouter from "./campaigns";
 
 const router: IRouter = Router();
 
@@ -33,6 +32,5 @@ router.use(shopRouter);
 router.use(kpiTasksRouter);
 router.use(hrRouter);
 router.use(hrOpsRouter);
-router.use(campaignsRouter);
 
 export default router;

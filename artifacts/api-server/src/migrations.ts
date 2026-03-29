@@ -51,55 +51,5 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
-  // Campaign Dashboard — campaign_bosses, bounties, damage_log
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS campaign_bosses (
-      id SERIAL PRIMARY KEY,
-      title TEXT NOT NULL,
-      description TEXT,
-      boss_emoji TEXT NOT NULL DEFAULT '👹',
-      department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
-      created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      status TEXT NOT NULL DEFAULT 'active',
-      current_value REAL NOT NULL DEFAULT 0,
-      due_date DATE,
-      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-    )
-  `);
-
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS bounties (
-      id SERIAL PRIMARY KEY,
-      boss_id INTEGER NOT NULL REFERENCES campaign_bosses(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      description TEXT,
-      type TEXT NOT NULL DEFAULT 'TASK',
-      assigned_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      progress_percentage INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'pending',
-      weight REAL NOT NULL DEFAULT 1.0,
-      due_date DATE,
-      manager_comment TEXT,
-      created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-      updated_at TIMESTAMP NOT NULL DEFAULT NOW()
-    )
-  `);
-
-  await db.execute(sql`
-    CREATE TABLE IF NOT EXISTS damage_log (
-      id SERIAL PRIMARY KEY,
-      bounty_id INTEGER REFERENCES bounties(id) ON DELETE CASCADE,
-      boss_id INTEGER REFERENCES campaign_bosses(id) ON DELETE CASCADE,
-      user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
-      bounty_title TEXT NOT NULL DEFAULT '',
-      progress_before INTEGER NOT NULL,
-      progress_after INTEGER NOT NULL,
-      damage_dealt REAL NOT NULL,
-      note TEXT,
-      logged_at TIMESTAMP NOT NULL DEFAULT NOW()
-    )
-  `);
-
   console.log("Migrations applied.");
 }
