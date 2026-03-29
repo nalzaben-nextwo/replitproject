@@ -21,7 +21,6 @@ import { ShopPage } from "@/pages/shop/ShopPage";
 import { HRDashboardPage } from "@/pages/hr/HRDashboardPage";
 import { HRTasksPage } from "@/pages/hr/HRTasksPage";
 import { HRKpiFrameworkPage } from "@/pages/hr/HRKpiFrameworkPage";
-import { HROpsPage } from "@/pages/hr/HROpsPage";
 import { CompanyStructurePage } from "@/pages/org/CompanyStructurePage";
 import { SpinPage } from "@/pages/spin/SpinPage";
 import { WarRoomPage } from "@/pages/war-room/WarRoomPage";
@@ -82,9 +81,6 @@ function Router() {
       </Route>
       <Route path="/hr-kpis">
         <Layout><ProtectedRoute component={HRKpiFrameworkPage} /></Layout>
-      </Route>
-      <Route path="/hr-ops">
-        <Layout><ProtectedRoute component={HROpsPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route path="/company-structure">
         <Layout><ProtectedRoute component={CompanyStructurePage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
