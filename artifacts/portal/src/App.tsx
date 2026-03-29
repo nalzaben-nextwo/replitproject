@@ -12,22 +12,18 @@ import { Register } from "@/pages/auth/Register";
 import { Verify } from "@/pages/auth/Verify";
 import { DashboardRouter } from "@/pages/dashboard/DashboardRouter";
 import { ChatPage } from "@/pages/chat/ChatPage";
-import { DocumentsPage } from "@/pages/documents/DocumentsPage";
 import { DepartmentsPage } from "@/pages/departments/DepartmentsPage";
 import { UsersPage } from "@/pages/users/UsersPage";
-import { ObjectivesPage } from "@/pages/objectives/ObjectivesPage";
 import { HypeBoardPage } from "@/pages/feed/HypeBoardPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
 import { LeaderboardPage } from "@/pages/leaderboard/LeaderboardPage";
 import { ShopPage } from "@/pages/shop/ShopPage";
-import { KpiTasksPage } from "@/pages/kpi/KpiTasksPage";
-import { WorkspacePage } from "@/pages/workspace/WorkspacePage";
 import { HRDashboardPage } from "@/pages/hr/HRDashboardPage";
 import { HRKpiFrameworkPage } from "@/pages/hr/HRKpiFrameworkPage";
-import { HRWeeklyTrackingPage } from "@/pages/hr/HRWeeklyTrackingPage";
 import { HROpsPage } from "@/pages/hr/HROpsPage";
 import { CompanyStructurePage } from "@/pages/org/CompanyStructurePage";
 import { SpinPage } from "@/pages/spin/SpinPage";
+import { WarRoomPage } from "@/pages/war-room/WarRoomPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -58,12 +54,6 @@ function Router() {
       <Route path="/chat">
         <Layout><ProtectedRoute component={ChatPage} /></Layout>
       </Route>
-      <Route path="/documents">
-        <Layout><ProtectedRoute component={DocumentsPage} /></Layout>
-      </Route>
-      <Route path="/objectives">
-        <Layout><ProtectedRoute component={ObjectivesPage} /></Layout>
-      </Route>
       <Route path="/departments">
         <Layout><ProtectedRoute component={DepartmentsPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
       </Route>
@@ -82,20 +72,11 @@ function Router() {
       <Route path="/shop">
         <Layout><ProtectedRoute component={ShopPage} /></Layout>
       </Route>
-      <Route path="/tasks">
-        <Layout><ProtectedRoute component={KpiTasksPage} /></Layout>
-      </Route>
-      <Route path="/workspace">
-        <Layout><ProtectedRoute component={WorkspacePage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
-      </Route>
       <Route path="/hr-dashboard">
         <Layout><ProtectedRoute component={HRDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route path="/hr-kpis">
         <Layout><ProtectedRoute component={HRKpiFrameworkPage} /></Layout>
-      </Route>
-      <Route path="/hr-weekly">
-        <Layout><ProtectedRoute component={HRWeeklyTrackingPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route path="/hr-ops">
         <Layout><ProtectedRoute component={HROpsPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
@@ -105,6 +86,9 @@ function Router() {
       </Route>
       <Route path="/spin">
         <Layout><ProtectedRoute component={SpinPage} /></Layout>
+      </Route>
+      <Route path="/war-room">
+        <Layout><ProtectedRoute component={WarRoomPage} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>

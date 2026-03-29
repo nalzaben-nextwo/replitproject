@@ -22,24 +22,20 @@ const SKIN_ACCENT: Record<string, string> = {
 };
 
 const NAV = [
-  { label: "Home",          emoji: "🏠", href: "/",             role: null },
-  { label: "Hype Feed",     emoji: "🔥", href: "/feed",         role: null },
-  { label: "Quest Board",   emoji: "📜", href: "/documents",    role: null },
-  { label: "Boss Fights",   emoji: "⚔️",  href: "/objectives",  role: null },
-  { label: "KPI Tasks",     emoji: "📋", href: "/tasks",        role: null },
-  { label: "Workspace",     emoji: "🏢", href: "/workspace",    role: "manage" },
-  { label: "Dept Analytics", emoji: "📊", href: "/hr-dashboard", role: "manage" },
-  { label: "KPI Framework", emoji: "📋", href: "/hr-kpis",      role: null },
-  { label: "Weekly Report", emoji: "📅", href: "/hr-weekly",    role: "manage" },
-  { label: "KPI Scorecard", emoji: "📈", href: "/hr-ops",       role: "manage" },
-  { label: "Company Structure", emoji: "🏢", href: "/company-structure", role: "admin" },
-  { label: "Daily Spin",    emoji: "🎰", href: "/spin",         role: null },
-  { label: "Loot Shop",    emoji: "🛒", href: "/shop",          role: null },
-  { label: "AI Oracle",     emoji: "🔮", href: "/chat",         role: null },
-  { label: "Rankings",      emoji: "🏆", href: "/leaderboard",  role: null },
-  { label: "Guilds",        emoji: "🏰", href: "/departments",  role: "admin" },
-  { label: "Guild Members", emoji: "👥", href: "/users",        role: "manage" },
-  { label: "Activity Log",  emoji: "📋", href: "/activity-log", role: "admin" },
+  { label: "Home",             emoji: "🏠", href: "/",                role: null },
+  { label: "Hype Feed",        emoji: "🔥", href: "/feed",            role: null },
+  { label: "⚔️ War Room",      emoji: "⚔️",  href: "/war-room",       role: null },
+  { label: "Dept Analytics",   emoji: "📊", href: "/hr-dashboard",    role: "manage" },
+  { label: "KPI Framework",    emoji: "📋", href: "/hr-kpis",         role: null },
+  { label: "KPI Scorecard",    emoji: "📈", href: "/hr-ops",          role: "manage" },
+  { label: "Company Structure",emoji: "🏢", href: "/company-structure", role: "admin" },
+  { label: "Daily Spin",       emoji: "🎰", href: "/spin",            role: null },
+  { label: "Loot Shop",        emoji: "🛒", href: "/shop",            role: null },
+  { label: "AI Oracle",        emoji: "🔮", href: "/chat",            role: null },
+  { label: "Rankings",         emoji: "🏆", href: "/leaderboard",     role: null },
+  { label: "Guilds",           emoji: "🏰", href: "/departments",     role: "admin" },
+  { label: "Guild Members",    emoji: "👥", href: "/users",           role: "manage" },
+  { label: "Activity Log",     emoji: "📋", href: "/activity-log",    role: "admin" },
 ];
 
 function XpBar({ level, xp }: { level: number; xp: number }) {
