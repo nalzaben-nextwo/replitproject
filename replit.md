@@ -61,7 +61,10 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - **Loot Shop (`/shop`)**: Shop grid with 8 seeded items (Dragon Border, Crystal Hat, Golden Aura, etc.). Buy items with Gold. Shows live gold balance. Category filters.
 - **KPI Tasks (`/tasks`)**: Task management system linked to KPI objectives. Managers create tasks and assign to employees; employees update progress via slider. KPI progress auto-recalculates as avg of all linked task percentages.
 - **Workspace (`/workspace`)**: Manager dashboard with employee cards, task review queue, inline approve/reject, + Add Task modal, and **Assign KPI** button (creates an objective directly linked to a specific employee).
-- **HR Analytics (`/hr-dashboard`)**: Real-time HR dashboard showing new hires by month, resignations, active headcount, and automatic turnover rate calculation. Includes 6-month bar chart, new hires by client pie chart, hire/resignation detail lists. Register Hire and Register Resignation modals let managers log events.
+- **HR Analytics (`/hr-dashboard`)**: Real-time HR dashboard with 2 tabs — "Analytics" (hires/resignations/turnover/charts) and "HR Tasks" (task list for onboarding/offboarding actions). Register Hire and Register Resignation auto-create HR tasks. 6-month trend chart, hire/resignation detail lists.
+- **HR Tasks (`/hr-tasks`)**: Dedicated task management for new hire onboarding and resignation offboarding. Shows pending/in-progress/done counts, filterable task list per dept/type/status. Managers can Start, Done, Reopen, and add Notes. Tasks auto-created when hire/resignation is registered.
+- **Admin Dashboard**: Shows All-Departments HR Overview (per-dept new hires, resignations, active headcount this month) + Pending HR Actions panel with inline task status management.
+- **Manager Dashboard**: Shows Dept HR Stats this month (hires, resignations, active headcount, turnover rate) + Pending HR Actions panel for their department.
 - **Gold Economy**: All users have `goldBalance` (default 100). Earn from quests + daily spin. Spend in shop. Shown prominently in sidebar.
 - **XP + Level**: `level` and `xp` on users table. XP bar shown in sidebar character card.
 - **Auth**: Email/password login with scrypt hashing, express-session, OTP email verification

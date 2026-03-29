@@ -26,6 +26,7 @@ const NAV = [
   { label: "Hype Feed",        emoji: "🔥", href: "/feed",            role: null },
   { label: "War Room",          emoji: "⚔️",  href: "/war-room",       role: null },
   { label: "Dept Analytics",   emoji: "📊", href: "/hr-dashboard",    role: "manage" },
+  { label: "HR Tasks",         emoji: "✅", href: "/hr-tasks",         role: "manage" },
   { label: "KPI Framework",    emoji: "📋", href: "/hr-kpis",         role: null },
   { label: "HR Ops Scorecard", emoji: "📈", href: "/hr-ops",          role: "manage" },
   { label: "All Depts Scorecard", emoji: "🏆", href: "/scorecard",    role: "manage" },

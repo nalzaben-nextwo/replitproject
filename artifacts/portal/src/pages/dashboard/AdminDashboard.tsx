@@ -1,8 +1,8 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
 import { useListObjectives, useListUsers, useListDepartments, useListDocuments, useGetRecognitionLeaderboard } from "@workspace/api-client-react";
 import { RPGProgressBar } from "@/components/RPGProgressBar";
-import { Loader2, TrendingUp, Shield, Users, FolderOpen, Target, BarChart3, CheckCircle, Clock, ClipboardList, ScrollText, Trophy, Cake } from "lucide-react";
+import { Loader2, TrendingUp, Shield, Users, FolderOpen, Target, BarChart3, CheckCircle, Clock, ClipboardList, ScrollText, Trophy, Cake, UserPlus, UserMinus, AlertCircle, CheckSquare, Hourglass } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +13,38 @@ const TYPE_COLORS: Record<string, string> = {
   KPI: "bg-blue-500/15 text-blue-400 border-blue-500/20",
   OKR: "bg-purple-500/15 text-purple-400 border-purple-500/20",
 };
+
+const STATUS_STYLES: Record<string, string> = {
+  PENDING: "bg-amber-500/10 text-amber-400 border-amber-500/25",
+  IN_PROGRESS: "bg-blue-500/10 text-blue-400 border-blue-500/25",
+  DONE: "bg-emerald-500/10 text-emerald-400 border-emerald-500/25",
+};
+
+interface DeptSummaryItem {
+  department: { id: number; name: string };
+  newHires: number;
+  resignations: number;
+  totalActive: number;
+  pendingHireTasks: number;
+  pendingResignTasks: number;
+}
+
+interface HRTask {
+  id: number;
+  task_type: "NEW_HIRE" | "RESIGNATION";
+  employee_name: string;
+  department_name: string | null;
+  client_name: string | null;
+  event_date: string | null;
+  status: "PENDING" | "IN_PROGRESS" | "DONE";
+  notes: string | null;
+  created_at: string;
+}
+
+function currentMonth() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+}
 
 export function AdminDashboard() {
   const { user } = useAuth();
@@ -25,6 +57,33 @@ export function AdminDashboard() {
   const { data: documents } = useListDocuments({ departmentId: deptFilter });
   const { data: leaderboard } = useGetRecognitionLeaderboard();
 
+  const [deptSummary, setDeptSummary] = useState<DeptSummaryItem[]>([]);
+  const [hrTasks, setHrTasks] = useState<HRTask[]>([]);
+  const [hrTasksLoading, setHrTasksLoading] = useState(true);
+
+  useEffect(() => {
+    const base = import.meta.env.BASE_URL;
+    const month = currentMonth();
+    Promise.all([
+      fetch(`${base}api/hr/dept-summary?month=${month}`, { credentials: "include" }),
+      fetch(`${base}api/hr/tasks`, { credentials: "include" }),
+    ]).then(async ([dRes, tRes]) => {
+      if (dRes.ok) { const d = await dRes.json(); setDeptSummary(d.departments ?? []); }
+      if (tRes.ok) setHrTasks(await tRes.json());
+    }).finally(() => setHrTasksLoading(false));
+  }, []);
+
+  async function updateTaskStatus(id: number, status: string) {
+    const base = import.meta.env.BASE_URL;
+    const res = await fetch(`${base}api/hr/tasks/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      credentials: "include", body: JSON.stringify({ status }),
+    });
+    if (res.ok) {
+      setHrTasks(prev => prev.map(t => t.id === id ? { ...t, status: status as HRTask["status"] } : t));
+    }
+  }
+
   if (objLoading) {
     return <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-primary" /></div>;
   }
@@ -35,7 +94,6 @@ export function AdminDashboard() {
   const totalCount = objectives?.length || 0;
   const completionRate = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
 
-  // Document analytics
   const allDocs = documents || [];
   const approvedDocs = allDocs.filter(d => d.status === "APPROVED");
   const draftDocs = allDocs.filter(d => d.status === "DRAFT");
@@ -44,7 +102,6 @@ export function AdminDashboard() {
   const maxDocCount = Math.max(...Object.values(docByType), 1);
   const recentDocs = [...allDocs].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5);
 
-  // Birthday celebrations: find team members with birthdays in the next 14 days
   const today = new Date();
   const todayMMDD = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const upcomingBirthdays = (allUsers || []).filter(u => {
@@ -64,6 +121,10 @@ export function AdminDashboard() {
     return ad.getTime() - bd.getTime();
   });
 
+  const pendingTasks = hrTasks.filter(t => t.status !== "DONE");
+  const totalNewHires = deptSummary.reduce((s, d) => s + d.newHires, 0);
+  const totalResigns = deptSummary.reduce((s, d) => s + d.resignations, 0);
+
   return (
     <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-700">
 
@@ -71,7 +132,6 @@ export function AdminDashboard() {
         <div className="absolute right-0 top-0 opacity-[0.04] pointer-events-none scale-150 -translate-y-1/4 translate-x-1/4">
           <BarChart3 size={400} />
         </div>
-
         <div className="relative z-10">
           <h1 className="text-4xl font-display text-white mb-2">
             Welcome, <span className="text-primary">{user?.username}</span>
@@ -80,7 +140,6 @@ export function AdminDashboard() {
             <Shield className="text-primary w-4 h-4" />
             {isAdmin ? "Super Admin" : "Manager"} &mdash; {user?.role.replace("_", " ")}
           </p>
-
           <div className="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-black/20 border border-white/[0.06] rounded-xl p-4 text-center">
               <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Active Objectives</p>
@@ -100,6 +159,109 @@ export function AdminDashboard() {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* ── All Departments HR Overview ── */}
+      <div className="rpg-panel p-6 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-lg font-display text-white flex items-center gap-2">
+            <Users size={18} className="text-primary" /> All Departments — This Month
+          </h2>
+          <div className="flex gap-4 text-xs font-bold">
+            <span className="flex items-center gap-1 text-emerald-400"><UserPlus size={13} /> {totalNewHires} New Hires</span>
+            <span className="flex items-center gap-1 text-red-400"><UserMinus size={13} /> {totalResigns} Resignations</span>
+          </div>
+        </div>
+        {deptSummary.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No department data yet.</p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {deptSummary.map(item => (
+              <div key={item.department.id} className="bg-black/20 border border-white/[0.06] rounded-xl p-4 space-y-2">
+                <p className="text-sm font-bold text-foreground truncate">{item.department.name}</p>
+                <div className="grid grid-cols-3 gap-1 text-center">
+                  <div>
+                    <p className="text-[10px] text-muted-foreground uppercase tracking-wide">Active</p>
+                    <p className="text-lg font-display text-white">{item.totalActive}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-emerald-400 uppercase tracking-wide">Hires</p>
+                    <p className="text-lg font-display text-emerald-400">{item.newHires}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] text-red-400 uppercase tracking-wide">Exits</p>
+                    <p className="text-lg font-display text-red-400">{item.resignations}</p>
+                  </div>
+                </div>
+                {(item.pendingHireTasks + item.pendingResignTasks) > 0 && (
+                  <p className="text-[10px] text-amber-400 font-bold flex items-center gap-1">
+                    <AlertCircle size={10} />
+                    {item.pendingHireTasks + item.pendingResignTasks} pending task{(item.pendingHireTasks + item.pendingResignTasks) !== 1 ? "s" : ""}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* ── Pending HR Tasks ── */}
+      <div className="rpg-panel p-6 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-lg font-display text-white flex items-center gap-2">
+            <ClipboardList size={18} className="text-amber-400" /> Pending HR Actions
+            {pendingTasks.length > 0 && (
+              <span className="ml-1 px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/25">{pendingTasks.length}</span>
+            )}
+          </h2>
+          <Link href="/hr-dashboard" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-semibold">
+            HR Dashboard →
+          </Link>
+        </div>
+
+        {hrTasksLoading ? (
+          <div className="flex justify-center py-6"><Loader2 className="w-5 h-5 animate-spin text-muted-foreground" /></div>
+        ) : pendingTasks.length === 0 ? (
+          <p className="text-muted-foreground text-sm">No pending HR actions. All clear! 🎉</p>
+        ) : (
+          <div className="space-y-2">
+            {pendingTasks.slice(0, 8).map(task => (
+              <div key={task.id} className="flex items-center gap-3 p-3 rounded-xl bg-black/20 border border-white/[0.04]">
+                <span className="text-lg">{task.task_type === "NEW_HIRE" ? "👤" : "📋"}</span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-semibold text-foreground">{task.employee_name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {task.task_type === "NEW_HIRE" ? "New Hire" : "Resignation"}
+                    {task.department_name ? ` · ${task.department_name}` : ""}
+                    {task.event_date ? ` · ${task.event_date}` : ""}
+                  </p>
+                </div>
+                <span className={cn("text-[10px] px-2 py-0.5 rounded border font-bold", STATUS_STYLES[task.status])}>
+                  {task.status.replace("_", " ")}
+                </span>
+                <div className="flex gap-1">
+                  {task.status === "PENDING" && (
+                    <button onClick={() => updateTaskStatus(task.id, "IN_PROGRESS")}
+                      className="text-[10px] px-2 py-0.5 rounded border border-blue-500/30 text-blue-400 hover:bg-blue-500/10 font-bold">
+                      Start
+                    </button>
+                  )}
+                  {task.status !== "DONE" && (
+                    <button onClick={() => updateTaskStatus(task.id, "DONE")}
+                      className="text-[10px] px-2 py-0.5 rounded border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 font-bold">
+                      Done
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+            {pendingTasks.length > 8 && (
+              <Link href="/hr-dashboard" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-semibold block text-center pt-1">
+                View all {pendingTasks.length} tasks →
+              </Link>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="grid md:grid-cols-3 gap-6">
@@ -142,7 +304,6 @@ export function AdminDashboard() {
         </Link>
       </div>
 
-      {/* Document Analytics Section */}
       <div className="grid md:grid-cols-2 gap-6">
         <div className="rpg-panel p-6 space-y-4">
           <div className="flex items-center justify-between">
@@ -151,7 +312,6 @@ export function AdminDashboard() {
             </h2>
             <span className="text-2xl font-display text-primary">{allDocs.length}</span>
           </div>
-
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="bg-emerald-500/5 border border-emerald-500/20 rounded-xl p-3 text-center">
               <p className="text-xs uppercase tracking-widest text-muted-foreground font-semibold mb-1">Approved</p>
@@ -162,7 +322,6 @@ export function AdminDashboard() {
               <p className="text-2xl font-display text-amber-400">{draftDocs.length}</p>
             </div>
           </div>
-
           <div className="space-y-3">
             {Object.entries(docByType).sort((a, b) => b[1] - a[1]).map(([type, count]) => (
               <div key={type}>
@@ -173,16 +332,11 @@ export function AdminDashboard() {
                   <span className="text-sm font-semibold text-foreground">{count}</span>
                 </div>
                 <div className="h-1.5 bg-black/30 rounded-full overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-primary/60 transition-all duration-1000"
-                    style={{ width: `${(count / maxDocCount) * 100}%` }}
-                  />
+                  <div className="h-full rounded-full bg-primary/60 transition-all duration-1000" style={{ width: `${(count / maxDocCount) * 100}%` }} />
                 </div>
               </div>
             ))}
-            {Object.keys(docByType).length === 0 && (
-              <p className="text-muted-foreground text-sm">No documents yet.</p>
-            )}
+            {Object.keys(docByType).length === 0 && <p className="text-muted-foreground text-sm">No documents yet.</p>}
           </div>
         </div>
 
@@ -195,7 +349,6 @@ export function AdminDashboard() {
               View all →
             </Link>
           </div>
-
           {recentDocs.length === 0 ? (
             <p className="text-muted-foreground text-sm">No documents yet.</p>
           ) : (
@@ -221,9 +374,7 @@ export function AdminDashboard() {
         </div>
       </div>
 
-      {/* Celebrations & Leaderboard */}
       <div className="grid md:grid-cols-2 gap-6">
-        {/* Upcoming Birthdays */}
         <div className="rpg-panel p-6 space-y-4">
           <h2 className="text-lg font-display text-white flex items-center gap-2">
             <Cake size={18} className="text-pink-400" /> Upcoming Birthdays
@@ -235,12 +386,7 @@ export function AdminDashboard() {
               {upcomingBirthdays.map(u => {
                 const isToday = u.birthday === todayMMDD;
                 return (
-                  <div key={u.id} className={cn(
-                    "flex items-center gap-3 p-3 rounded-xl border",
-                    isToday
-                      ? "bg-pink-500/10 border-pink-500/25"
-                      : "bg-black/20 border-white/[0.04]"
-                  )}>
+                  <div key={u.id} className={cn("flex items-center gap-3 p-3 rounded-xl border", isToday ? "bg-pink-500/10 border-pink-500/25" : "bg-black/20 border-white/[0.04]")}>
                     <span className="text-xl">{u.avatarEmoji}</span>
                     <div className="flex-1">
                       <p className="text-sm font-semibold text-foreground">{u.username}</p>
@@ -254,7 +400,6 @@ export function AdminDashboard() {
           )}
         </div>
 
-        {/* Mini Leaderboard */}
         <div className="rpg-panel p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-display text-white flex items-center gap-2">
@@ -289,23 +434,15 @@ export function AdminDashboard() {
       <div className="grid md:grid-cols-2 gap-8">
         <div className="space-y-4">
           <h2 className="text-2xl font-display text-white border-b border-white/[0.06] pb-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-primary" />
-            KPIs
+            <span className="w-2 h-2 rounded-full bg-primary" /> KPIs
           </h2>
-
           {kpis.length === 0 ? (
             <p className="text-muted-foreground text-sm">No KPIs tracked currently.</p>
           ) : (
             <div className="space-y-6 bg-black/15 p-6 rounded-xl border border-white/[0.04]">
               {kpis.slice(0, 5).map(kpi => (
                 <div key={kpi.id}>
-                  <RPGProgressBar
-                    current={kpi.currentValue}
-                    target={kpi.targetValue}
-                    label={kpi.title}
-                    type="health"
-                    showConfettiOnComplete={false}
-                  />
+                  <RPGProgressBar current={kpi.currentValue} target={kpi.targetValue} label={kpi.title} type="health" showConfettiOnComplete={false} />
                 </div>
               ))}
               {kpis.length > 5 && (
@@ -319,23 +456,15 @@ export function AdminDashboard() {
 
         <div className="space-y-4">
           <h2 className="text-2xl font-display text-white border-b border-white/[0.06] pb-2 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-accent" />
-            OKRs
+            <span className="w-2 h-2 rounded-full bg-accent" /> OKRs
           </h2>
-
           {okrs.length === 0 ? (
             <p className="text-muted-foreground text-sm">No OKRs tracked currently.</p>
           ) : (
             <div className="space-y-6 bg-black/15 p-6 rounded-xl border border-white/[0.04]">
               {okrs.slice(0, 5).map(okr => (
                 <div key={okr.id}>
-                  <RPGProgressBar
-                    current={okr.currentValue}
-                    target={okr.targetValue}
-                    label={okr.title}
-                    type="xp"
-                    showConfettiOnComplete={false}
-                  />
+                  <RPGProgressBar current={okr.currentValue} target={okr.targetValue} label={okr.title} type="xp" showConfettiOnComplete={false} />
                 </div>
               ))}
               {okrs.length > 5 && (

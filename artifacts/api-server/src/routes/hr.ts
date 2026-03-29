@@ -116,6 +116,21 @@ router.patch("/hr/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
       .where(eq(usersTable.id, userId))
       .returning();
 
+    // Auto-create HR task record
+    const isHire = employmentStatus === "ACTIVE" && workStartDate;
+    const isResign = employmentStatus === "RESIGNED";
+    if (isHire || isResign) {
+      const taskType = isHire ? "NEW_HIRE" : "RESIGNATION";
+      const eventDate = isHire ? String(workStartDate) : String(resignedAt || "");
+      const creatorId = (req as any).user?.id ?? null;
+      await db.execute(sql`
+        INSERT INTO hr_tasks (task_type, employee_id, employee_name, department_id, client_name, event_date, status, created_by)
+        VALUES (${taskType}, ${userId}, ${updated.username}, ${updated.departmentId ?? null},
+                ${clientName as string || null}, ${eventDate}, 'PENDING', ${creatorId})
+        ON CONFLICT DO NOTHING
+      `);
+    }
+
     res.json({
       id: updated.id,
       username: updated.username,
@@ -128,6 +143,107 @@ router.patch("/hr/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to update data" });
+  }
+});
+
+// ─── HR Tasks ────────────────────────────────────────────────────────────────
+
+// GET /hr/tasks?status=&type=&departmentId=
+router.get("/hr/tasks", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const status = req.query["status"] as string | undefined;
+    const type   = req.query["type"]   as string | undefined;
+    const deptId = req.query["departmentId"] ? Number(req.query["departmentId"]) : null;
+
+    let q = sql`
+      SELECT t.*, d.name AS department_name,
+             cb.username AS created_by_name
+      FROM hr_tasks t
+      LEFT JOIN departments d ON d.id = t.department_id
+      LEFT JOIN users cb ON cb.id = t.created_by
+      WHERE 1=1
+    `;
+    if (status)   q = sql`${q} AND t.status = ${status}`;
+    if (type)     q = sql`${q} AND t.task_type = ${type}`;
+    if (deptId)   q = sql`${q} AND t.department_id = ${deptId}`;
+    q = sql`${q} ORDER BY t.created_at DESC`;
+
+    const rows = await db.execute(q);
+    res.json((rows as any).rows ?? []);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to load HR tasks" });
+  }
+});
+
+// PATCH /hr/tasks/:id
+router.patch("/hr/tasks/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const id = Number(req.params["id"]);
+    const { status, notes } = req.body as Record<string, unknown>;
+
+    const rows = await db.execute(sql`
+      UPDATE hr_tasks
+      SET status     = COALESCE(${status as string | undefined}, status),
+          notes      = COALESCE(${notes as string | undefined}, notes),
+          updated_at = NOW()
+      WHERE id = ${id}
+      RETURNING *
+    `);
+    res.json((rows as any).rows?.[0] ?? null);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to update HR task" });
+  }
+});
+
+// GET /hr/dept-summary?month=YYYY-MM  (all departments' HR metrics)
+router.get("/hr/dept-summary", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const monthParam = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+
+    const allUsers = await db.select().from(usersTable);
+    const deptsRows = await db.execute(sql`SELECT id, name FROM departments ORDER BY name`);
+    const departments: { id: number; name: string }[] = (deptsRows as any).rows ?? [];
+
+    const summary = departments.map(dept => {
+      const deptUsers = allUsers.filter(u => u.departmentId === dept.id);
+      const newHires = deptUsers.filter(u => {
+        const mk = u.workStartDate ? u.workStartDate.slice(0, 7) : null;
+        return mk === monthParam;
+      }).length;
+      const resignations = deptUsers.filter(u => {
+        const mk = (u as any).resignedAt ? String((u as any).resignedAt).slice(0, 7) : null;
+        return mk === monthParam;
+      }).length;
+      const totalActive = deptUsers.filter(u => (u as any).employmentStatus !== "RESIGNED").length;
+      return { department: dept, newHires, resignations, totalActive };
+    });
+
+    // Also get pending HR tasks counts per dept
+    const taskRows = await db.execute(sql`
+      SELECT department_id, task_type, COUNT(*) as cnt
+      FROM hr_tasks WHERE status != 'DONE'
+      GROUP BY department_id, task_type
+    `);
+    const taskCounts: Record<number, { hires: number; resignations: number }> = {};
+    for (const row of ((taskRows as any).rows ?? [])) {
+      const did = row.department_id as number;
+      if (!taskCounts[did]) taskCounts[did] = { hires: 0, resignations: 0 };
+      if (row.task_type === "NEW_HIRE") taskCounts[did].hires = Number(row.cnt);
+      else taskCounts[did].resignations = Number(row.cnt);
+    }
+
+    const withTasks = summary.map(s => ({
+      ...s,
+      pendingHireTasks: taskCounts[s.department.id]?.hires ?? 0,
+      pendingResignTasks: taskCounts[s.department.id]?.resignations ?? 0,
+    }));
+
+    res.json({ month: monthParam, departments: withTasks });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to load dept summary" });
   }
 });
 

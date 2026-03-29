@@ -144,5 +144,32 @@ export async function runMigrations(): Promise<void> {
     ON policy_completions (user_id)
   `);
 
+  // ── HR Tasks ────────────────────────────────────────────────────────────────
+  // Auto-created when a new hire or resignation is registered.
+  // Managers can view, update status, and add notes.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS hr_tasks (
+      id            SERIAL PRIMARY KEY,
+      task_type     TEXT NOT NULL CHECK (task_type IN ('NEW_HIRE','RESIGNATION')),
+      employee_id   INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      employee_name TEXT NOT NULL,
+      department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      client_name   TEXT,
+      event_date    TEXT,
+      status        TEXT NOT NULL DEFAULT 'PENDING'
+                    CHECK (status IN ('PENDING','IN_PROGRESS','DONE')),
+      notes         TEXT,
+      created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_hr_tasks_type ON hr_tasks (task_type)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_hr_tasks_status ON hr_tasks (status)
+  `);
+
   console.log("Migrations applied.");
 }

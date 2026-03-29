@@ -5,8 +5,27 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   PieChart, Pie, Cell,
 } from "recharts";
-import { ChevronLeft, ChevronRight, X, UserPlus, UserMinus, TrendingUp, Users, RefreshCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, X, UserPlus, UserMinus, TrendingUp, Users, RefreshCw, ClipboardList, CheckSquare, Hourglass, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
+
+interface HRTask {
+  id: number;
+  task_type: "NEW_HIRE" | "RESIGNATION";
+  employee_name: string;
+  department_name: string | null;
+  client_name: string | null;
+  event_date: string | null;
+  status: "PENDING" | "IN_PROGRESS" | "DONE";
+  notes: string | null;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+const TASK_STATUS_STYLES: Record<string, string> = {
+  PENDING: "bg-amber-500/10 text-amber-400 border-amber-500/25",
+  IN_PROGRESS: "bg-blue-500/10 text-blue-400 border-blue-500/25",
+  DONE: "bg-emerald-500/10 text-emerald-400 border-emerald-500/25",
+};
 
 interface HireDetail {
   id: number; username: string; email: string;
@@ -137,6 +156,7 @@ export function HRDashboardPage() {
   const { user } = useAuth();
   const isManager = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
 
+  const [tab, setTab]                 = useState<"analytics" | "tasks">("analytics");
   const [month, setMonth]             = useState(currentMonth());
   const [metrics, setMetrics]         = useState<HRMetrics | null>(null);
   const [employees, setEmployees]     = useState<Employee[]>([]);
@@ -145,6 +165,13 @@ export function HRDashboardPage() {
   const [loading, setLoading]         = useState(true);
   const [actionModal, setActionModal] = useState<"hire" | "resign" | null>(null);
   const [toast, setToast]             = useState<string | null>(null);
+
+  const [hrTasks, setHrTasks]         = useState<HRTask[]>([]);
+  const [tasksLoading, setTasksLoading] = useState(true);
+  const [taskFilter, setTaskFilter]   = useState<"ALL" | "PENDING" | "IN_PROGRESS" | "DONE">("ALL");
+  const [taskType, setTaskType]       = useState<"ALL" | "NEW_HIRE" | "RESIGNATION">("ALL");
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
+  const [editingNotes, setEditingNotes] = useState("");
 
   function showToast(msg: string) { setToast(msg); setTimeout(() => setToast(null), 3000); }
 
@@ -164,7 +191,32 @@ export function HRDashboardPage() {
     } finally { setLoading(false); }
   }, [month, deptId]);
 
+  const loadTasks = useCallback(async () => {
+    setTasksLoading(true);
+    const params = new URLSearchParams();
+    if (deptId) params.set("departmentId", String(deptId));
+    try {
+      const res = await fetch(`${import.meta.env.BASE_URL}api/hr/tasks?${params}`, { credentials: "include" });
+      if (res.ok) setHrTasks(await res.json());
+    } finally { setTasksLoading(false); }
+  }, [deptId]);
+
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { loadTasks(); }, [loadTasks]);
+
+  async function updateTask(id: number, status: string, notes?: string) {
+    const body: Record<string, string> = { status };
+    if (notes !== undefined) body["notes"] = notes;
+    const res = await fetch(`${import.meta.env.BASE_URL}api/hr/tasks/${id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      credentials: "include", body: JSON.stringify(body),
+    });
+    if (res.ok) {
+      setHrTasks(prev => prev.map(t => t.id === id ? { ...t, status: status as HRTask["status"], notes: notes ?? t.notes } : t));
+      setEditingTaskId(null);
+      showToast("✅ Task updated");
+    }
+  }
 
   if (!isManager) {
     return (
@@ -177,6 +229,14 @@ export function HRDashboardPage() {
 
   const isCurrentMonth = month === currentMonth();
   const selectedDeptName = departments.find(d => d.id === deptId)?.name ?? null;
+
+  const filteredTasks = hrTasks.filter(t => {
+    if (taskFilter !== "ALL" && t.status !== taskFilter) return false;
+    if (taskType !== "ALL" && t.task_type !== taskType) return false;
+    return true;
+  });
+  const pendingCount = hrTasks.filter(t => t.status === "PENDING").length;
+  const inProgressCount = hrTasks.filter(t => t.status === "IN_PROGRESS").length;
 
   return (
     <div className="space-y-6">
@@ -199,6 +259,155 @@ export function HRDashboardPage() {
         </div>
       </div>
 
+      {/* Tabs */}
+      <div className="flex gap-2 border-b border-border pb-0">
+        <button
+          onClick={() => setTab("analytics")}
+          className={cn("px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 transition-colors",
+            tab === "analytics"
+              ? "border-primary text-primary bg-primary/5"
+              : "border-transparent text-muted-foreground hover:text-foreground")}
+        >
+          📈 Analytics
+        </button>
+        <button
+          onClick={() => setTab("tasks")}
+          className={cn("px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 transition-colors flex items-center gap-2",
+            tab === "tasks"
+              ? "border-amber-400 text-amber-400 bg-amber-500/5"
+              : "border-transparent text-muted-foreground hover:text-foreground")}
+        >
+          <ClipboardList size={14} /> HR Tasks
+          {(pendingCount + inProgressCount) > 0 && (
+            <span className="px-1.5 py-0.5 text-[9px] font-black rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/25">
+              {pendingCount + inProgressCount}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* ── HR Tasks Tab ── */}
+      {tab === "tasks" && (
+        <div className="space-y-4">
+          {/* Task filters */}
+          <div className="flex flex-wrap gap-2">
+            <select className="rpg-input w-auto text-sm" value={taskFilter} onChange={e => setTaskFilter(e.target.value as any)}>
+              <option value="ALL">All Statuses</option>
+              <option value="PENDING">Pending</option>
+              <option value="IN_PROGRESS">In Progress</option>
+              <option value="DONE">Done</option>
+            </select>
+            <select className="rpg-input w-auto text-sm" value={taskType} onChange={e => setTaskType(e.target.value as any)}>
+              <option value="ALL">All Types</option>
+              <option value="NEW_HIRE">New Hires</option>
+              <option value="RESIGNATION">Resignations</option>
+            </select>
+            <select className="rpg-input w-auto text-sm" value={deptId} onChange={e => setDeptId(Number(e.target.value) || "")}>
+              <option value="">All Departments</option>
+              {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </div>
+
+          {/* Task summary bar */}
+          <div className="grid grid-cols-3 gap-3">
+            <div className="roblox-card p-4 text-center">
+              <Clock size={18} className="text-amber-400 mx-auto mb-1" />
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mb-1">Pending</p>
+              <p className="text-2xl font-black text-amber-400">{hrTasks.filter(t => t.status === "PENDING").length}</p>
+            </div>
+            <div className="roblox-card p-4 text-center">
+              <Hourglass size={18} className="text-blue-400 mx-auto mb-1" />
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mb-1">In Progress</p>
+              <p className="text-2xl font-black text-blue-400">{hrTasks.filter(t => t.status === "IN_PROGRESS").length}</p>
+            </div>
+            <div className="roblox-card p-4 text-center">
+              <CheckSquare size={18} className="text-emerald-400 mx-auto mb-1" />
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground font-bold mb-1">Done</p>
+              <p className="text-2xl font-black text-emerald-400">{hrTasks.filter(t => t.status === "DONE").length}</p>
+            </div>
+          </div>
+
+          {tasksLoading ? (
+            <div className="flex justify-center py-12"><div className="text-4xl animate-bounce">📋</div></div>
+          ) : filteredTasks.length === 0 ? (
+            <div className="roblox-card p-12 text-center text-muted-foreground">
+              <p className="text-4xl mb-3">🎉</p>
+              <p className="font-black">No tasks match your filter</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredTasks.map(task => (
+                <motion.div key={task.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }}
+                  className="roblox-card p-4 space-y-3">
+                  <div className="flex items-start gap-3">
+                    <span className="text-2xl mt-0.5">{task.task_type === "NEW_HIRE" ? "👤" : "📋"}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <p className="font-black text-foreground">{task.employee_name}</p>
+                        <span className={cn("text-[10px] px-2 py-0.5 rounded border font-bold", TASK_STATUS_STYLES[task.status])}>
+                          {task.status.replace("_", " ")}
+                        </span>
+                        <span className={cn("text-[10px] px-2 py-0.5 rounded border font-bold",
+                          task.task_type === "NEW_HIRE"
+                            ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/25"
+                            : "bg-red-500/10 text-red-400 border-red-500/25")}>
+                          {task.task_type === "NEW_HIRE" ? "New Hire" : "Resignation"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        {task.department_name && <span>{task.department_name} · </span>}
+                        {task.client_name && <span>{task.client_name} · </span>}
+                        {task.event_date && <span>Date: {task.event_date}</span>}
+                      </p>
+                      {task.notes && (
+                        <p className="text-xs text-muted-foreground mt-1 italic">"{task.notes}"</p>
+                      )}
+                    </div>
+                    <div className="flex gap-1 shrink-0">
+                      {task.status === "PENDING" && (
+                        <button onClick={() => updateTask(task.id, "IN_PROGRESS")}
+                          className="text-[10px] px-2 py-1 rounded border border-blue-500/30 text-blue-400 hover:bg-blue-500/10 font-bold">
+                          Start
+                        </button>
+                      )}
+                      {task.status !== "DONE" && (
+                        <button onClick={() => updateTask(task.id, "DONE")}
+                          className="text-[10px] px-2 py-1 rounded border border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/10 font-bold">
+                          Done
+                        </button>
+                      )}
+                      {task.status === "DONE" && (
+                        <button onClick={() => updateTask(task.id, "PENDING")}
+                          className="text-[10px] px-2 py-1 rounded border border-amber-500/30 text-amber-400 hover:bg-amber-500/10 font-bold">
+                          Reopen
+                        </button>
+                      )}
+                      <button onClick={() => { setEditingTaskId(task.id); setEditingNotes(task.notes || ""); }}
+                        className="text-[10px] px-2 py-1 rounded border border-white/10 text-muted-foreground hover:text-foreground font-bold">
+                        Note
+                      </button>
+                    </div>
+                  </div>
+
+                  {editingTaskId === task.id && (
+                    <div className="flex gap-2 mt-1">
+                      <input className="rpg-input flex-1 text-xs" placeholder="Add notes..." value={editingNotes}
+                        onChange={e => setEditingNotes(e.target.value)} />
+                      <button onClick={() => updateTask(task.id, task.status, editingNotes)}
+                        className="roblox-btn roblox-btn-green text-xs px-3">Save</button>
+                      <button onClick={() => setEditingTaskId(null)}
+                        className="roblox-btn roblox-btn-ghost text-xs px-3">Cancel</button>
+                    </div>
+                  )}
+                </motion.div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── Analytics Tab ── */}
+      {tab === "analytics" && <>
       {/* Filters row: Department + Month */}
       <div className="flex flex-wrap items-center gap-3">
         {/* Department selector */}
@@ -358,6 +567,7 @@ export function HRDashboardPage() {
       ) : (
         <div className="roblox-card p-12 text-center text-muted-foreground"><p className="font-black">Failed to load metrics</p></div>
       )}
+      </>}
 
       <AnimatePresence>
         {actionModal && (
@@ -369,6 +579,7 @@ export function HRDashboardPage() {
               setActionModal(null);
               showToast(actionModal === "hire" ? "✅ New hire registered!" : "📋 Resignation recorded");
               await load();
+              await loadTasks();
             }}
           />
         )}
