@@ -12,7 +12,6 @@ import * as z from "zod";
 import { cn } from "@/lib/utils";
 import confetti from "canvas-confetti";
 import { ObjectUploader } from "@workspace/object-storage-web";
-import type { UploadResult } from "@uppy/core";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -198,19 +197,6 @@ function SubmitEvidenceModal({ doc, onClose, onSuccess }: {
 
   const pendingPathRef = React.useRef<string | null>(null);
 
-  async function handleGetUploadParams(file: { name: string; type: string }) {
-    const { uploadUrl, objectPath } = await requestUploadUrl(file.name, file.type);
-    pendingPathRef.current = objectPath;
-    return { method: "PUT" as const, url: uploadUrl };
-  }
-
-  function handleUploadComplete(result: UploadResult<Record<string, unknown>, Record<string, unknown>>) {
-    if (result.successful.length > 0 && pendingPathRef.current) {
-      setUploadedUrl(pendingPathRef.current);
-      setUploadedName(result.successful[0].name ?? "uploaded-file");
-    }
-  }
-
   async function handleSubmit() {
     setErr(null);
     setSubmitting(true);
@@ -265,8 +251,18 @@ function SubmitEvidenceModal({ doc, onClose, onSuccess }: {
           </div>
         ) : (
           <ObjectUploader
-            onGetUploadParameters={handleGetUploadParams}
-            onComplete={handleUploadComplete}
+            onGetUploadParameters={async (file) => {
+              const { uploadUrl, objectPath } = await requestUploadUrl(file.name, file.type as string);
+              pendingPathRef.current = objectPath;
+              return { method: "PUT" as const, url: uploadUrl };
+            }}
+            onComplete={(result) => {
+              const successes = result.successful ?? [];
+              if (successes.length > 0 && pendingPathRef.current) {
+                setUploadedUrl(pendingPathRef.current);
+                setUploadedName(successes[0].name ?? "uploaded-file");
+              }
+            }}
             maxFileSize={20 * 1024 * 1024}
             buttonClassName="roblox-btn roblox-btn-ghost w-full py-3 text-sm"
           >
@@ -539,11 +535,12 @@ export function DocumentsPage() {
               return { method: "PUT" as const, url: uploadUrl };
             }}
             onComplete={(result) => {
-              if (result.successful.length > 0 && pendingFormPath.current) {
+              const successes = result.successful ?? [];
+              if (successes.length > 0 && pendingFormPath.current) {
                 setFormFileUrl(pendingFormPath.current);
-                setFormFileName(result.successful[0].name ?? "document");
+                setFormFileName(successes[0].name ?? "document");
                 setValue("fileUrl", pendingFormPath.current);
-                setValue("fileName", result.successful[0].name ?? "document");
+                setValue("fileName", successes[0].name ?? "document");
               }
             }}
             maxFileSize={25 * 1024 * 1024}
