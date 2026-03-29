@@ -14,6 +14,7 @@ import shopRouter from "./shop";
 import kpiTasksRouter from "./kpiTasks";
 import hrRouter from "./hr";
 import hrOpsRouter from "./hr-ops";
+import spinRouter from "./spin";
 
 const router: IRouter = Router();
 
@@ -32,5 +33,6 @@ router.use(shopRouter);
 router.use(kpiTasksRouter);
 router.use(hrRouter);
 router.use(hrOpsRouter);
+router.use(spinRouter);
 
 export default router;

@@ -51,5 +51,33 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // Spin prizes — configurable by super admin
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS spin_prizes (
+      id SERIAL PRIMARY KEY,
+      gold INTEGER NOT NULL,
+      label TEXT NOT NULL,
+      rarity TEXT NOT NULL DEFAULT 'common',
+      color TEXT NOT NULL DEFAULT '#374151',
+      text_color TEXT NOT NULL DEFAULT '#9ca3af',
+      is_active BOOLEAN NOT NULL DEFAULT true,
+      sort_order INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+  await db.execute(sql`
+    INSERT INTO spin_prizes (gold, label, rarity, color, text_color, sort_order)
+    SELECT * FROM (VALUES
+      (10,  'Better Luck Next Time', 'common',    '#374151', '#9ca3af', 1),
+      (25,  'Pocket Change',         'common',    '#374151', '#9ca3af', 2),
+      (50,  'Lucky Find',            'common',    '#1d4ed8', '#bfdbfe', 3),
+      (75,  'Treasure Trove',        'uncommon',  '#166534', '#86efac', 4),
+      (100, 'Gold Rush!',            'uncommon',  '#0f766e', '#99f6e4', 5),
+      (150, 'Epic Loot!',            'rare',      '#7c3aed', '#e9d5ff', 6),
+      (200, 'Legendary Haul!',       'rare',      '#9d174d', '#fbcfe8', 7),
+      (300, 'JACKPOT!!!!',           'legendary', '#b45309', '#fcd34d', 8)
+    ) AS v(gold, label, rarity, color, text_color, sort_order)
+    WHERE NOT EXISTS (SELECT 1 FROM spin_prizes LIMIT 1)
+  `);
+
   console.log("Migrations applied.");
 }

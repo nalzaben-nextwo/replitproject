@@ -27,6 +27,7 @@ import { HRKpiFrameworkPage } from "@/pages/hr/HRKpiFrameworkPage";
 import { HRWeeklyTrackingPage } from "@/pages/hr/HRWeeklyTrackingPage";
 import { HROpsPage } from "@/pages/hr/HROpsPage";
 import { CompanyStructurePage } from "@/pages/org/CompanyStructurePage";
+import { SpinPage } from "@/pages/spin/SpinPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -101,6 +102,9 @@ function Router() {
       </Route>
       <Route path="/company-structure">
         <Layout><ProtectedRoute component={CompanyStructurePage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
+      </Route>
+      <Route path="/spin">
+        <Layout><ProtectedRoute component={SpinPage} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>
