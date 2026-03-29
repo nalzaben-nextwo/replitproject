@@ -1,0 +1,43 @@
+Act as a Full-Stack Developer. I have the actual 2026 production data for our company, Nextwo. 
+
+Please update our database schema and `seed.ts` script to populate the system with this exact real-world data. This data should populate the unified "Campaign Dashboard" (where Departments = Guilds, KPIs = Bosses, and Policies = Quests).
+
+Here is the exact data to seed into the database:
+
+1. GUILDS (Departments):
+- Create 3 Guilds: "Sales", "Account Management (AM)", and "HR Operations".
+
+2. QUESTS (Policies & Procedures):
+- For Sales Guild: Add Quest "Read: Sales Policy POL-SALES-001 (Lead Gen to PO)".
+- For AM Guild: Add Quest "Read: AM Policy POL-AM-001 (The 6-Pillar Roadmap)".
+- For AM Guild: Add Quest "Procedure: Client Handoff and Onboarding".
+
+3. THE BOSSES (KPIs mapped directly from 2026 Trackers):
+Please create these Bosses under their respective Guilds. Set the Boss `totalHealth` to the exact numeric targets below:
+
+**SALES GUILD BOSSES:**
+- Boss 1: "New Sales Revenue (ACV)" | Total Health (Target): 750,000 JOD
+- Boss 2: "New Logos Acquired" | Total Health (Target): 6 Logos
+- Boss 3: "Average Deal Margin" | Total Health (Target): 15 (%)
+- Boss 4: "T2 Qualified Meetings" | Total Health (Target): 60 Meetings
+- Boss 5: "Pipeline Health (Qualified Opps)" | Total Health (Target): 15 Opps
+
+**ACCOUNT MANAGEMENT (AM) GUILD BOSSES:**
+- Boss 1: "Net Revenue Retention (NRR)" | Total Health (Target): 100 (%)
+- Boss 2: "Upselling Revenue" | Total Health (Target): 325,000 JOD (per Quarter)
+- Boss 3: "Collection On Time" | Total Health (Target): 90 (%)
+- Boss 4: "Client Satisfaction Score (NPS)" | Total Health (Target): 80 (%)
+
+**HR OPERATIONS GUILD BOSSES:**
+- Boss 1: "Existing Employee Retention" | Total Health (Target): 90 (%)
+- Boss 2: "New Employee Retention (Post-Probation)" | Total Health (Target): 90 (%)
+- Boss 3: "Resignation Notification SLA" | Total Health (Target): 100 (%) (Within 2 hours)
+- Boss 4: "Timesheet Submission to Finance" | Total Health (Target): 100 (%) (By 3rd of month)
+
+4. BOUNTIES (Example Tasks linked to Bosses):
+- Under AM Boss "Collection On Time", add a Bounty: "Follow up on overdue invoices for Q1".
+- Under Sales Boss "T2 Qualified Meetings", add a Bounty: "Complete 2 Fintech segment discovery calls".
+- Under HR Boss "Timesheet Submission", add a Bounty: "Audit January timesheets for ELM and TCC".
+
+Execution:
+Please rewrite the `seed.ts` file to include all of this exact Nextwo 2026 data. Once the seed script is updated, run it so the database is populated, and let me know when the Campaign Dashboard is ready to view with this live data.

@@ -114,6 +114,9 @@ const DEPT_ICONS: Record<string, string> = {
   "Admin & Governance": "📋",
   Legal: "⚖️",
   Audit: "🔍",
+  Sales: "💼",
+  "Account Management": "🤝",
+  "HR Operations": "🛡️",
 };
 
 export function HRKpiFrameworkPage() {
