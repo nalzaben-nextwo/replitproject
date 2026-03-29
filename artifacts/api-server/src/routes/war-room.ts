@@ -173,6 +173,72 @@ router.get("/war-room/quests", requireAuth, async (req, res) => {
   }
 });
 
+// ── GET /war-room/scorecard ───────────────────────────────────────────────────
+// Returns quarterly KPI scores for ALL guilds for a given year.
+// Used by the All-Departments Scorecard page.
+router.get("/war-room/scorecard", requireAuth, async (req, res) => {
+  try {
+    const year = Number(req.query.year ?? new Date().getFullYear());
+
+    // Fetch all entries for this year across every department
+    const rows = await db.execute(sql`
+      SELECT department, kpi_key, month, CAST(actual_value AS float) AS actual_value
+      FROM kpi_entries
+      WHERE year = ${year}
+      ORDER BY month ASC
+    `);
+
+    // Group by department → kpi_key → list of {month, actual_value}
+    const byDept: Record<string, Record<string, Array<{ month: number; actual_value: number }>>> = {};
+    for (const row of rows.rows as { department: string; kpi_key: string; month: number; actual_value: number }[]) {
+      if (!byDept[row.department]) byDept[row.department] = {};
+      if (!byDept[row.department][row.kpi_key]) byDept[row.department][row.kpi_key] = [];
+      byDept[row.department][row.kpi_key].push({ month: Number(row.month), actual_value: Number(row.actual_value) });
+    }
+
+    // Calculate Q1–Q4 and YTD scores for every guild
+    const result = GUILD_CONFIGS.map(guild => {
+      const entries = byDept[guild.id] ?? {};
+      const quarters = [1, 2, 3, 4].map(q => {
+        const score = calculateGuildScore(guild.id, entries, q);
+        return {
+          quarter: q,
+          bossHealthPct: score.bossHealthPct,
+          hasData: score.kpis.some(k => k.hasData),
+          kpis: score.kpis.map(k => ({
+            key: k.config.key,
+            label: k.config.label,
+            weight: k.config.weight,
+            target: k.config.target,
+            unit: k.config.unit,
+            actual: k.actual,
+            progressPct: k.progressPct,
+            weightedScore: k.weightedScore,
+            hasData: k.hasData,
+          })),
+        };
+      });
+
+      const qtrsWithData = quarters.filter(q => q.hasData);
+      const ytdScore = qtrsWithData.length > 0
+        ? qtrsWithData.reduce((sum, q) => sum + q.bossHealthPct, 0) / qtrsWithData.length
+        : null;
+
+      return {
+        id: guild.id,
+        label: guild.label,
+        emoji: guild.emoji,
+        quarters,
+        ytdScore,
+      };
+    });
+
+    res.json({ year, guilds: result });
+  } catch (e: unknown) {
+    res.status(500).json({ message: e instanceof Error ? e.message : "Failed to load scorecard" });
+  }
+});
+
 // ── GET /war-room/export ──────────────────────────────────────────────────────
 // Manager/admin CSV export of the battle log
 router.get("/war-room/export", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {

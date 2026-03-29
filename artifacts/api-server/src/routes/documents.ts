@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, documentsTable, usersTable, type Document } from "@workspace/db";
-import { eq, and, type SQL } from "drizzle-orm";
+import { eq, and, sql, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { postAchievementToFeed } from "./feed";
 import { logActivity } from "./activityLogs";
@@ -130,6 +130,26 @@ router.post("/documents", requireAuth, async (req, res) => {
   }
 });
 
+// ── GET /documents/my-completions ────────────────────────────────────────────
+// Employee view: their own completion records across all docs.
+// IMPORTANT: Must be placed before /documents/:id to avoid routing conflict.
+router.get("/documents/my-completions", requireAuth, async (req, res) => {
+  try {
+    const userId = req.user!.id;
+    const rows = await db.execute(sql`
+      SELECT pc.id, pc.document_id, pc.status, pc.file_url, pc.file_name, pc.created_at,
+             d.title AS doc_title, d.type AS doc_type
+      FROM policy_completions pc
+      JOIN documents d ON d.id = pc.document_id
+      WHERE pc.user_id = ${userId}
+      ORDER BY pc.created_at DESC
+    `);
+    res.json(rows.rows);
+  } catch (e: unknown) {
+    res.status(500).json({ message: e instanceof Error ? e.message : "Failed to fetch" });
+  }
+});
+
 router.get("/documents/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
@@ -247,6 +267,104 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Bad request";
     res.status(400).json({ message });
+  }
+});
+
+// ── POST /documents/:id/submit-completion ────────────────────────────────────
+// Employee submits evidence of completing a policy. One record per user per doc.
+// Supply file_url + file_name (from object storage) and optional notes.
+router.post("/documents/:id/submit-completion", requireAuth, async (req, res) => {
+  try {
+    const docId = Number(req.params.id);
+    const { file_url, file_name, notes } = req.body as {
+      file_url?: string; file_name?: string; notes?: string;
+    };
+    const userId = req.user!.id;
+
+    const [doc] = await db.select().from(documentsTable).where(eq(documentsTable.id, docId)).limit(1);
+    if (!doc) { res.status(404).json({ message: "Document not found" }); return; }
+
+    // Upsert — employee can re-submit if previously rejected
+    await db.execute(sql`
+      INSERT INTO policy_completions (document_id, user_id, file_url, file_name, notes, status, created_at)
+      VALUES (${docId}, ${userId}, ${file_url ?? null}, ${file_name ?? null}, ${notes ?? null}, 'PENDING', NOW())
+      ON CONFLICT (document_id, user_id)
+      DO UPDATE SET file_url = EXCLUDED.file_url, file_name = EXCLUDED.file_name,
+                    notes = EXCLUDED.notes, status = 'PENDING', reviewed_by = NULL,
+                    reviewed_at = NULL, created_at = NOW()
+    `);
+
+    logActivity({ userId, action: "DOC_COMPLETE", entityId: docId, entityTitle: doc.title });
+    res.json({ message: "Completion submitted" });
+  } catch (e: unknown) {
+    res.status(500).json({ message: e instanceof Error ? e.message : "Failed to submit" });
+  }
+});
+
+// ── GET /documents/:id/completions ───────────────────────────────────────────
+// Manager/admin view: all employee submissions for a document.
+router.get("/documents/:id/completions", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const docId = Number(req.params.id);
+    const currentUser = req.user!;
+
+    const [doc] = await db.select().from(documentsTable).where(eq(documentsTable.id, docId)).limit(1);
+    if (!doc) { res.status(404).json({ message: "Document not found" }); return; }
+
+    if (currentUser.role === "MANAGER" && doc.departmentId !== currentUser.departmentId) {
+      res.status(403).json({ message: "Insufficient permissions" }); return;
+    }
+
+    const rows = await db.execute(sql`
+      SELECT
+        pc.id, pc.document_id, pc.user_id, pc.file_url, pc.file_name, pc.notes,
+        pc.status, pc.reviewed_by, pc.reviewed_at, pc.created_at,
+        u.username, u."avatarEmoji" AS avatar
+      FROM policy_completions pc
+      JOIN users u ON u.id = pc.user_id
+      WHERE pc.document_id = ${docId}
+      ORDER BY pc.created_at DESC
+    `);
+
+    res.json(rows.rows);
+  } catch (e: unknown) {
+    res.status(500).json({ message: e instanceof Error ? e.message : "Failed to fetch completions" });
+  }
+});
+
+// ── POST /documents/:id/completions/:cid/approve ─────────────────────────────
+router.post("/documents/:id/completions/:cid/approve", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const cid = Number(req.params.cid);
+    const reviewerId = req.user!.id;
+
+    await db.execute(sql`
+      UPDATE policy_completions
+      SET status = 'APPROVED', reviewed_by = ${reviewerId}, reviewed_at = NOW()
+      WHERE id = ${cid}
+    `);
+
+    res.json({ message: "Approved" });
+  } catch (e: unknown) {
+    res.status(500).json({ message: e instanceof Error ? e.message : "Failed to approve" });
+  }
+});
+
+// ── POST /documents/:id/completions/:cid/reject ──────────────────────────────
+router.post("/documents/:id/completions/:cid/reject", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const cid = Number(req.params.cid);
+    const reviewerId = req.user!.id;
+
+    await db.execute(sql`
+      UPDATE policy_completions
+      SET status = 'REJECTED', reviewed_by = ${reviewerId}, reviewed_at = NOW()
+      WHERE id = ${cid}
+    `);
+
+    res.json({ message: "Rejected" });
+  } catch (e: unknown) {
+    res.status(500).json({ message: e instanceof Error ? e.message : "Failed to reject" });
   }
 });
 

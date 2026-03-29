@@ -24,6 +24,7 @@ import { HROpsPage } from "@/pages/hr/HROpsPage";
 import { CompanyStructurePage } from "@/pages/org/CompanyStructurePage";
 import { SpinPage } from "@/pages/spin/SpinPage";
 import { WarRoomPage } from "@/pages/war-room/WarRoomPage";
+import { ScorecardPage } from "@/pages/kpi/ScorecardPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -89,6 +90,9 @@ function Router() {
       </Route>
       <Route path="/war-room">
         <Layout><ProtectedRoute component={WarRoomPage} /></Layout>
+      </Route>
+      <Route path="/scorecard">
+        <Layout><ProtectedRoute component={ScorecardPage} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>

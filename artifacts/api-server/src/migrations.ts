@@ -116,5 +116,33 @@ export async function runMigrations(): Promise<void> {
     WHERE NOT EXISTS (SELECT 1 FROM spin_prizes LIMIT 1)
   `);
 
+  // ── Policy Completions ────────────────────────────────────────────────────
+  // Tracks employee completion submissions (with evidence) for policy/procedure
+  // documents. Managers review and approve/reject. One record per user per doc.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS policy_completions (
+      id            SERIAL PRIMARY KEY,
+      document_id   INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+      user_id       INTEGER NOT NULL REFERENCES users(id)     ON DELETE CASCADE,
+      file_url      TEXT,
+      file_name     TEXT,
+      notes         TEXT,
+      status        TEXT NOT NULL DEFAULT 'PENDING'
+                    CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+      reviewed_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      reviewed_at   TIMESTAMPTZ,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE(document_id, user_id)
+    )
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_policy_completions_doc
+    ON policy_completions (document_id)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_policy_completions_user
+    ON policy_completions (user_id)
+  `);
+
   console.log("Migrations applied.");
 }

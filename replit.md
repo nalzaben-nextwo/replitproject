@@ -97,7 +97,7 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `/login`, `/register`, `/verify` — Auth pages
 - `/` — Dashboard (role-specific KPI/OKR view, avatar widget, streak counter)
 - `/feed` — Hype Board (achievement feed with emoji reactions)
-- `/documents` — Documents (all roles; employees submit drafts, managers approve)
+- `/documents` — Quest Board: employees submit evidence with file attachments, managers review/approve/reject completions; file upload on create/edit
 - `/objectives` — Objectives (all roles, employees see "My Objectives")
 - `/departments` — Departments (admin only)
 - `/users` — User management (admin/manager)
@@ -106,6 +106,7 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `/hr-kpis` — KPI Framework (all roles)
 - `/hr-weekly` — Weekly KPI Report (admin/manager)
 - `/hr-ops` — HR Operations Scorecard (admin/manager); 4-tab view with auto-calculated weighted scores
+- `/scorecard` — All-Departments KPI Scorecard (admin/manager); quarterly breakdown for every guild from War Room data, expandable rows per guild
 - `/company-structure` — Company Structure org chart (SUPER_ADMIN only); visual department hierarchy, add/edit/delete employees and departments
 
 ### Database Schema (PostgreSQL + Drizzle)
@@ -121,6 +122,7 @@ Internal company portal branded as **Nextwo**, transformed into a Roblox-style m
 - `shop_items` — id, name, description, cost, emoji, category, createdAt
 - `transactions` — id, userId, shopItemId, cost, createdAt
 - `kpi_tasks` — id, title, kpiId (FK→objectives), assignedUserId (FK→users), progressPercentage (int 0-100), createdAt
+- `policy_completions` — id, document_id (FK→documents), user_id (FK→users), file_url, file_name, notes, status (PENDING/APPROVED/REJECTED), reviewed_by, reviewed_at, created_at; UNIQUE(document_id, user_id)
 
 ### Gamification Constants (in `lib/db/src/schema/users.ts`)
 - `AVAILABLE_AVATARS`: 10 emoji options (🧙🦸🥷🧑‍🚀🧑‍💻🦊🐉🦄🤖🧜)
