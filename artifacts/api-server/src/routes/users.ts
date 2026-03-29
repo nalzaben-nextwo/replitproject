@@ -34,7 +34,6 @@ function formatUser(user: User) {
     xp: user.xp,
     goldBalance: user.goldBalance,
     lastSpinDate: user.lastSpinDate ?? null,
-    jobTitle: user.jobTitle ?? "",
     birthday: user.birthday ?? null,
     workStartDate: user.workStartDate ?? null,
     employmentStatus: user.employmentStatus ?? "ACTIVE",
@@ -131,8 +130,8 @@ router.get("/users", requireAuth, async (req, res) => {
 
 router.post("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
-    const { username, email, password, role, departmentId, jobTitle } = req.body as {
-      username: string; email: string; password: string; role: string; departmentId?: number; jobTitle?: string;
+    const { username, email, password, role, departmentId } = req.body as {
+      username: string; email: string; password: string; role: string; departmentId?: number;
     };
     const currentUser = req.user!;
 
@@ -163,7 +162,6 @@ router.post("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async 
       role: role as User["role"],
       departmentId: assignedDeptId ?? null,
       isVerified: true,
-      jobTitle: jobTitle ?? "",
     }).returning();
 
     res.status(201).json(formatUser(newUser));
@@ -206,11 +204,11 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     const {
       role, departmentId, isVerified,
       username, email, password,
-      avatarEmoji, jobTitle, birthday, workStartDate, employmentStatus, clientName,
+      avatarEmoji, birthday, workStartDate, employmentStatus, clientName,
     } = req.body as {
       role?: string; departmentId?: number | null; isVerified?: boolean;
       username?: string; email?: string; password?: string;
-      avatarEmoji?: string; jobTitle?: string; birthday?: string | null; workStartDate?: string | null;
+      avatarEmoji?: string; birthday?: string | null; workStartDate?: string | null;
       employmentStatus?: string; clientName?: string | null;
     };
 
@@ -231,7 +229,6 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     if (departmentId !== undefined)     updateData.departmentId = departmentId;
     if (isVerified !== undefined)       updateData.isVerified = isVerified;
     if (avatarEmoji !== undefined)      updateData.avatarEmoji = avatarEmoji;
-    if (jobTitle !== undefined)         updateData.jobTitle = jobTitle;
     if (birthday !== undefined)         updateData.birthday = birthday;
     if (workStartDate !== undefined)    updateData.workStartDate = workStartDate;
     if (employmentStatus !== undefined) updateData.employmentStatus = employmentStatus;
