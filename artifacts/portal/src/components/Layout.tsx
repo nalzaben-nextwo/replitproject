@@ -24,7 +24,7 @@ const SKIN_ACCENT: Record<string, string> = {
 const NAV = [
   { label: "Home",             emoji: "🏠", href: "/",                role: null },
   { label: "Hype Feed",        emoji: "🔥", href: "/feed",            role: null },
-  { label: "⚔️ War Room",      emoji: "⚔️",  href: "/war-room",       role: null },
+  { label: "War Room",          emoji: "⚔️",  href: "/war-room",       role: null },
   { label: "Dept Analytics",   emoji: "📊", href: "/hr-dashboard",    role: "manage" },
   { label: "KPI Framework",    emoji: "📋", href: "/hr-kpis",         role: null },
   { label: "KPI Scorecard",    emoji: "📈", href: "/hr-ops",          role: "manage" },
@@ -35,7 +35,7 @@ const NAV = [
   { label: "Rankings",         emoji: "🏆", href: "/leaderboard",     role: null },
   { label: "Guilds",           emoji: "🏰", href: "/departments",     role: "admin" },
   { label: "Guild Members",    emoji: "👥", href: "/users",           role: "manage" },
-  { label: "Activity Log",     emoji: "📋", href: "/activity-log",    role: "admin" },
+  { label: "Activity Log",     emoji: "📝", href: "/activity-log",    role: "admin" },
 ];
 
 function XpBar({ level, xp }: { level: number; xp: number }) {

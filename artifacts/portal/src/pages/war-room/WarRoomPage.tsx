@@ -154,6 +154,7 @@ function KpiInputCard({
   onSubmit,
   submitting,
   flash,
+  error,
 }: {
   kpi: KpiResult;
   selectedMonth: number;
@@ -161,9 +162,11 @@ function KpiInputCard({
   onSubmit: (value: number) => void;
   submitting: boolean;
   flash: boolean;
+  error?: string | null;
 }) {
   const [draft, setDraft] = useState(existingValue !== null ? String(existingValue) : "");
   const config = kpi.config;
+  const isEditing = existingValue !== null;
 
   // Sync draft when month changes or data reloads
   useEffect(() => {
@@ -173,10 +176,13 @@ function KpiInputCard({
   const scorePct = Math.min(kpi.progressPct, 100);
   const scoreColor = kpi.progressPct >= 100 ? "#4ade80" : kpi.progressPct >= 70 ? "#60a5fa" : kpi.progressPct >= 50 ? "#fb923c" : "#f87171";
 
+  const draftNum = parseFloat(draft);
+  const isValid = draft !== "" && Number.isFinite(draftNum) && draftNum >= 0;
+  const isChanged = !isEditing || draftNum !== existingValue;
+
   function handleSubmit() {
-    const num = parseFloat(draft);
-    if (!Number.isFinite(num) || num < 0) return;
-    onSubmit(num);
+    if (!isValid) return;
+    onSubmit(draftNum);
   }
 
   return (
@@ -195,9 +201,14 @@ function KpiInputCard({
             <div className="text-[10px] text-muted-foreground truncate mt-0.5">{config.description}</div>
           </div>
         </div>
-        <div className="shrink-0 text-right ml-3">
+        <div className="shrink-0 text-right ml-3 flex flex-col items-end gap-1">
           <div className="text-[10px] font-black text-muted-foreground uppercase">Weight</div>
           <div className="text-sm font-black text-foreground">{(config.weight * 100).toFixed(0)}%</div>
+          {isEditing && (
+            <span className="text-[9px] font-bold text-emerald-400 bg-emerald-400/10 border border-emerald-400/20 px-1.5 py-0.5 rounded-full">
+              ✓ Saved
+            </span>
+          )}
         </div>
       </div>
 
@@ -240,28 +251,42 @@ function KpiInputCard({
         />
         <button
           onClick={handleSubmit}
-          disabled={submitting || !draft || parseFloat(draft) < 0}
+          disabled={submitting || !isValid || !isChanged}
           className={cn(
             "shrink-0 flex items-center gap-1.5 text-xs font-black px-3 py-2 rounded-xl border transition-all",
             submitting
               ? "opacity-50 cursor-not-allowed text-muted-foreground border-border bg-white/5"
+              : !isValid || !isChanged
+              ? "opacity-40 cursor-not-allowed text-muted-foreground border-border bg-white/5"
+              : isEditing
+              ? "text-sky-400 border-sky-400/30 bg-sky-400/10 hover:bg-sky-400/20"
               : "text-amber-400 border-amber-400/30 bg-amber-400/10 hover:bg-amber-400/20"
           )}
         >
           <Swords size={12} />
-          {submitting ? "…" : "Strike!"}
+          {submitting ? "Saving…" : isEditing ? "Update" : "Strike!"}
         </button>
       </div>
 
       <AnimatePresence>
-        {flash && (
+        {error && (
+          <motion.div
+            className="mt-2 text-[10px] font-black text-red-400 text-center bg-red-400/10 rounded-lg px-2 py-1"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+          >
+            ⚠️ {error}
+          </motion.div>
+        )}
+        {flash && !error && (
           <motion.div
             className="mt-2 text-[10px] font-black text-amber-400 text-center"
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
           >
-            ⚔️ Damage dealt to the Boss!
+            ⚔️ {isEditing ? "Value updated!" : "Damage dealt to the Boss!"}
           </motion.div>
         )}
       </AnimatePresence>
@@ -463,6 +488,7 @@ export function WarRoomPage() {
   const [showQuests, setShowQuests] = useState(false);
   const [submitting, setSubmitting] = useState<Record<string, boolean>>({});
   const [flash, setFlash] = useState<Record<string, boolean>>({});
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
 
   // Sync selectedMonth when quarter changes
   useEffect(() => {
@@ -500,6 +526,7 @@ export function WarRoomPage() {
 
   async function handleSubmit(kpiKey: string, value: number) {
     setSubmitting(p => ({ ...p, [kpiKey]: true }));
+    setErrors(p => ({ ...p, [kpiKey]: null }));
     try {
       const res = await fetch(`${base}api/war-room/entry`, {
         method: "PUT", credentials: "include",
@@ -508,11 +535,10 @@ export function WarRoomPage() {
       });
       if (res.ok) {
         const { newScore } = await res.json();
-        setData(prev => prev ? { ...prev, score: newScore } : prev);
         setFlash(p => ({ ...p, [kpiKey]: true }));
         setTimeout(() => setFlash(p => ({ ...p, [kpiKey]: false })), 2000);
         loadLog();
-        // Update rawEntries locally
+        // Update rawEntries and score locally
         setData(prev => {
           if (!prev) return prev;
           const newRaw = { ...prev.rawEntries };
@@ -520,7 +546,15 @@ export function WarRoomPage() {
           newRaw[kpiKey] = [...existing, { month: selectedMonth, actual_value: value }];
           return { ...prev, rawEntries: newRaw, score: newScore };
         });
+      } else {
+        const body = await res.json().catch(() => ({}));
+        const msg = (body as { message?: string }).message ?? "Failed to save. Please try again.";
+        setErrors(p => ({ ...p, [kpiKey]: msg }));
+        setTimeout(() => setErrors(p => ({ ...p, [kpiKey]: null })), 5000);
       }
+    } catch {
+      setErrors(p => ({ ...p, [kpiKey]: "Network error. Please check your connection." }));
+      setTimeout(() => setErrors(p => ({ ...p, [kpiKey]: null })), 5000);
     } finally { setSubmitting(p => ({ ...p, [kpiKey]: false })); }
   }
 
@@ -535,40 +569,13 @@ export function WarRoomPage() {
   return (
     <div className="space-y-6 min-h-screen">
       {/* ── Header ── */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl text-foreground">⚔️ The War Room</h1>
           <p className="text-muted-foreground text-sm mt-1">Submit KPI data, track boss damage, and read mission briefings.</p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Guild picker */}
-          <select
-            value={guild}
-            onChange={e => setGuild(e.target.value)}
-            className="rpg-input text-sm pr-8"
-            disabled={!canManage && GUILD_IDS.length === 1}
-          >
-            {GUILD_IDS.map(g => (
-              <option key={g.id} value={g.id}>{g.emoji} {g.id}</option>
-            ))}
-          </select>
-
-          {/* Quarter picker */}
-          <select value={quarter} onChange={e => setQuarter(Number(e.target.value))} className="rpg-input text-sm">
-            {QUARTERS.map(q => <option key={q} value={q}>Q{q}</option>)}
-          </select>
-
-          {/* Year picker */}
-          <select value={year} onChange={e => setYear(Number(e.target.value))} className="rpg-input text-sm">
-            {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
-          </select>
-
-          {/* Refresh */}
-          <button onClick={() => { loadData(); loadLog(); }} className="roblox-btn roblox-btn-ghost p-2.5">
-            <RefreshCw size={14} />
-          </button>
-
           {/* Quest Board */}
           <button
             onClick={() => setShowQuests(true)}
@@ -576,29 +583,57 @@ export function WarRoomPage() {
           >
             <BookOpen size={14} /> Quests
           </button>
+
+          {/* Refresh */}
+          <button onClick={() => { loadData(); loadLog(); }} className="roblox-btn roblox-btn-ghost p-2.5" title="Refresh data">
+            <RefreshCw size={14} />
+          </button>
         </div>
       </div>
 
-      {/* ── Month selector ── */}
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-black text-muted-foreground uppercase tracking-widest">Entering data for:</span>
-        <div className="flex gap-1.5">
-          {(getQuarterMonths(quarter) as number[]).map(m => (
-            <button
-              key={m}
-              onClick={() => setSelectedMonth(m)}
-              className={cn(
-                "text-xs font-black px-3 py-1.5 rounded-xl border transition-all",
-                selectedMonth === m
-                  ? "bg-primary/20 text-primary border-primary/30"
-                  : "text-muted-foreground border-border hover:bg-white/5"
-              )}
-            >
-              {MONTHS[m]}
-            </button>
-          ))}
+      {/* ── Controls bar ── */}
+      <div className="roblox-card p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+        <div className="flex items-center gap-2 flex-1 flex-wrap">
+          <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest shrink-0">Guild:</span>
+          <select
+            value={guild}
+            onChange={e => setGuild(e.target.value)}
+            className="rpg-input text-sm"
+          >
+            {GUILD_IDS.map(g => (
+              <option key={g.id} value={g.id}>{g.emoji} {g.label}</option>
+            ))}
+          </select>
+
+          <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest shrink-0 sm:ml-2">Period:</span>
+          <select value={quarter} onChange={e => setQuarter(Number(e.target.value))} className="rpg-input text-sm">
+            {QUARTERS.map(q => <option key={q} value={q}>Q{q}</option>)}
+          </select>
+          <select value={year} onChange={e => setYear(Number(e.target.value))} className="rpg-input text-sm">
+            {YEARS.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
         </div>
-        <span className="text-xs text-muted-foreground">Q{quarter} {year}</span>
+
+        {/* Month selector */}
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-black text-muted-foreground uppercase tracking-widest shrink-0">Month:</span>
+          <div className="flex gap-1">
+            {(getQuarterMonths(quarter) as number[]).map(m => (
+              <button
+                key={m}
+                onClick={() => setSelectedMonth(m)}
+                className={cn(
+                  "text-xs font-black px-3 py-1.5 rounded-xl border transition-all",
+                  selectedMonth === m
+                    ? "bg-primary/20 text-primary border-primary/30"
+                    : "text-muted-foreground border-border hover:bg-white/5"
+                )}
+              >
+                {MONTHS[m]}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {/* ── Boss Section ── */}
@@ -634,6 +669,7 @@ export function WarRoomPage() {
                   onSubmit={val => handleSubmit(kpi.config.key, val)}
                   submitting={!!submitting[kpi.config.key]}
                   flash={!!flash[kpi.config.key]}
+                  error={errors[kpi.config.key] ?? null}
                 />
               );
             })}
