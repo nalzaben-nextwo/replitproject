@@ -22,21 +22,13 @@ const SKIN_ACCENT: Record<string, string> = {
 };
 
 const NAV = [
-  { label: "Home",             emoji: "🏠", href: "/",                role: null },
-  { label: "Hype Feed",        emoji: "🔥", href: "/feed",            role: null },
-  { label: "War Room",          emoji: "⚔️",  href: "/war-room",       role: null },
-  { label: "Dept Analytics",   emoji: "📊", href: "/hr-dashboard",    role: "manage" },
-  { label: "HR Tasks",         emoji: "✅", href: "/hr-tasks",         role: "manage" },
-  { label: "KPI Framework",    emoji: "📋", href: "/hr-kpis",         role: null },
-  { label: "Scorecard Hub",    emoji: "📊", href: "/scorecard",       role: "manage" },
-  { label: "Company Structure",emoji: "🏢", href: "/company-structure", role: "admin" },
-  { label: "Daily Spin",       emoji: "🎰", href: "/spin",            role: null },
-  { label: "Loot Shop",        emoji: "🛒", href: "/shop",            role: null },
-  { label: "AI Oracle",        emoji: "🔮", href: "/chat",            role: null },
-  { label: "Rankings",         emoji: "🏆", href: "/leaderboard",     role: null },
-  { label: "Guilds",           emoji: "🏰", href: "/departments",     role: "admin" },
-  { label: "Guild Members",    emoji: "👥", href: "/users",           role: "manage" },
-  { label: "Activity Log",     emoji: "📝", href: "/activity-log",    role: "admin" },
+  { label: "Home",          emoji: "🏠", href: "/",             role: null },
+  { label: "AI Oracle",     emoji: "🔮", href: "/chat",         role: null },
+  { label: "Daily Spin",    emoji: "🎰", href: "/spin",         role: null },
+  { label: "Loot Shop",     emoji: "🛒", href: "/shop",         role: null },
+  { label: "Guild Members", emoji: "👥", href: "/users",        role: "manage" },
+  { label: "Guilds",        emoji: "🏰", href: "/departments",  role: "admin" },
+  { label: "Activity Log",  emoji: "📝", href: "/activity-log", role: "admin" },
 ];
 
 function XpBar({ level, xp }: { level: number; xp: number }) {
@@ -115,7 +107,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
             )}
               style={{ borderColor: skinAccent, boxShadow: `0 0 20px ${skinAccent}33` }}
             >
-              {/* Edit badge */}
               <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/40 flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity">✏️</div>
 
               <div className="flex items-center gap-3">
