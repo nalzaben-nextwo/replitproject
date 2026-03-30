@@ -7,20 +7,26 @@ import "../types";
 const router: IRouter = Router();
 
 const KPI_DEFS = [
-  { id: 1, name: "Existing Employee Retention",             weight: 0.30, target: "≥90%",            targetRate: 0.90 },
-  { id: 2, name: "New Employee Retention (Post-Probation)", weight: 0.15, target: "≥90%",            targetRate: 0.90 },
-  { id: 3, name: "Resignation Notification SLA",            weight: 0.10, target: "100%",             targetRate: 1.00 },
-  { id: 4, name: "Leadership Retention",                    weight: 0.10, target: "100%",             targetRate: 1.00 },
-  { id: 5, name: "Timesheet Submission to Finance",         weight: 0.10, target: "100%",             targetRate: 1.00 },
-  { id: 6, name: "Employee Engagement Survey",              weight: 0.10, target: "≥70% response",    targetRate: 0.70 },
-  { id: 7, name: "HR Process Doc & Audit Compliance",       weight: 0.15, target: "Effective + 100%", targetRate: 1.00 },
+  { id: 1, name: "Existing Employee Retention",             weight: 0.30, target: "Q1≥97% / Q2≥95% / Q3≥92% / Q4≥90%", targetRate: 0.90 },
+  { id: 2, name: "New Employee Retention (Post-Probation)", weight: 0.15, target: "Q2≥95% / Q3≥92% / Q4≥90%",           targetRate: 0.90 },
+  { id: 3, name: "Resignation Notification SLA (2hr)",      weight: 0.10, target: "100%",                                 targetRate: 1.00 },
+  { id: 4, name: "Leadership Retention",                    weight: 0.10, target: "100%",                                 targetRate: 1.00 },
+  { id: 5, name: "Timesheet Submission to Finance",         weight: 0.10, target: "100% on-time + accurate",              targetRate: 1.00 },
+  { id: 6, name: "Employee Engagement Survey",              weight: 0.10, target: "≥70% response + deployed + plan",      targetRate: 0.70 },
+  { id: 7, name: "HR Process Doc & Audit Compliance",       weight: 0.15, target: "Q1:5 docs / Q2-Q4:9 docs + Effective", targetRate: 1.00 },
 ];
+
+// Quarter-specific retention targets (spec values)
+const RETENTION_TARGETS_1: Record<number, number> = { 1: 0.97, 2: 0.95, 3: 0.92, 4: 0.90 };
+const RETENTION_TARGETS_2: Record<number, number> = { 2: 0.95, 3: 0.92, 4: 0.90 };
 
 function rows(r: unknown): unknown[] {
   return (r as { rows?: unknown[] }).rows ?? [];
 }
 
 // ─── Score Calculation ────────────────────────────────────────────────────────
+// Returns normalized score: 1.0 = exactly on target, >1.0 = above, <1.0 = below
+// Capped at 1.5. null = no data / N/A.
 
 function calculateKpiScore(
   kpiId: number,
@@ -29,126 +35,204 @@ function calculateKpiScore(
   setup: { cohort_size: number; leadership_count: number },
   timesheetRows: Array<{ month: number; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>
 ): number | null {
+
   switch (kpiId) {
+
+    // ── KPI 1: Existing Employee Retention ──
+    // Formula: (cohort - exclusions - voluntary_resignations) / (cohort - exclusions)
+    // Quarter-specific targets: Q1=97%, Q2=95%, Q3=92%, Q4=90%
     case 1: {
       const cohort = setup.cohort_size;
       if (!cohort) return null;
-      const exclusions = Number(data["exclusions"] ?? 0);
-      const voluntary = Number(data["voluntary_resignations"] ?? 0);
-      const adjusted = cohort - exclusions;
+      const exclusions  = Number(data["exclusions"] ?? 0);
+      const voluntary   = Number(data["voluntary_resignations"] ?? 0);
+      const adjusted    = cohort - exclusions;
       if (adjusted <= 0) return null;
-      const rate = (adjusted - voluntary) / adjusted;
-      return rate / 0.90; // achievement ratio (can be > 1)
+      const actualRate  = (adjusted - voluntary) / adjusted;
+      const target      = RETENTION_TARGETS_1[quarter] ?? 0.90;
+      return Math.min(actualRate / target, 1.5);
     }
+
+    // ── KPI 2: New Employee Retention (Post-Probation) ──
+    // N/A for Q1. Formula: (passed - left) / passed
+    // Quarter targets: Q2=95%, Q3=92%, Q4=90%
     case 2: {
-      if (quarter === 1) return null; // N/A for Q1
+      if (quarter === 1) return null;
       if (data["na"]) return null;
       const passed = Number(data["passed_probation"] ?? 0);
       if (passed === 0) return null;
-      const left = Number(data["left_after_probation"] ?? 0);
-      const rate = (passed - left) / passed;
-      return rate / 0.90;
+      const left        = Number(data["left_after_probation"] ?? 0);
+      const actualRate  = (passed - left) / passed;
+      const target      = RETENTION_TARGETS_2[quarter] ?? 0.90;
+      return Math.min(actualRate / target, 1.5);
     }
+
+    // ── KPI 3: Resignation Notification SLA ──
+    // If 0 resignations → full score (1.0). Else notified/total, capped 1.5.
     case 3: {
       const total = Number(data["total_resignations"] ?? 0);
-      if (total === 0) return data["total_resignations"] !== undefined ? 1.0 : null;
+      if (data["total_resignations"] === undefined) return null;
+      if (total === 0) return 1.0;
       const notified = Number(data["notified_within_2h"] ?? 0);
-      return notified / total;
+      return Math.min(notified / total, 1.5);
     }
+
+    // ── KPI 4: Leadership Retention ──
+    // leaders_retained / leadership_count. Pending if no value yet.
     case 4: {
       const retained = data["leaders_retained"];
-      if (retained === undefined || retained === null) return null;
+      if (retained === undefined || retained === null || retained === "") return null;
       const count = setup.leadership_count || 3;
-      return Number(retained) / count;
+      if (count === 0) return 1.0;
+      return Math.min(Number(retained) / count, 1.5);
     }
+
+    // ── KPI 5: Timesheet Submission to Finance ──
+    // Quarterly roll-up: sum across all months in the quarter
+    // score = on_time_rate * 0.7 + accuracy_rate * 0.3  (spec formula)
     case 5: {
-      const months = [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 2, (quarter - 1) * 3 + 3];
-      const monthScores: number[] = [];
-      for (const m of months) {
-        const mRows = timesheetRows.filter(r => r.month === m);
-        const due = mRows.reduce((s, r) => s + r.timesheets_due, 0);
-        const submitted = mRows.reduce((s, r) => s + r.submitted_by_3rd, 0);
-        const accurate = mRows.reduce((s, r) => s + r.submitted_without_errors, 0);
-        if (due > 0) monthScores.push((submitted / due) * (accurate / due));
-      }
-      if (monthScores.length === 0) return null;
-      return monthScores.reduce((s, r) => s + r, 0) / monthScores.length;
+      const qMonths = [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 2, (quarter - 1) * 3 + 3];
+      const relevant = timesheetRows.filter(r => qMonths.includes(r.month));
+      if (relevant.length === 0) return null;
+      const totalDue       = relevant.reduce((s, r) => s + r.timesheets_due, 0);
+      if (totalDue === 0) return null;
+      const totalSubmitted = relevant.reduce((s, r) => s + r.submitted_by_3rd, 0);
+      const totalAccurate  = relevant.reduce((s, r) => s + r.submitted_without_errors, 0);
+      const onTimeRate     = totalSubmitted / totalDue;
+      const accuracyRate   = totalAccurate  / totalDue;
+      return Math.min(onTimeRate * 0.7 + accuracyRate * 0.3, 1.5);
     }
+
+    // ── KPI 6: Employee Engagement Survey ──
+    // Semi-annual: Q2 (H1 survey), Q4 (H2 survey). Q1/Q3 = N/A unless overridden.
+    // score = deployed*0.4 + min(response_rate/0.70, 1.0)*0.4 + action_plan*0.2
     case 6: {
-      if (quarter !== 2 && quarter !== 4) return null; // semi-annual
+      if (quarter !== 2 && quarter !== 4) return null;
       if (data["na"]) return null;
-      const deployed = data["deployed"] ? 1 : 0;
-      const actionPlan = data["action_plan"] ? 1 : 0;
-      const surveyed = Number(data["employees_surveyed"] ?? 0);
-      const responses = Number(data["responses"] ?? 0);
+      const deployed     = data["deployed"]     ? 1 : 0;
+      const actionPlan   = data["action_plan"]  ? 1 : 0;
+      const surveyed     = Number(data["employees_surveyed"] ?? 0);
+      const responses    = Number(data["responses"] ?? 0);
       const responseRate = surveyed > 0 ? responses / surveyed : 0;
-      const responseScore = Math.min(1, responseRate / 0.70);
-      return deployed * 0.4 + responseScore * 0.4 + actionPlan * 0.2;
+      const responseScore = Math.min(responseRate / 0.70, 1.0);
+      return Math.min(deployed * 0.4 + responseScore * 0.4 + actionPlan * 0.2, 1.5);
     }
+
+    // ── KPI 7: HR Process Documentation & Audit Compliance ──
+    // Quarter-specific formulas:
+    //   Q1: (documented/5)*0.6 + closure_rate*0.4
+    //   Q2/Q3: (documented/9)*0.6 + closure_rate*0.4
+    //   Q4: (documented/9)*0.4 + audit_rating_score*0.3 + closure_rate*0.3
+    // audit_rating_score: Effective=1.0, Satisfactory=0.7, Needs Improvement=0.3
+    // closure_rate = closed/total; if total=0, closure_rate=1.0
     case 7: {
-      const documented = Number(data["documented_processes"] ?? 0);
-      const docScore = Math.min(1, documented / 9);
-      const auditRating = data["audit_rating"] as string | undefined;
-      const ratingMap: Record<string, number> = { "Effective": 1, "Satisfactory": 0.75, "Needs Improvement": 0.5 };
-      const ratingScore = auditRating && ratingMap[auditRating] !== undefined ? ratingMap[auditRating] : null;
-      const totalFindings = data["total_findings"] !== undefined && data["total_findings"] !== null ? Number(data["total_findings"]) : null;
-      const closedFindings = data["findings_closed"] !== undefined ? Number(data["findings_closed"]) : 0;
-      if (ratingScore !== null && totalFindings !== null) {
-        const findingsScore = totalFindings === 0 ? 1 : closedFindings / totalFindings;
-        const auditScore = (ratingScore + findingsScore) / 2;
-        return (docScore + auditScore) / 2;
+      const documented     = Number(data["documented_processes"] ?? 0);
+      const totalFindings  = data["total_findings"] !== undefined && data["total_findings"] !== null
+        ? Number(data["total_findings"]) : null;
+      const closedFindings = Number(data["findings_closed"] ?? 0);
+      const closureRate    = totalFindings === null ? null : (totalFindings === 0 ? 1.0 : closedFindings / totalFindings);
+
+      const docTarget      = quarter === 1 ? 5 : 9;
+      const docScore       = Math.min(documented / docTarget, 1.0);
+
+      const auditRating    = data["audit_rating"] as string | undefined;
+      const ratingMap: Record<string, number> = { "Effective": 1.0, "Satisfactory": 0.7, "Needs Improvement": 0.3 };
+      const ratingScore    = auditRating ? (ratingMap[auditRating] ?? null) : null;
+
+      if (quarter === 4 && ratingScore !== null && closureRate !== null) {
+        return Math.min(docScore * 0.4 + ratingScore * 0.3 + closureRate * 0.3, 1.5);
       }
-      return docScore;
+      // Q1 / Q2 / Q3 (or Q4 without audit data yet)
+      if (closureRate !== null) {
+        return Math.min(docScore * 0.6 + closureRate * 0.4, 1.5);
+      }
+      // Only doc score available
+      if (documented > 0) return Math.min(docScore * 0.6, 1.5);
+      return null;
     }
+
     default:
       return null;
   }
 }
 
-// GET /hr-ops/scorecard?year=2026
+// ─── Shared scorecard builder ──────────────────────────────────────────────────
+async function buildScorecard(year: number) {
+  const [setupRows, quarterlyRows, timesheetRows] = await Promise.all([
+    db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`),
+    db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`),
+    db.execute(sql`SELECT * FROM hr_ops_timesheet WHERE year = ${year} ORDER BY month`),
+  ]);
+
+  const setup = (rows(setupRows)[0] as any) ?? { cohort_size: 0, leadership_count: 3, leadership_names: [], clients: [] };
+  const quarterly = rows(quarterlyRows) as Array<{ kpi_id: number; quarter: number; data: Record<string, unknown> }>;
+  const timesheet = rows(timesheetRows) as Array<{ month: number; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>;
+
+  const kpiScores = KPI_DEFS.map(kpi => {
+    const quarterScores: Record<number, number | null> = {};
+    for (const q of [1, 2, 3, 4]) {
+      const entry = quarterly.find(d => d.kpi_id === kpi.id && d.quarter === q);
+      const data  = (entry?.data as Record<string, unknown>) ?? {};
+      quarterScores[q] = calculateKpiScore(kpi.id, q, data, setup, timesheet);
+    }
+    const valid = Object.values(quarterScores).filter(s => s !== null) as number[];
+    const ytd   = valid.length > 0 ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
+    return { ...kpi, q1: quarterScores[1], q2: quarterScores[2], q3: quarterScores[3], q4: quarterScores[4], ytd };
+  });
+
+  // Weighted total per quarter
+  const weightedTotals: Record<string, number | null> = {};
+  for (const q of [1, 2, 3, 4]) {
+    const hasAnyData = kpiScores.some(k => (k as any)[`q${q}`] !== null);
+    if (!hasAnyData) { weightedTotals[`q${q}`] = null; continue; }
+    weightedTotals[`q${q}`] = kpiScores.reduce((s, k) => {
+      const score = (k as any)[`q${q}`] ?? 0;
+      return s + score * k.weight;
+    }, 0);
+  }
+  const validWt  = Object.values(weightedTotals).filter(s => s !== null) as number[];
+  const ytdTotal = validWt.length > 0 ? validWt.reduce((a, b) => a + b, 0) / validWt.length : null;
+
+  return { year, setup, kpiScores, weightedTotals, ytdTotal, kpiDefs: KPI_DEFS };
+}
+
+// ─── GET /hr-ops/scorecard?year=2026 ─────────────────────────────────────────
 router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
-
-    const [setupRows, quarterlyRows, timesheetRows] = await Promise.all([
-      db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`),
-      db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`),
-      db.execute(sql`SELECT * FROM hr_ops_timesheet WHERE year = ${year} ORDER BY month`),
-    ]);
-
-    const setup = (rows(setupRows)[0] as any) ?? { cohort_size: 0, leadership_count: 3, leadership_names: [], clients: [] };
-    const quarterly = rows(quarterlyRows) as Array<{ kpi_id: number; quarter: number; data: Record<string, unknown> }>;
-    const timesheet = rows(timesheetRows) as Array<{ month: number; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>;
-
-    const kpiScores = KPI_DEFS.map(kpi => {
-      const quarterScores: Record<number, number | null> = {};
-      for (const q of [1, 2, 3, 4]) {
-        const entry = quarterly.find(d => d.kpi_id === kpi.id && d.quarter === q);
-        const data = (entry?.data as Record<string, unknown>) ?? {};
-        quarterScores[q] = calculateKpiScore(kpi.id, q, data, setup, timesheet);
-      }
-      const valid = Object.values(quarterScores).filter(s => s !== null) as number[];
-      const ytd = valid.length > 0 ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
-      return { ...kpi, q1: quarterScores[1], q2: quarterScores[2], q3: quarterScores[3], q4: quarterScores[4], ytd };
-    });
-
-    // Weighted total per quarter (N/A treated as 0, matching Excel)
-    const weightedTotals: Record<string, number | null> = {};
-    for (const q of [1, 2, 3, 4]) {
-      const hasAnyData = kpiScores.some(k => (k as any)[`q${q}`] !== null);
-      if (!hasAnyData) { weightedTotals[`q${q}`] = null; continue; }
-      weightedTotals[`q${q}`] = kpiScores.reduce((s, k) => {
-        const score = (k as any)[`q${q}`] ?? 0;
-        return s + score * k.weight;
-      }, 0);
-    }
-    const validWt = Object.values(weightedTotals).filter(s => s !== null) as number[];
-    const ytdTotal = validWt.length > 0 ? validWt.reduce((a, b) => a + b, 0) / validWt.length : null;
-
-    res.json({ year, setup, kpiScores, weightedTotals, ytdTotal, kpiDefs: KPI_DEFS });
+    const data = await buildScorecard(year);
+    res.json(data);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to calculate scorecard" });
+  }
+});
+
+// ─── GET /hr-ops/kpi-snapshot?year=2026&quarter=1 ────────────────────────────
+// Lightweight endpoint for dashboard widgets — returns the current quarter's
+// KPI scores without the full quarterly breakdown.
+router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const year    = Number(req.query.year)    || 2026;
+    const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
+    const data    = await buildScorecard(year);
+
+    const qKey = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
+    const kpis = data.kpiScores.map(k => ({
+      id:             k.id,
+      name:           k.name,
+      weight:         k.weight,
+      target:         k.target,
+      score:          (k as any)[qKey] as number | null,
+      ytd:            k.ytd,
+    }));
+
+    const weightedTotal = (data.weightedTotals as any)[qKey] as number | null;
+
+    res.json({ year, quarter, kpis, weightedTotal, ytdTotal: data.ytdTotal, setup: data.setup });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to get KPI snapshot" });
   }
 });
 
@@ -166,16 +250,16 @@ router.post("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"),
   try {
     const { year = 2026, cohort_size, leadership_count, leadership_names, clients } = req.body as Record<string, unknown>;
     const lnames = JSON.stringify(leadership_names ?? []);
-    const cls = JSON.stringify(clients ?? []);
+    const cls    = JSON.stringify(clients ?? []);
     const r = await db.execute(sql`
       INSERT INTO hr_ops_setup (year, cohort_size, leadership_count, leadership_names, clients, updated_at)
       VALUES (${Number(year)}, ${Number(cohort_size) || 0}, ${Number(leadership_count) || 3}, ${lnames}::jsonb, ${cls}::jsonb, NOW())
       ON CONFLICT (year) DO UPDATE SET
-        cohort_size = EXCLUDED.cohort_size,
+        cohort_size      = EXCLUDED.cohort_size,
         leadership_count = EXCLUDED.leadership_count,
         leadership_names = EXCLUDED.leadership_names,
-        clients = EXCLUDED.clients,
-        updated_at = NOW()
+        clients          = EXCLUDED.clients,
+        updated_at       = NOW()
       RETURNING *
     `);
     res.json(rows(r)[0]);
@@ -201,7 +285,7 @@ router.post("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
       INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
       VALUES (${Number(year)}, ${Number(quarter)}, ${Number(kpi_id)}, ${dataStr}::jsonb, NOW())
       ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
-        data = EXCLUDED.data,
+        data       = EXCLUDED.data,
         updated_at = NOW()
       RETURNING *
     `);
@@ -230,10 +314,10 @@ router.post("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
         INSERT INTO hr_ops_timesheet (year, month, client, timesheets_due, submitted_by_3rd, submitted_without_errors, updated_at)
         VALUES (${year}, ${e.month}, ${e.client}, ${e.timesheets_due || 0}, ${e.submitted_by_3rd || 0}, ${e.submitted_without_errors || 0}, NOW())
         ON CONFLICT (year, month, client) DO UPDATE SET
-          timesheets_due = EXCLUDED.timesheets_due,
-          submitted_by_3rd = EXCLUDED.submitted_by_3rd,
+          timesheets_due          = EXCLUDED.timesheets_due,
+          submitted_by_3rd        = EXCLUDED.submitted_by_3rd,
           submitted_without_errors = EXCLUDED.submitted_without_errors,
-          updated_at = NOW()
+          updated_at              = NOW()
         RETURNING *
       `);
       results.push(rows(r)[0]);

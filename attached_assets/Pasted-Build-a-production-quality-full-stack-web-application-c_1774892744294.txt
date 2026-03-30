@@ -1,0 +1,276 @@
+Build a production-quality full-stack web application called “Department KPI System” that replicates and improves an Excel-based KPI tracker used for HR and other departments.
+
+Use this stack:
+- Next.js 14 with TypeScript
+- Tailwind CSS + shadcn/ui
+- Prisma ORM
+- SQLite for the first version, structured so PostgreSQL can be used later
+- Recharts for charts
+- Zod for validation
+- Server actions or API routes for business logic
+
+The app must be clean, professional, responsive, and executive-ready.
+
+BUSINESS GOAL
+Create a configurable KPI management platform where each department can maintain its own KPI scorecard using the same framework. The structure should follow four layers:
+1. Data Entry
+2. KPI Detail / Input Forms
+3. Calculation Engine
+4. Executive Scorecard Dashboard
+
+CORE REQUIREMENTS
+1. Multi-department support
+- Departments: HR, Finance, Sales, Operations, Procurement, IT, and custom departments
+- Each department has its own KPI list, weights, owners, review cycle, and dashboard
+- Admin can create department templates and clone them
+
+2. KPI configuration model
+Each KPI must support:
+- KPI name
+- KPI code
+- Department
+- Category: Financial / Customer / Process / People / Compliance / Custom
+- Description
+- Owner
+- Frequency: monthly / quarterly / semiannual / annual
+- Metric direction: higher is better / lower is better / exact target / boolean milestone / composite formula
+- Unit: %, count, days, hours, SAR, score, text
+- Baseline
+- Target
+- Warning threshold
+- Critical threshold
+- Weight
+- Status handling: actual zero, pending, not started, not applicable
+- Calculation method
+- Notes and evidence attachments
+
+3. KPI types and formula engine
+Support these KPI calculation types:
+- Percentage achievement
+- Ratio
+- SLA compliance
+- Retention rate
+- Completion rate
+- Milestone yes/no scoring
+- Weighted composite KPI
+- Manual formula builder using saved inputs
+
+Create a calculation engine that stores:
+- raw_value
+- normalized_score
+- weighted_score
+- status_color
+- interpretation_label
+
+Normalized score rules:
+- 1.0 means target met
+- less than 1.0 means below target
+- greater than 1.0 means above target
+- cap overachievement at 1.5
+- allow admin to configure the cap per KPI if needed
+
+4. Important data integrity rule
+Do NOT treat blank or future-period KPI values as zero.
+The system must clearly separate:
+- No data entered yet
+- Not applicable this quarter
+- True zero performance
+- Automatically full score when a denominator is zero and the business rule requires that
+
+5. Replicate the HR workbook logic as an initial template
+Create a built-in HR Operations template with these KPIs and weights:
+- Existing Employee Retention = 30%
+- New Employee Retention (Post-Probation) = 15%
+- Resignation Notification SLA = 10%
+- Leadership Retention = 10%
+- Timesheet Submission to Finance = 10%
+- Employee Engagement Survey = 10%
+- HR Process Documentation & Audit Compliance = 15%
+
+6. Implement these HR formulas as the first template
+A. Existing Employee Retention
+- Inputs:
+  - opening_cohort
+  - excluded_count
+  - voluntary_departures
+- actual_retention_rate = (opening_cohort - excluded_count - voluntary_departures) / (opening_cohort - excluded_count)
+- quarter targets:
+  - Q1 = 0.97
+  - Q2 = 0.95
+  - Q3 = 0.92
+  - Q4 = 0.90
+- normalized_score = min(actual_retention_rate / quarter_target, 1.5)
+
+B. New Employee Retention (Post-Probation)
+- Inputs:
+  - passed_probation_count
+  - left_after_probation_count
+- actual_retention_rate = (passed_probation_count - left_after_probation_count) / passed_probation_count
+- quarter targets:
+  - Q2 = 0.95
+  - Q3 = 0.92
+  - Q4 = 0.90
+- Q1 should display N/A, not zero
+- normalized_score = min(actual_retention_rate / quarter_target, 1.5)
+
+C. Resignation Notification SLA
+- Inputs:
+  - total_resignations
+  - notified_within_2_hours
+- if total_resignations = 0, normalized_score = 1.0
+- else actual_rate = notified_within_2_hours / total_resignations
+- normalized_score = min(actual_rate / 1.0, 1.5)
+
+D. Leadership Retention
+- Inputs:
+  - leaders_to_retain
+  - leaders_retained
+- actual_rate = leaders_retained / leaders_to_retain
+- normalized_score = min(actual_rate / 1.0, 1.5)
+- if no quarter-end value exists yet, show pending instead of 0
+
+E. Timesheet Submission to Finance
+- Input monthly detail for each month:
+  - timesheets_due
+  - submitted_by_3rd
+  - submitted_without_errors
+- quarterly on_time_rate = sum(submitted_by_3rd) / sum(timesheets_due)
+- quarterly accuracy_rate = sum(submitted_without_errors) / sum(timesheets_due)
+- quarterly normalized_score = min(on_time_rate * 0.7 + accuracy_rate * 0.3, 1.5)
+- show month table and quarterly rollup
+
+F. Employee Engagement Survey
+- Semiannual structure
+- Inputs:
+  - deployed_on_schedule (0 or 1)
+  - employees_received
+  - completed_responses
+  - action_plan_submitted_on_time (0 or 1)
+- response_rate = completed_responses / employees_received
+- normalized_score = min(deployed_on_schedule * 0.4 + min(response_rate / 0.7, 1.0) * 0.4 + action_plan_submitted_on_time * 0.2, 1.5)
+- Q2 uses H1 survey, Q4 uses H2 survey
+- Q1 and Q3 should show N/A unless manually overridden
+
+G. HR Process Documentation & Audit Compliance
+- Inputs:
+  - processes_documented
+  - audit_rating
+  - total_findings
+  - findings_closed_on_time
+- Q1 normalized_score = min((processes_documented / 5) * 0.6 + closure_rate * 0.4, 1.5)
+- Q2 normalized_score = min((processes_documented / 9) * 0.6 + closure_rate * 0.4, 1.5)
+- Q3 normalized_score = min((processes_documented / 9) * 0.6 + closure_rate * 0.4, 1.5)
+- Q4 normalized_score = min((processes_documented / 9) * 0.4 + audit_rating_score * 0.3 + closure_rate * 0.3, 1.5)
+- audit_rating_score mapping:
+  - Effective = 1.0
+  - Satisfactory = 0.7
+  - Needs Improvement = 0.3
+- if total_findings = 0, closure_rate should be treated as 1.0
+
+7. Scorecard dashboard requirements
+Create an executive dashboard with:
+- Department selector
+- Year selector
+- Quarter selector
+- KPI summary table
+- Weight, target, actual, normalized score, weighted score, status, owner, last updated
+- YTD calculation
+- Weighted total score
+- Traffic-light status using configurable thresholds
+- Trend charts by KPI and department
+- Heatmap of KPI status
+- Drill-down from scorecard into KPI details
+
+8. Status colors
+Use default logic:
+- Green = on target
+- Amber = at risk
+- Red = off track
+- Gray = no data / not applicable
+Allow admins to override thresholds per KPI.
+
+9. Data entry experience
+Build forms that feel like a modern version of Excel but are safer:
+- Quarterly forms for most KPIs
+- Monthly forms for detailed KPIs like timesheets
+- Inline validation
+- Autosave draft
+- Save as complete
+- Comments per KPI per period
+- Attach evidence documents
+
+10. Role-based access
+Include these roles:
+- Admin
+- Department Head
+- KPI Owner
+- Executive Viewer
+Admins manage templates, formulas, users, and thresholds.
+KPI Owners enter and update data.
+Executives can view dashboards and exports.
+
+11. Database design
+Create Prisma models for at least:
+- User
+- Department
+- KPI
+- KPIThreshold
+- KPIWeight
+- KPIInputPeriod
+- KPIInputValue
+- KPIResult
+- KPIComment
+- KPIAttachment
+- KPIFormulaTemplate
+- AuditLog
+
+12. Seed data
+Seed the app with:
+- HR department
+- The 7 HR KPIs above
+- 2026 calendar periods
+- Example Q1 values matching the uploaded HR workbook pattern
+
+13. UX requirements
+- Use a corporate design, light theme, strong typography, clear tables
+- The main scorecard should resemble an executive KPI tracker rather than a generic admin panel
+- Add badges for status and period completeness
+- Show tooltips explaining formula logic
+- Show a side panel with KPI definition, formula, data source, and action notes
+
+14. Exports
+Add:
+- Export scorecard to CSV
+- Print-friendly scorecard view
+- Export department summary as Excel-like table layout
+
+15. Quality requirements
+- Strong TypeScript typing
+- Reusable components
+- Clear folder structure
+- Comments only where useful
+- No dummy placeholders in the final UI
+- Handle divide-by-zero safely
+- Handle missing values safely
+- Add tests for core KPI formulas
+
+16. Pages to build
+- /login
+- /dashboard
+- /departments
+- /departments/[id]
+- /kpis
+- /kpis/[id]
+- /templates
+- /admin
+- /reports
+
+17. Final output expectation
+After building, provide:
+- Complete running app
+- Seeded HR example
+- Readme with setup steps
+- Formula documentation page
+- Sample screenshots or polished empty states
+
+Start by designing the database schema and formula engine, then build the UI and seed the HR template.

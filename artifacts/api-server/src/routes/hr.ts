@@ -249,14 +249,83 @@ router.get("/hr/dept-summary", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
 
 // ─── KPI Templates ────────────────────────────────────────────────────────────
 
+// ─── Spec-aligned HR Ops KPI seed data (7 KPIs, weights from the 2026 workbook) ─
+const HR_OPS_SEED = [
+  {
+    department: "HR Operations", role: "HR Manager", task_area: "Retention Management",
+    kpi_name: "Existing Employee Retention",
+    description: "Percentage of existing employees retained. Formula: (cohort − exclusions − voluntary) ÷ (cohort − exclusions)",
+    measurement_method: "Quarterly: actual retention rate ÷ quarter target (Q1≥97%, Q2≥95%, Q3≥92%, Q4≥90%)",
+    target: "Q1≥97% | Q2≥95% | Q3≥92% | Q4≥90%", frequency: "Quarterly", weight: 30,
+  },
+  {
+    department: "HR Operations", role: "HR Manager", task_area: "Retention Management",
+    kpi_name: "New Employee Retention (Post-Probation)",
+    description: "Percentage of new hires who pass probation and remain with the company. N/A for Q1.",
+    measurement_method: "(Passed probation − Left after probation) ÷ Passed probation. Targets: Q2≥95%, Q3≥92%, Q4≥90%",
+    target: "Q2≥95% | Q3≥92% | Q4≥90% (N/A in Q1)", frequency: "Quarterly", weight: 15,
+  },
+  {
+    department: "HR Operations", role: "HR Manager", task_area: "Compliance & SLA",
+    kpi_name: "Resignation Notification SLA (2-Hour)",
+    description: "Percentage of resignations where HRBP is notified within 2 hours of submission.",
+    measurement_method: "Notified within 2h ÷ Total resignations. 0 resignations = full score.",
+    target: "100%", frequency: "Quarterly", weight: 10,
+  },
+  {
+    department: "HR Operations", role: "HR Manager", task_area: "Retention Management",
+    kpi_name: "Leadership Retention",
+    description: "Percentage of leadership positions retained through the quarter.",
+    measurement_method: "Leaders retained ÷ Leadership count. Full score if no data at quarter-end (pending).",
+    target: "100%", frequency: "Quarterly", weight: 10,
+  },
+  {
+    department: "HR Operations", role: "HR Manager", task_area: "Payroll & Admin",
+    kpi_name: "Timesheet Submission to Finance",
+    description: "Composite of on-time submission and accuracy of timesheets sent to Finance each month.",
+    measurement_method: "On-time rate × 0.7 + Accuracy rate × 0.3. Quarterly roll-up of all three months.",
+    target: "100% on-time & accurate", frequency: "Monthly", weight: 10,
+  },
+  {
+    department: "HR Operations", role: "HR Manager", task_area: "Engagement",
+    kpi_name: "Employee Engagement Survey",
+    description: "Semi-annual engagement survey execution. Applies to Q2 (H1) and Q4 (H2) only.",
+    measurement_method: "Deployed × 0.4 + min(Response rate÷70%, 1.0) × 0.4 + Action plan × 0.2",
+    target: "Deployed + ≥70% response rate + Action plan on time", frequency: "Semiannual", weight: 10,
+  },
+  {
+    department: "HR Operations", role: "HR Manager", task_area: "Audit & Compliance",
+    kpi_name: "HR Process Documentation & Audit Compliance",
+    description: "Combination of documented HR processes, audit rating, and audit findings closure.",
+    measurement_method: "Q1: (docs÷5)×0.6+closure×0.4 | Q2–Q3: (docs÷9)×0.6+closure×0.4 | Q4: (docs÷9)×0.4+rating×0.3+closure×0.3",
+    target: "Q1: 5 processes | Q2-Q4: 9 processes + Effective audit rating", frequency: "Quarterly", weight: 15,
+  },
+];
+
 // GET /hr/kpi-templates?role=&department=
 router.get("/hr/kpi-templates", requireAuth, async (req, res) => {
   try {
-    const role = req.query["role"] as string | undefined;
+    const role       = req.query["role"]       as string | undefined;
     const department = req.query["department"] as string | undefined;
 
+    // Auto-seed the 7 HR Ops KPIs if none exist yet for "HR Operations" department
+    const countRows = await db.execute(sql`SELECT COUNT(*) as cnt FROM hr_kpi_templates WHERE department = 'HR Operations'`);
+    const cnt = Number((countRows as any).rows?.[0]?.cnt ?? 0);
+    if (cnt === 0) {
+      for (const s of HR_OPS_SEED) {
+        await db.execute(sql`
+          INSERT INTO hr_kpi_templates
+            (department, role, task_area, kpi_name, description, measurement_method, target, frequency, weight)
+          VALUES
+            (${s.department}, ${s.role}, ${s.task_area}, ${s.kpi_name},
+             ${s.description}, ${s.measurement_method}, ${s.target}, ${s.frequency}, ${s.weight})
+          ON CONFLICT DO NOTHING
+        `);
+      }
+    }
+
     let q = sql`SELECT * FROM hr_kpi_templates WHERE 1=1`;
-    if (role) q = sql`${q} AND role = ${role}`;
+    if (role)       q = sql`${q} AND role = ${role}`;
     if (department) q = sql`${q} AND department = ${department}`;
     q = sql`${q} ORDER BY department, role, id`;
 

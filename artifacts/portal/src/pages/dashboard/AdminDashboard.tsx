@@ -2,9 +2,21 @@ import React, { useEffect, useState } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
 import { useListObjectives, useListUsers, useListDepartments, useListDocuments, useGetRecognitionLeaderboard } from "@workspace/api-client-react";
 import { RPGProgressBar } from "@/components/RPGProgressBar";
-import { Loader2, TrendingUp, Shield, Users, FolderOpen, Target, BarChart3, CheckCircle, Clock, ClipboardList, ScrollText, Trophy, Cake, UserPlus, UserMinus, AlertCircle, CheckSquare, Hourglass } from "lucide-react";
+import { Loader2, TrendingUp, Shield, Users, FolderOpen, Target, BarChart3, CheckCircle, Clock, ClipboardList, ScrollText, Trophy, Cake, UserPlus, UserMinus, AlertCircle, CheckSquare, Hourglass, Activity } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
+
+interface KpiSnapshot {
+  id: number; name: string; weight: number; target: string;
+  score: number | null; ytd: number | null;
+}
+interface HRKpiSnapshotData {
+  year: number; quarter: number;
+  kpis: KpiSnapshot[];
+  weightedTotal: number | null;
+  ytdTotal: number | null;
+  setup: { cohort_size: number; leadership_count: number };
+}
 
 const TYPE_COLORS: Record<string, string> = {
   POLICY: "bg-primary/15 text-primary border-primary/20",
@@ -60,16 +72,21 @@ export function AdminDashboard() {
   const [deptSummary, setDeptSummary] = useState<DeptSummaryItem[]>([]);
   const [hrTasks, setHrTasks] = useState<HRTask[]>([]);
   const [hrTasksLoading, setHrTasksLoading] = useState(true);
+  const [hrKpiSnapshot, setHrKpiSnapshot] = useState<HRKpiSnapshotData | null>(null);
 
   useEffect(() => {
-    const base = import.meta.env.BASE_URL;
+    const base  = import.meta.env.BASE_URL;
     const month = currentMonth();
+    const year  = new Date().getFullYear();
+    const qtr   = Math.ceil((new Date().getMonth() + 1) / 3);
     Promise.all([
       fetch(`${base}api/hr/dept-summary?month=${month}`, { credentials: "include" }),
       fetch(`${base}api/hr/tasks`, { credentials: "include" }),
-    ]).then(async ([dRes, tRes]) => {
-      if (dRes.ok) { const d = await dRes.json(); setDeptSummary(d.departments ?? []); }
-      if (tRes.ok) setHrTasks(await tRes.json());
+      fetch(`${base}api/hr-ops/kpi-snapshot?year=${year}&quarter=${qtr}`, { credentials: "include" }),
+    ]).then(async ([dRes, tRes, kpiRes]) => {
+      if (dRes.ok)  { const d = await dRes.json(); setDeptSummary(d.departments ?? []); }
+      if (tRes.ok)  setHrTasks(await tRes.json());
+      if (kpiRes.ok) setHrKpiSnapshot(await kpiRes.json());
     }).finally(() => setHrTasksLoading(false));
   }, []);
 
@@ -204,6 +221,97 @@ export function AdminDashboard() {
           </div>
         )}
       </div>
+
+      {/* ── HR KPI Scorecard ── */}
+      {(isAdmin || user?.role === "MANAGER") && (
+        <div className="rpg-panel p-6 space-y-4">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <h2 className="text-lg font-display text-white flex items-center gap-2">
+              <Activity size={18} className="text-violet-400" />
+              HR KPI Scorecard
+              {hrKpiSnapshot && (
+                <span className="text-xs font-bold text-muted-foreground bg-white/5 border border-white/10 px-2 py-0.5 rounded-full">
+                  Q{hrKpiSnapshot.quarter} {hrKpiSnapshot.year}
+                </span>
+              )}
+            </h2>
+            <div className="flex items-center gap-3">
+              {hrKpiSnapshot?.weightedTotal !== null && hrKpiSnapshot?.weightedTotal !== undefined && (
+                <div className={cn("text-sm font-black px-3 py-1 rounded-full border",
+                  hrKpiSnapshot.weightedTotal >= 0.90 ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/30" :
+                  hrKpiSnapshot.weightedTotal >= 0.70 ? "text-amber-400 bg-amber-500/10 border-amber-500/30" :
+                  "text-red-400 bg-red-500/10 border-red-500/30")}>
+                  Weighted: {(hrKpiSnapshot.weightedTotal * 100).toFixed(1)}%
+                </div>
+              )}
+              <Link href="/scorecard" className="text-xs text-primary hover:text-primary/80 uppercase tracking-widest font-semibold">
+                Full Scorecard →
+              </Link>
+            </div>
+          </div>
+          {!hrKpiSnapshot ? (
+            <p className="text-muted-foreground text-sm">No KPI data yet. Enter data in the Scorecard Hub.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-white/5">
+                    <th className="text-left px-3 py-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground">KPI</th>
+                    <th className="text-center px-3 py-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Weight</th>
+                    <th className="text-left px-3 py-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground hidden md:table-cell">Target</th>
+                    <th className="text-center px-3 py-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Q{hrKpiSnapshot.quarter} Score</th>
+                    <th className="text-center px-3 py-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground">YTD</th>
+                    <th className="text-left px-3 py-2 text-[10px] font-black uppercase tracking-widest text-muted-foreground">Progress</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.03]">
+                  {hrKpiSnapshot.kpis.map(kpi => {
+                    const s = kpi.score;
+                    const pct = s !== null ? s * 100 : null;
+                    const color = pct === null ? "text-muted-foreground" : pct >= 90 ? "text-emerald-400" : pct >= 70 ? "text-amber-400" : "text-red-400";
+                    const barColor = pct === null ? "bg-white/10" : pct >= 90 ? "bg-emerald-500" : pct >= 70 ? "bg-amber-500" : "bg-red-500";
+                    const ytdPct = kpi.ytd !== null ? kpi.ytd * 100 : null;
+                    const ytdColor = ytdPct === null ? "text-muted-foreground" : ytdPct >= 90 ? "text-emerald-400" : ytdPct >= 70 ? "text-amber-400" : "text-red-400";
+                    return (
+                      <tr key={kpi.id} className="hover:bg-white/[0.015] transition-colors">
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-black bg-violet-500/15 text-violet-300 px-1.5 py-0.5 rounded font-mono shrink-0">
+                              HR{kpi.id}
+                            </span>
+                            <span className="text-xs text-foreground font-semibold line-clamp-1">{kpi.name}</span>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-center text-xs font-black text-violet-300">
+                          {(kpi.weight * 100).toFixed(0)}%
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-muted-foreground hidden md:table-cell max-w-[160px] truncate">
+                          {kpi.target}
+                        </td>
+                        <td className={cn("px-3 py-2.5 text-center text-sm font-black tabular-nums", color)}>
+                          {pct !== null ? `${pct.toFixed(1)}%` : "—"}
+                        </td>
+                        <td className={cn("px-3 py-2.5 text-center text-xs font-bold tabular-nums", ytdColor)}>
+                          {ytdPct !== null ? `${ytdPct.toFixed(1)}%` : "—"}
+                        </td>
+                        <td className="px-3 py-2.5 min-w-[100px]">
+                          <div className="h-1.5 bg-white/10 rounded-full overflow-hidden">
+                            <div className={cn("h-full rounded-full transition-all", barColor)}
+                              style={{ width: `${Math.min(pct ?? 0, 150)}%` }} />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <div className="px-3 pt-2 pb-1 text-[10px] text-muted-foreground">
+                Score = Actual ÷ Target. Green ≥90% · Amber 70–89% · Red &lt;70% · — = no data yet
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── Pending HR Tasks ── */}
       <div className="rpg-panel p-6 space-y-4">
