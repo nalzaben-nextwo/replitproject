@@ -562,9 +562,10 @@ export function EmployeeKpisPage() {
   const { user } = useAuth();
   const isAdmin   = user?.role === "SUPER_ADMIN";
   const isManager = user?.role === "MANAGER";
-  const isTeamView = isAdmin || isManager;
+  const canSeeTeam = isAdmin || isManager;
 
   const now = new Date();
+  const [tab,       setTab]       = useState<"my" | "team">("my");
   const [period,    setPeriod]    = useState("monthly");
   const [year,      setYear]      = useState(now.getFullYear());
   const [periodNum, setPeriodNum] = useState(now.getMonth() + 1);
@@ -574,6 +575,8 @@ export function EmployeeKpisPage() {
   const [loading,   setLoading]   = useState(true);
   const [editing,   setEditing]   = useState<EmployeeKpi | null | "new">(null);
   const [deleting,  setDeleting]  = useState<EmployeeKpi | null>(null);
+
+  const isTeamTab = canSeeTeam && tab === "team";
 
   // Load departments for admin filter
   useEffect(() => {
@@ -590,11 +593,14 @@ export function EmployeeKpisPage() {
       const params = new URLSearchParams({
         period, year: String(year), period_number: String(periodNum),
       });
-      if (isAdmin && deptFilter) params.set("departmentId", deptFilter);
+      // "My KPIs" tab — always scope to own entries only
+      if (!isTeamTab) params.set("userId", String(user?.id));
+      // Team tab with admin dept filter
+      if (isTeamTab && isAdmin && deptFilter) params.set("departmentId", deptFilter);
       const res = await fetch(`${API}/api/employee-kpis?${params}`, { credentials: "include" });
       if (res.ok) setKpis(await res.json());
     } finally { setLoading(false); }
-  }, [period, year, periodNum, deptFilter, isAdmin]);
+  }, [period, year, periodNum, deptFilter, isAdmin, isTeamTab, user?.id]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -609,7 +615,6 @@ export function EmployeeKpisPage() {
   }
 
   const periodLabel = PERIOD_NAMES[period]?.(periodNum) ?? `Period ${periodNum}`;
-  const myKpis = isTeamView ? kpis : kpis.filter(k => k.user_id === user?.id);
 
   return (
     <div className="space-y-5 pb-12">
@@ -617,28 +622,45 @@ export function EmployeeKpisPage() {
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl text-foreground">
-            {isTeamView
+            {isTeamTab
               ? <><span className="text-primary">Team</span> KPI Dashboard</>
               : <><span className="text-primary">My</span> KPIs</>
             }
           </h1>
           <p className="text-muted-foreground text-sm mt-1">
-            {isTeamView
-              ? "Track your department's individual performance — managers see their team only"
+            {isTeamTab
+              ? "Your department's individual performance — managers see their team only"
               : "Log and track your personal KPIs by period"}
           </p>
         </div>
-        {!isTeamView && (
+        {/* Add button always visible on My KPIs tab */}
+        {!isTeamTab && (
           <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 self-start">
             <Plus size={15} /> Add KPI
           </button>
         )}
       </div>
 
+      {/* Tab switcher — only for managers/admins */}
+      {canSeeTeam && (
+        <div className="flex rounded-xl border border-border overflow-hidden w-fit">
+          <button onClick={() => setTab("my")}
+            className={cn("px-5 py-2.5 text-sm font-black flex items-center gap-2 transition-colors",
+              tab === "my" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
+            🎯 My KPIs
+          </button>
+          <button onClick={() => setTab("team")}
+            className={cn("px-5 py-2.5 text-sm font-black flex items-center gap-2 transition-colors border-l border-border",
+              tab === "team" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
+            👥 Team Dashboard
+          </button>
+        </div>
+      )}
+
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-3">
         <PeriodSelector period={period} year={year} periodNum={periodNum} onChange={changePeriod} />
-        {isAdmin && depts.length > 0 && (
+        {isTeamTab && isAdmin && depts.length > 0 && (
           <select className="rpg-input text-sm py-2" value={deptFilter} onChange={e => setDeptFilter(e.target.value)}>
             <option value="">All Departments</option>
             {depts.map(d => <option key={d.id} value={String(d.id)}>{d.name}</option>)}
@@ -658,17 +680,17 @@ export function EmployeeKpisPage() {
       {/* Content */}
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
-      ) : isTeamView ? (
+      ) : isTeamTab ? (
         <TeamView
           kpis={kpis}
-          canEdit={isAdmin || isManager}
+          canEdit={canSeeTeam}
           period={period} year={year} periodNum={periodNum}
           onEdit={setEditing}
           onDelete={setDeleting}
         />
       ) : (
         <div className="space-y-4">
-          {myKpis.length === 0 ? (
+          {kpis.length === 0 ? (
             <div className="roblox-card py-16 text-center">
               <div className="text-4xl mb-3">🎯</div>
               <p className="font-black text-muted-foreground">No KPIs for {periodLabel} {year}</p>
@@ -684,7 +706,7 @@ export function EmployeeKpisPage() {
                   <Plus size={13} /> Add KPI
                 </button>
               </div>
-              <KpiTable kpis={myKpis} canEdit onEdit={setEditing} onDelete={setDeleting} />
+              <KpiTable kpis={kpis} canEdit onEdit={setEditing} onDelete={setDeleting} />
             </div>
           )}
         </div>
