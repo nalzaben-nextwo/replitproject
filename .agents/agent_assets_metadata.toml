@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "MbwcSxqigfRs8hzTOytap"
+uri = "file://Nextwo_Portal_User_Manual.md"
+type = "text"
+title = "Nextwo Portal — Full User Manual"
