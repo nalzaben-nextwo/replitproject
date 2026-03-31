@@ -13,6 +13,8 @@ import { Verify } from "@/pages/auth/Verify";
 import { DashboardPage } from "@/pages/dashboard/DashboardPage";
 import { ChatPage } from "@/pages/chat/ChatPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
+import { UsersPage } from "@/pages/users/UsersPage";
+import { DepartmentsPage } from "@/pages/departments/DepartmentsPage";
 import { ShopPage } from "@/pages/shop/ShopPage";
 import { SpinPage } from "@/pages/spin/SpinPage";
 import { useEffect } from "react";
@@ -44,6 +46,12 @@ function Router() {
       </Route>
       <Route path="/chat">
         <Layout><ProtectedRoute component={ChatPage} /></Layout>
+      </Route>
+      <Route path="/users">
+        <Layout><ProtectedRoute component={UsersPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
+      </Route>
+      <Route path="/departments">
+        <Layout><ProtectedRoute component={DepartmentsPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
       </Route>
       <Route path="/activity-log">
         <Layout><ProtectedRoute component={ActivityLogPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>

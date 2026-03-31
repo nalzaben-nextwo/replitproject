@@ -26,6 +26,8 @@ const NAV = [
   { label: "AI Oracle",     emoji: "🔮", href: "/chat",         role: null },
   { label: "Daily Spin",    emoji: "🎰", href: "/spin",         role: null },
   { label: "Loot Shop",     emoji: "🛒", href: "/shop",         role: null },
+  { label: "Users",         emoji: "👥", href: "/users",        role: "admin" },
+  { label: "Departments",   emoji: "🏢", href: "/departments",  role: "admin" },
   { label: "Activity Log",  emoji: "📝", href: "/activity-log", role: "admin" },
 ];
 
