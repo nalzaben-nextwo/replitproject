@@ -1,0 +1,711 @@
+import React, { useState, useEffect, useCallback } from "react";
+import { useAuth } from "@/hooks/use-auth-context";
+import { Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp, Target, TrendingUp, AlertTriangle, Users } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const API = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+// ─── Types ────────────────────────────────────────────────────────────────────
+interface EmployeeKpi {
+  id: number;
+  user_id: number;
+  username: string;
+  email: string;
+  avatar_emoji: string;
+  department_name: string | null;
+  title: string;
+  category: string;
+  unit: string;
+  target: number;
+  actual: number | null;
+  weight: number;
+  period: "weekly" | "monthly" | "quarterly";
+  year: number;
+  period_number: number;
+  notes: string;
+  status: "ON_TRACK" | "AT_RISK" | "ACHIEVED" | "MISSED" | "NA";
+  created_at: string;
+}
+
+interface Dept { id: number; name: string; }
+
+const CATEGORIES = ["Recruitment", "Training", "Compliance", "Performance", "Operations", "HR Process", "Client Services", "Administration", "Other"];
+const UNITS      = ["%", "Days", "Hours", "Count", "Rating (1-5)", "Score (0-100)", "JOD", "Number"];
+const PERIODS    = [
+  { value: "weekly",    label: "Weekly",    short: "W" },
+  { value: "monthly",   label: "Monthly",   short: "M" },
+  { value: "quarterly", label: "Quarterly", short: "Q" },
+];
+const STATUSES: Record<string, { label: string; color: string; bg: string; border: string }> = {
+  ON_TRACK: { label: "On Track",  color: "#60a5fa", bg: "#60a5fa15", border: "#60a5fa40" },
+  AT_RISK:  { label: "At Risk",   color: "#fb923c", bg: "#fb923c15", border: "#fb923c40" },
+  ACHIEVED: { label: "Achieved",  color: "#4ade80", bg: "#4ade8015", border: "#4ade8040" },
+  MISSED:   { label: "Missed",    color: "#f87171", bg: "#f8717115", border: "#f8717140" },
+  NA:       { label: "N/A",       color: "#94a3b8", bg: "#94a3b815", border: "#94a3b840" },
+};
+
+function achievement(kpi: EmployeeKpi): number | null {
+  if (kpi.status === "NA" || kpi.actual === null || kpi.actual === undefined) return null;
+  if (!kpi.target || kpi.target === 0) return null;
+  return Math.round((Number(kpi.actual) / Number(kpi.target)) * 100);
+}
+
+function weightedScore(kpis: EmployeeKpi[]): number | null {
+  const valid = kpis.filter(k => k.status !== "NA" && k.actual !== null && k.target > 0);
+  if (!valid.length) return null;
+  const totalWeight = valid.reduce((s, k) => s + Number(k.weight), 0);
+  if (!totalWeight) return null;
+  const weighted = valid.reduce((s, k) => {
+    const pct = Math.round((Number(k.actual!) / Number(k.target)) * 100);
+    return s + pct * Number(k.weight);
+  }, 0);
+  return Math.round(weighted / totalWeight);
+}
+
+function StatusBadge({ status }: { status: string }) {
+  const s = STATUSES[status] ?? STATUSES.NA;
+  return (
+    <span className="text-[9px] font-black px-2 py-0.5 rounded-full border"
+      style={{ color: s.color, background: s.bg, borderColor: s.border }}>
+      {s.label}
+    </span>
+  );
+}
+
+function ScoreChip({ pct }: { pct: number | null }) {
+  if (pct === null) return <span className="text-xs text-muted-foreground font-mono">—</span>;
+  const color = pct >= 100 ? "#4ade80" : pct >= 85 ? "#60a5fa" : pct >= 70 ? "#fb923c" : "#f87171";
+  return (
+    <span className="text-xs font-black font-mono" style={{ color }}>{pct}%</span>
+  );
+}
+
+const PERIOD_NAMES: Record<string, (n: number) => string> = {
+  weekly:    n => `Week ${n}`,
+  monthly:   n => ["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][n] ?? `Month ${n}`,
+  quarterly: n => `Q${n}`,
+};
+
+// ─── KPI Form Modal ───────────────────────────────────────────────────────────
+interface KpiFormData {
+  title: string; category: string; unit: string; target: string; actual: string;
+  weight: string; period: string; year: string; period_number: string; notes: string; status: string;
+}
+
+function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSaved }: {
+  kpi?: EmployeeKpi; defaultPeriod: string; defaultYear: number; defaultPNum: number;
+  onClose: () => void; onSaved: () => void;
+}) {
+  const isNew = !kpi;
+  const [form, setForm] = useState<KpiFormData>({
+    title:         kpi?.title ?? "",
+    category:      kpi?.category ?? "Performance",
+    unit:          kpi?.unit ?? "%",
+    target:        kpi?.target !== undefined ? String(kpi.target) : "100",
+    actual:        kpi?.actual !== null && kpi?.actual !== undefined ? String(kpi.actual) : "",
+    weight:        kpi?.weight !== undefined ? String(kpi.weight) : "0",
+    period:        kpi?.period ?? defaultPeriod,
+    year:          kpi?.year !== undefined ? String(kpi.year) : String(defaultYear),
+    period_number: kpi?.period_number !== undefined ? String(kpi.period_number) : String(defaultPNum),
+    notes:         kpi?.notes ?? "",
+    status:        kpi?.status ?? "ON_TRACK",
+  });
+  const [busy, setBusy]   = useState(false);
+  const [error, setError] = useState("");
+  const set = (k: keyof KpiFormData, v: string) => setForm(f => ({ ...f, [k]: v }));
+
+  // Auto-suggest status from actual vs target
+  function autoStatus() {
+    const a = Number(form.actual); const t = Number(form.target);
+    if (!form.actual || !t) return;
+    const pct = (a / t) * 100;
+    if (pct >= 100) set("status", "ACHIEVED");
+    else if (pct >= 85) set("status", "ON_TRACK");
+    else if (pct >= 70) set("status", "AT_RISK");
+    else set("status", "MISSED");
+  }
+
+  const maxPNum = form.period === "weekly" ? 52 : form.period === "monthly" ? 12 : 4;
+
+  async function submit() {
+    if (!form.title.trim()) return setError("KPI title is required");
+    setBusy(true); setError("");
+    try {
+      const body = {
+        title: form.title.trim(),
+        category: form.category, unit: form.unit,
+        target: Number(form.target),
+        actual: form.actual !== "" ? Number(form.actual) : null,
+        weight: Number(form.weight),
+        period: form.period, year: Number(form.year),
+        period_number: Number(form.period_number),
+        notes: form.notes, status: form.status,
+      };
+      const url    = isNew ? `${API}/api/employee-kpis` : `${API}/api/employee-kpis/${kpi!.id}`;
+      const method = isNew ? "POST" : "PATCH";
+      const res = await fetch(url, {
+        method, credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) { const d = await res.json(); setError(d.message ?? "Failed"); return; }
+      onSaved();
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="roblox-card w-full max-w-lg z-10 flex flex-col max-h-[90vh] overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+          <h2 className="font-black text-base">{isNew ? "🎯 Add KPI" : "✏️ Edit KPI"}</h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
+        </div>
+
+        <div className="overflow-y-auto flex-1 p-5 space-y-4">
+          {/* Title */}
+          <div>
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">KPI Title *</label>
+            <input className="rpg-input text-sm w-full" value={form.title}
+              onChange={e => set("title", e.target.value)} placeholder="e.g. Time to Fill — Recruitment" />
+          </div>
+
+          {/* Category + Unit */}
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Category</label>
+              <select className="rpg-input text-sm w-full" value={form.category} onChange={e => set("category", e.target.value)}>
+                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Unit</label>
+              <select className="rpg-input text-sm w-full" value={form.unit} onChange={e => set("unit", e.target.value)}>
+                {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {/* Period */}
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Period Type</label>
+              <select className="rpg-input text-sm w-full" value={form.period}
+                onChange={e => { set("period", e.target.value); set("period_number", "1"); }}>
+                {PERIODS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Year</label>
+              <input className="rpg-input text-sm w-full" type="number" min={2024} max={2030}
+                value={form.year} onChange={e => set("year", e.target.value)} />
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">
+                {form.period === "weekly" ? "Week #" : form.period === "monthly" ? "Month" : "Quarter"}
+              </label>
+              <select className="rpg-input text-sm w-full" value={form.period_number} onChange={e => set("period_number", e.target.value)}>
+                {Array.from({ length: maxPNum }, (_, i) => i + 1).map(n => (
+                  <option key={n} value={n}>{PERIOD_NAMES[form.period]?.(n) ?? n}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Target + Actual + Weight */}
+          <div className="grid grid-cols-3 gap-3">
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Target</label>
+              <input className="rpg-input text-sm w-full" type="number" min={0} value={form.target}
+                onChange={e => set("target", e.target.value)} />
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Actual</label>
+              <input className="rpg-input text-sm w-full" type="number" min={0} value={form.actual}
+                placeholder="Leave blank if not yet"
+                onChange={e => set("actual", e.target.value)}
+                onBlur={autoStatus} />
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Weight %</label>
+              <input className="rpg-input text-sm w-full" type="number" min={0} max={100} value={form.weight}
+                onChange={e => set("weight", e.target.value)} />
+            </div>
+          </div>
+
+          {/* Status */}
+          <div>
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Status</label>
+            <div className="flex flex-wrap gap-2">
+              {Object.entries(STATUSES).map(([key, s]) => (
+                <button key={key} type="button" onClick={() => set("status", key)}
+                  className={cn("text-[10px] font-black px-3 py-1.5 rounded-full border transition-all",
+                    form.status === key ? "opacity-100 scale-105" : "opacity-50 hover:opacity-80")}
+                  style={form.status === key
+                    ? { color: s.color, background: s.bg, borderColor: s.border }
+                    : { color: "#94a3b8", borderColor: "#334155", background: "transparent" }}>
+                  {s.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Notes */}
+          <div>
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Notes / Comments</label>
+            <textarea className="rpg-input text-sm w-full min-h-[60px] resize-none" value={form.notes}
+              onChange={e => set("notes", e.target.value)} placeholder="Any context, blockers, or actions…" />
+          </div>
+
+          {error && (
+            <div className="flex items-center gap-2 text-destructive text-sm font-bold bg-destructive/10 rounded-xl px-3 py-2">
+              <AlertTriangle className="w-4 h-4" /> {error}
+            </div>
+          )}
+        </div>
+
+        <div className="flex gap-3 px-5 py-4 border-t border-border flex-shrink-0">
+          <button onClick={onClose} className="roblox-btn roblox-btn-ghost flex-1">Cancel</button>
+          <button onClick={submit} disabled={busy} className="roblox-btn roblox-btn-blue flex-1 flex items-center justify-center gap-2">
+            <Save size={14} /> {busy ? "Saving…" : isNew ? "Add KPI" : "Save Changes"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Employee KPI Table ───────────────────────────────────────────────────────
+function KpiTable({ kpis, canEdit, onEdit, onDelete }: {
+  kpis: EmployeeKpi[]; canEdit: boolean;
+  onEdit: (k: EmployeeKpi) => void; onDelete: (k: EmployeeKpi) => void;
+}) {
+  if (!kpis.length) return (
+    <div className="py-8 text-center text-sm text-muted-foreground font-bold">
+      No KPIs entered for this period.
+    </div>
+  );
+
+  const score = weightedScore(kpis);
+  const totalWeight = kpis.filter(k => k.status !== "NA").reduce((s, k) => s + Number(k.weight), 0);
+
+  return (
+    <div className="space-y-3">
+      {/* Summary row */}
+      <div className="flex flex-wrap gap-3">
+        {[
+          { label: "Total KPIs", value: kpis.length, color: "#94a3b8" },
+          { label: "Achieved",   value: kpis.filter(k => k.status === "ACHIEVED").length, color: "#4ade80" },
+          { label: "On Track",   value: kpis.filter(k => k.status === "ON_TRACK").length,  color: "#60a5fa" },
+          { label: "At Risk",    value: kpis.filter(k => k.status === "AT_RISK").length,   color: "#fb923c" },
+          { label: "Missed",     value: kpis.filter(k => k.status === "MISSED").length,    color: "#f87171" },
+        ].map(s => (
+          <div key={s.label} className="roblox-card px-4 py-2.5 flex items-center gap-2.5 min-w-[100px]">
+            <div className="w-2 h-2 rounded-full" style={{ background: s.color }} />
+            <div>
+              <div className="text-xs font-black text-foreground">{s.value}</div>
+              <div className="text-[9px] text-muted-foreground">{s.label}</div>
+            </div>
+          </div>
+        ))}
+        {score !== null && (
+          <div className="roblox-card px-4 py-2.5 flex items-center gap-2.5 bg-primary/10 border-primary/30 min-w-[120px]">
+            <TrendingUp className="w-4 h-4 text-primary" />
+            <div>
+              <div className="text-xs font-black text-primary">{score}%</div>
+              <div className="text-[9px] text-muted-foreground">Weighted Score ({totalWeight}% weight)</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* KPI rows */}
+      <div className="roblox-card overflow-hidden">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b border-border bg-white/[0.02]">
+              <th className="text-left px-4 py-3 text-muted-foreground font-bold">KPI</th>
+              <th className="text-left px-3 py-3 text-muted-foreground font-bold">Category</th>
+              <th className="text-center px-3 py-3 text-muted-foreground font-bold">Target</th>
+              <th className="text-center px-3 py-3 text-muted-foreground font-bold">Actual</th>
+              <th className="text-center px-3 py-3 text-muted-foreground font-bold">Achievement</th>
+              <th className="text-center px-3 py-3 text-muted-foreground font-bold">Weight</th>
+              <th className="text-center px-3 py-3 text-muted-foreground font-bold">Status</th>
+              {canEdit && <th className="px-3 py-3" />}
+            </tr>
+          </thead>
+          <tbody>
+            {kpis.map((k, i) => {
+              const ach = achievement(k);
+              return (
+                <tr key={k.id} className={cn("border-b border-border/40 hover:bg-white/[0.02] transition-colors",
+                  i % 2 === 0 ? "" : "bg-white/[0.01]")}>
+                  <td className="px-4 py-3">
+                    <div className="font-black text-foreground">{k.title}</div>
+                    {k.notes && <div className="text-muted-foreground text-[10px] mt-0.5 line-clamp-1">{k.notes}</div>}
+                  </td>
+                  <td className="px-3 py-3 text-muted-foreground">{k.category}</td>
+                  <td className="px-3 py-3 text-center font-mono text-foreground">
+                    {Number(k.target).toLocaleString()} <span className="text-muted-foreground text-[10px]">{k.unit}</span>
+                  </td>
+                  <td className="px-3 py-3 text-center font-mono text-foreground">
+                    {k.actual !== null && k.actual !== undefined
+                      ? <>{Number(k.actual).toLocaleString()} <span className="text-muted-foreground text-[10px]">{k.unit}</span></>
+                      : <span className="text-muted-foreground">—</span>}
+                  </td>
+                  <td className="px-3 py-3 text-center"><ScoreChip pct={ach} /></td>
+                  <td className="px-3 py-3 text-center text-muted-foreground font-mono">{Number(k.weight)}%</td>
+                  <td className="px-3 py-3 text-center"><StatusBadge status={k.status} /></td>
+                  {canEdit && (
+                    <td className="px-3 py-3">
+                      <div className="flex gap-1 justify-end">
+                        <button onClick={() => onEdit(k)}
+                          className="w-6 h-6 rounded bg-white/10 hover:bg-primary/20 flex items-center justify-center text-muted-foreground hover:text-primary">
+                          <Edit2 className="w-3 h-3" />
+                        </button>
+                        <button onClick={() => onDelete(k)}
+                          className="w-6 h-6 rounded bg-white/10 hover:bg-destructive/20 flex items-center justify-center text-muted-foreground hover:text-destructive">
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ─── Manager / Admin Team View ────────────────────────────────────────────────
+function TeamView({ kpis, canEdit, period, year, periodNum, onEdit, onDelete }: {
+  kpis: EmployeeKpi[]; canEdit: boolean; period: string; year: number; periodNum: number;
+  onEdit: (k: EmployeeKpi) => void; onDelete: (k: EmployeeKpi) => void;
+}) {
+  const [expanded, setExpanded] = useState<number | null>(null);
+
+  // Group by user
+  const userMap = new Map<number, { name: string; avatar: string; email: string; kpis: EmployeeKpi[] }>();
+  for (const k of kpis) {
+    if (!userMap.has(k.user_id)) {
+      userMap.set(k.user_id, { name: k.username, avatar: k.avatar_emoji ?? "🧑‍💻", email: k.email, kpis: [] });
+    }
+    userMap.get(k.user_id)!.kpis.push(k);
+  }
+  const users = Array.from(userMap.entries()).map(([id, data]) => ({ id, ...data }));
+
+  const periodLabel = PERIOD_NAMES[period]?.(periodNum) ?? `Period ${periodNum}`;
+
+  if (!users.length) return (
+    <div className="roblox-card py-16 text-center">
+      <div className="text-3xl mb-2">🎯</div>
+      <p className="font-black text-muted-foreground">No KPI data entered for {periodLabel} {year}.</p>
+      <p className="text-xs text-muted-foreground mt-1">Employees can add their KPIs from the same page.</p>
+    </div>
+  );
+
+  // Dept-level summary
+  const allDeptKpis = users.flatMap(u => u.kpis);
+  const deptScore   = weightedScore(allDeptKpis);
+
+  return (
+    <div className="space-y-4">
+      {/* Dept-level stats */}
+      <div className="flex flex-wrap gap-3">
+        {[
+          { label: "Team Members",      value: users.length,                                                icon: "👥", color: "#94a3b8" },
+          { label: "Total KPIs",        value: allDeptKpis.length,                                         icon: "🎯", color: "#60a5fa" },
+          { label: "Achieved",          value: allDeptKpis.filter(k => k.status === "ACHIEVED").length,    icon: "✅", color: "#4ade80" },
+          { label: "At Risk / Missed",  value: allDeptKpis.filter(k => ["AT_RISK","MISSED"].includes(k.status)).length, icon: "⚠️", color: "#f87171" },
+        ].map(s => (
+          <div key={s.label} className="roblox-card px-4 py-3 flex items-center gap-3">
+            <span className="text-xl">{s.icon}</span>
+            <div>
+              <div className="text-sm font-black" style={{ color: s.color }}>{s.value}</div>
+              <div className="text-[10px] text-muted-foreground">{s.label}</div>
+            </div>
+          </div>
+        ))}
+        {deptScore !== null && (
+          <div className="roblox-card px-4 py-3 flex items-center gap-3 bg-primary/10 border-primary/30">
+            <span className="text-xl">📊</span>
+            <div>
+              <div className="text-sm font-black text-primary">{deptScore}%</div>
+              <div className="text-[10px] text-muted-foreground">Dept Weighted Score</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Employee rows */}
+      {users.map(u => {
+        const score = weightedScore(u.kpis);
+        const isOpen = expanded === u.id;
+        const statusCounts = {
+          ACHIEVED: u.kpis.filter(k => k.status === "ACHIEVED").length,
+          ON_TRACK: u.kpis.filter(k => k.status === "ON_TRACK").length,
+          AT_RISK:  u.kpis.filter(k => k.status === "AT_RISK").length,
+          MISSED:   u.kpis.filter(k => k.status === "MISSED").length,
+        };
+        return (
+          <div key={u.id} className="roblox-card overflow-hidden">
+            <button
+              className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-white/[0.02] transition-colors"
+              onClick={() => setExpanded(isOpen ? null : u.id)}
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-lg flex-shrink-0">
+                  {u.avatar}
+                </div>
+                <div>
+                  <div className="font-black text-sm text-foreground">{u.name}</div>
+                  <div className="text-[10px] text-muted-foreground">{u.email}</div>
+                </div>
+                <div className="flex gap-1.5 ml-3">
+                  {Object.entries(statusCounts).filter(([,v]) => v > 0).map(([k, v]) => (
+                    <span key={k} className="text-[9px] font-black px-2 py-0.5 rounded-full border"
+                      style={{ color: STATUSES[k].color, background: STATUSES[k].bg, borderColor: STATUSES[k].border }}>
+                      {v} {STATUSES[k].label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-4 flex-shrink-0">
+                <div className="text-right hidden sm:block">
+                  {score !== null ? (
+                    <>
+                      <div className="text-sm font-black" style={{
+                        color: score >= 100 ? "#4ade80" : score >= 85 ? "#60a5fa" : score >= 70 ? "#fb923c" : "#f87171"
+                      }}>{score}%</div>
+                      <div className="text-[9px] text-muted-foreground">Weighted</div>
+                    </>
+                  ) : (
+                    <div className="text-xs text-muted-foreground font-bold">{u.kpis.length} KPI{u.kpis.length !== 1 ? "s" : ""}</div>
+                  )}
+                </div>
+                {isOpen ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+              </div>
+            </button>
+            {isOpen && (
+              <div className="border-t border-border px-5 py-4">
+                <KpiTable kpis={u.kpis} canEdit={canEdit} onEdit={onEdit} onDelete={onDelete} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Confirm Delete ───────────────────────────────────────────────────────────
+function ConfirmDelete({ label, onClose, onConfirm }: { label: string; onClose: () => void; onConfirm: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="roblox-card w-full max-w-sm z-10 p-6 text-center">
+        <div className="text-4xl mb-3">⚠️</div>
+        <h2 className="font-black text-lg mb-2">Delete KPI?</h2>
+        <p className="text-sm text-muted-foreground mb-5">
+          Remove <strong className="text-foreground">"{label}"</strong>? This cannot be undone.
+        </p>
+        <div className="flex gap-3">
+          <button onClick={onClose} className="roblox-btn roblox-btn-ghost flex-1">Cancel</button>
+          <button disabled={busy} className="roblox-btn roblox-btn-red flex-1" onClick={async () => {
+            setBusy(true); await onConfirm(); setBusy(false);
+          }}>
+            {busy ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Period Selector ──────────────────────────────────────────────────────────
+function PeriodSelector({ period, year, periodNum, onChange }: {
+  period: string; year: number; periodNum: number;
+  onChange: (p: string, y: number, n: number) => void;
+}) {
+  const maxPNum = period === "weekly" ? 52 : period === "monthly" ? 12 : 4;
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <div className="flex rounded-xl border border-border overflow-hidden">
+        {PERIODS.map(p => (
+          <button key={p.value} onClick={() => onChange(p.value, year, 1)}
+            className={cn("px-4 py-2 text-xs font-black transition-colors",
+              period === p.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
+            {p.label}
+          </button>
+        ))}
+      </div>
+      <select className="rpg-input text-sm py-2" value={year}
+        onChange={e => onChange(period, Number(e.target.value), periodNum)}>
+        {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
+      </select>
+      <select className="rpg-input text-sm py-2" value={periodNum}
+        onChange={e => onChange(period, year, Number(e.target.value))}>
+        {Array.from({ length: maxPNum }, (_, i) => i + 1).map(n => (
+          <option key={n} value={n}>{PERIOD_NAMES[period]?.(n) ?? n}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
+export function EmployeeKpisPage() {
+  const { user } = useAuth();
+  const isAdmin   = user?.role === "SUPER_ADMIN";
+  const isManager = user?.role === "MANAGER";
+  const isTeamView = isAdmin || isManager;
+
+  const now = new Date();
+  const [period,    setPeriod]    = useState("monthly");
+  const [year,      setYear]      = useState(now.getFullYear());
+  const [periodNum, setPeriodNum] = useState(now.getMonth() + 1);
+  const [deptFilter, setDeptFilter] = useState<string>("");
+  const [depts,     setDepts]     = useState<Dept[]>([]);
+  const [kpis,      setKpis]      = useState<EmployeeKpi[]>([]);
+  const [loading,   setLoading]   = useState(true);
+  const [editing,   setEditing]   = useState<EmployeeKpi | null | "new">(null);
+  const [deleting,  setDeleting]  = useState<EmployeeKpi | null>(null);
+
+  // Load departments for admin filter
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch(`${API}/api/departments`, { credentials: "include" })
+      .then(r => r.ok ? r.json() : [])
+      .then(setDepts)
+      .catch(() => {});
+  }, [isAdmin]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const params = new URLSearchParams({
+        period, year: String(year), period_number: String(periodNum),
+      });
+      if (isAdmin && deptFilter) params.set("departmentId", deptFilter);
+      const res = await fetch(`${API}/api/employee-kpis?${params}`, { credentials: "include" });
+      if (res.ok) setKpis(await res.json());
+    } finally { setLoading(false); }
+  }, [period, year, periodNum, deptFilter, isAdmin]);
+
+  useEffect(() => { load(); }, [load]);
+
+  function changePeriod(p: string, y: number, n: number) {
+    setPeriod(p); setYear(y); setPeriodNum(n);
+  }
+
+  async function doDelete(k: EmployeeKpi) {
+    await fetch(`${API}/api/employee-kpis/${k.id}`, { method: "DELETE", credentials: "include" });
+    setDeleting(null);
+    await load();
+  }
+
+  const periodLabel = PERIOD_NAMES[period]?.(periodNum) ?? `Period ${periodNum}`;
+  const myKpis = isTeamView ? kpis : kpis.filter(k => k.user_id === user?.id);
+
+  return (
+    <div className="space-y-5 pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl text-foreground">
+            {isTeamView
+              ? <><span className="text-primary">Team</span> KPI Dashboard</>
+              : <><span className="text-primary">My</span> KPIs</>
+            }
+          </h1>
+          <p className="text-muted-foreground text-sm mt-1">
+            {isTeamView
+              ? "Track your department's individual performance — managers see their team only"
+              : "Log and track your personal KPIs by period"}
+          </p>
+        </div>
+        {!isTeamView && (
+          <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 self-start">
+            <Plus size={15} /> Add KPI
+          </button>
+        )}
+      </div>
+
+      {/* Filters */}
+      <div className="flex flex-wrap items-center gap-3">
+        <PeriodSelector period={period} year={year} periodNum={periodNum} onChange={changePeriod} />
+        {isAdmin && depts.length > 0 && (
+          <select className="rpg-input text-sm py-2" value={deptFilter} onChange={e => setDeptFilter(e.target.value)}>
+            <option value="">All Departments</option>
+            {depts.map(d => <option key={d.id} value={String(d.id)}>{d.name}</option>)}
+          </select>
+        )}
+      </div>
+
+      {/* Current period label */}
+      <div className="flex items-center gap-2">
+        <div className="h-px flex-1 bg-border" />
+        <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground px-3">
+          {periodLabel} {year}
+        </span>
+        <div className="h-px flex-1 bg-border" />
+      </div>
+
+      {/* Content */}
+      {loading ? (
+        <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
+      ) : isTeamView ? (
+        <TeamView
+          kpis={kpis}
+          canEdit={isAdmin || isManager}
+          period={period} year={year} periodNum={periodNum}
+          onEdit={setEditing}
+          onDelete={setDeleting}
+        />
+      ) : (
+        <div className="space-y-4">
+          {myKpis.length === 0 ? (
+            <div className="roblox-card py-16 text-center">
+              <div className="text-4xl mb-3">🎯</div>
+              <p className="font-black text-muted-foreground">No KPIs for {periodLabel} {year}</p>
+              <p className="text-xs text-muted-foreground mt-1">Click "Add KPI" to log your performance targets.</p>
+              <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue mt-4 mx-auto flex items-center gap-2">
+                <Plus size={14} /> Add Your First KPI
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center justify-end">
+                <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
+                  <Plus size={13} /> Add KPI
+                </button>
+              </div>
+              <KpiTable kpis={myKpis} canEdit onEdit={setEditing} onDelete={setDeleting} />
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modals */}
+      {editing !== null && (
+        <KpiModal
+          kpi={editing === "new" ? undefined : editing}
+          defaultPeriod={period} defaultYear={year} defaultPNum={periodNum}
+          onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); await load(); }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDelete
+          label={deleting.title}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => doDelete(deleting)}
+        />
+      )}
+    </div>
+  );
+}

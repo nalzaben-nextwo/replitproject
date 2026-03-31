@@ -24,6 +24,7 @@ const SKIN_ACCENT: Record<string, string> = {
 const NAV = [
   { label: "Dashboard",    emoji: "🏠", href: "/",             role: null },
   { label: "HR KPIs",      emoji: "📊", href: "/hr-kpis",      role: "manage" },
+  { label: "My KPIs",      emoji: "🎯", href: "/my-kpis",      role: null },
   { label: "Policies",     emoji: "📋", href: "/policies",     role: null },
   { label: "AI Oracle",    emoji: "🔮", href: "/chat",         role: null },
   { label: "Daily Spin",   emoji: "🎰", href: "/spin",         role: null },

@@ -1,0 +1,198 @@
+import { Router, type IRouter } from "express";
+import { db } from "@workspace/db";
+import { sql } from "drizzle-orm";
+import { requireAuth } from "../middlewares/auth";
+import "../types";
+
+const router: IRouter = Router();
+
+function rows<T = Record<string, unknown>>(r: unknown): T[] {
+  return (r as { rows?: T[] }).rows ?? [];
+}
+
+/** Get the department id for a user. */
+async function getUserDept(userId: number): Promise<number | null> {
+  const r = rows<{ department_id: number | null }>(
+    await db.execute(sql`SELECT department_id FROM users WHERE id = ${userId}`)
+  );
+  return r[0]?.department_id ?? null;
+}
+
+// ─── GET /employee-kpis ────────────────────────────────────────────────────────
+// employee → own KPIs only
+// manager  → all KPIs for users in their department (optional ?userId=X filter)
+// admin    → all KPIs (optional ?userId=X or ?departmentId=X filter)
+router.get("/employee-kpis", requireAuth, async (req, res) => {
+  try {
+    const me = req.user!;
+    const { year, period, period_number, userId, departmentId } = req.query as Record<string, string | undefined>;
+
+    // Build base conditions
+    const yearCond    = year          ? sql`AND ek.year = ${Number(year)}` : sql``;
+    const periodCond  = period        ? sql`AND ek.period = ${period}` : sql``;
+    const pNumCond    = period_number ? sql`AND ek.period_number = ${Number(period_number)}` : sql``;
+
+    if (me.role === "SUPER_ADMIN") {
+      const deptCond   = departmentId ? sql`AND u.department_id = ${Number(departmentId)}` : sql``;
+      const userCond   = userId       ? sql`AND ek.user_id = ${Number(userId)}` : sql``;
+      const r = await db.execute(sql`
+        SELECT ek.*,
+               u.username, u.email, u.avatar_emoji, u.department_id,
+               d.name AS department_name
+        FROM employee_kpis ek
+        JOIN users u ON u.id = ek.user_id
+        LEFT JOIN departments d ON d.id = u.department_id
+        WHERE 1=1 ${deptCond} ${userCond} ${yearCond} ${periodCond} ${pNumCond}
+        ORDER BY ek.year DESC, ek.period_number DESC, ek.created_at DESC
+      `);
+      return void res.json(rows(r));
+    }
+
+    if (me.role === "MANAGER") {
+      const myDept = await getUserDept(me.id);
+      if (!myDept) return void res.json([]);
+      const userCond = userId ? sql`AND ek.user_id = ${Number(userId)}` : sql``;
+      const r = await db.execute(sql`
+        SELECT ek.*,
+               u.username, u.email, u.avatar_emoji, u.department_id,
+               d.name AS department_name
+        FROM employee_kpis ek
+        JOIN users u ON u.id = ek.user_id
+        LEFT JOIN departments d ON d.id = u.department_id
+        WHERE u.department_id = ${myDept} ${userCond} ${yearCond} ${periodCond} ${pNumCond}
+        ORDER BY ek.year DESC, ek.period_number DESC, ek.created_at DESC
+      `);
+      return void res.json(rows(r));
+    }
+
+    // Employee — own only
+    const r = await db.execute(sql`
+      SELECT ek.*,
+             u.username, u.email, u.avatar_emoji, u.department_id,
+             d.name AS department_name
+      FROM employee_kpis ek
+      JOIN users u ON u.id = ek.user_id
+      LEFT JOIN departments d ON d.id = u.department_id
+      WHERE ek.user_id = ${me.id} ${yearCond} ${periodCond} ${pNumCond}
+      ORDER BY ek.year DESC, ek.period_number DESC, ek.created_at DESC
+    `);
+    res.json(rows(r));
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to fetch KPIs" }); }
+});
+
+// ─── POST /employee-kpis ───────────────────────────────────────────────────────
+router.post("/employee-kpis", requireAuth, async (req, res) => {
+  try {
+    const me = req.user!;
+    const {
+      user_id, title, category = "General", unit = "%",
+      target = 100, actual, weight = 0,
+      period = "monthly", year = new Date().getFullYear(),
+      period_number = 1, notes = "", status = "ON_TRACK"
+    } = req.body as Record<string, unknown>;
+
+    // Determine the owner: employee → always self; manager/admin → can specify user_id
+    let ownerId = me.id;
+    if (user_id && (me.role === "SUPER_ADMIN" || me.role === "MANAGER")) {
+      ownerId = Number(user_id);
+      // Managers can only add for their own dept
+      if (me.role === "MANAGER") {
+        const myDept   = await getUserDept(me.id);
+        const theirDept = await getUserDept(ownerId);
+        if (myDept !== theirDept) return void res.status(403).json({ message: "Not your department" });
+      }
+    }
+
+    if (!title) return void res.status(400).json({ message: "title is required" });
+
+    const r = await db.execute(sql`
+      INSERT INTO employee_kpis
+        (user_id, title, category, unit, target, actual, weight, period, year, period_number, notes, status, created_at, updated_at)
+      VALUES
+        (${ownerId}, ${String(title)}, ${String(category)}, ${String(unit)},
+         ${Number(target)}, ${actual !== undefined && actual !== null ? Number(actual) : null},
+         ${Number(weight)}, ${String(period)}, ${Number(year)}, ${Number(period_number)},
+         ${String(notes)}, ${String(status)}, NOW(), NOW())
+      RETURNING *
+    `);
+    res.status(201).json(rows(r)[0]);
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to create KPI" }); }
+});
+
+// ─── PATCH /employee-kpis/:id ──────────────────────────────────────────────────
+router.patch("/employee-kpis/:id", requireAuth, async (req, res) => {
+  try {
+    const me = req.user!;
+    const id = Number(req.params.id);
+
+    // Fetch existing record to check ownership
+    const existing = rows<{ user_id: number }>(
+      await db.execute(sql`SELECT user_id FROM employee_kpis WHERE id = ${id}`)
+    )[0];
+    if (!existing) return void res.status(404).json({ message: "Not found" });
+
+    // Permission check
+    if (me.role !== "SUPER_ADMIN") {
+      if (me.role === "MANAGER") {
+        const myDept    = await getUserDept(me.id);
+        const ownerDept = await getUserDept(existing.user_id);
+        if (myDept !== ownerDept) return void res.status(403).json({ message: "Not your department" });
+      } else {
+        // Employee — can only edit own
+        if (existing.user_id !== me.id) return void res.status(403).json({ message: "Not authorized" });
+      }
+    }
+
+    const {
+      title, category, unit, target, actual, weight,
+      period, year, period_number, notes, status
+    } = req.body as Record<string, unknown>;
+
+    const r = await db.execute(sql`
+      UPDATE employee_kpis SET
+        title         = COALESCE(${title ? String(title) : null}, title),
+        category      = COALESCE(${category ? String(category) : null}, category),
+        unit          = COALESCE(${unit ? String(unit) : null}, unit),
+        target        = COALESCE(${target !== undefined ? Number(target) : null}, target),
+        actual        = ${actual !== undefined ? (actual !== null ? Number(actual) : null) : sql`actual`},
+        weight        = COALESCE(${weight !== undefined ? Number(weight) : null}, weight),
+        period        = COALESCE(${period ? String(period) : null}, period),
+        year          = COALESCE(${year ? Number(year) : null}, year),
+        period_number = COALESCE(${period_number ? Number(period_number) : null}, period_number),
+        notes         = COALESCE(${notes !== undefined ? String(notes) : null}, notes),
+        status        = COALESCE(${status ? String(status) : null}, status),
+        updated_at    = NOW()
+      WHERE id = ${id}
+      RETURNING *
+    `);
+    res.json(rows(r)[0]);
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to update KPI" }); }
+});
+
+// ─── DELETE /employee-kpis/:id ─────────────────────────────────────────────────
+router.delete("/employee-kpis/:id", requireAuth, async (req, res) => {
+  try {
+    const me = req.user!;
+    const id = Number(req.params.id);
+
+    const existing = rows<{ user_id: number }>(
+      await db.execute(sql`SELECT user_id FROM employee_kpis WHERE id = ${id}`)
+    )[0];
+    if (!existing) return void res.status(404).json({ message: "Not found" });
+
+    if (me.role !== "SUPER_ADMIN") {
+      if (me.role === "MANAGER") {
+        const myDept    = await getUserDept(me.id);
+        const ownerDept = await getUserDept(existing.user_id);
+        if (myDept !== ownerDept) return void res.status(403).json({ message: "Not your department" });
+      } else {
+        if (existing.user_id !== me.id) return void res.status(403).json({ message: "Not authorized" });
+      }
+    }
+
+    await db.execute(sql`DELETE FROM employee_kpis WHERE id = ${id}`);
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to delete KPI" }); }
+});
+
+export default router;

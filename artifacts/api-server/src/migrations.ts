@@ -271,5 +271,33 @@ export async function runMigrations(): Promise<void> {
     `);
   }
 
+  // Employee KPIs — personal KPI tracker per employee
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS employee_kpis (
+      id             SERIAL PRIMARY KEY,
+      user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title          TEXT NOT NULL,
+      category       TEXT NOT NULL DEFAULT 'General',
+      unit           TEXT NOT NULL DEFAULT '%',
+      target         NUMERIC(14,2) NOT NULL DEFAULT 100,
+      actual         NUMERIC(14,2),
+      weight         NUMERIC(5,2) NOT NULL DEFAULT 0,
+      period         TEXT NOT NULL DEFAULT 'monthly' CHECK (period IN ('weekly','monthly','quarterly')),
+      year           INTEGER NOT NULL DEFAULT 2026,
+      period_number  INTEGER NOT NULL DEFAULT 1,
+      notes          TEXT NOT NULL DEFAULT '',
+      status         TEXT NOT NULL DEFAULT 'ON_TRACK'
+                     CHECK (status IN ('ON_TRACK','AT_RISK','ACHIEVED','MISSED','NA')),
+      created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_at     TIMESTAMP NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_employee_kpis_user ON employee_kpis (user_id)
+  `);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_employee_kpis_period ON employee_kpis (year, period, period_number)
+  `);
+
   console.log("Migrations applied.");
 }

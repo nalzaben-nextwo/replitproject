@@ -17,6 +17,7 @@ import hrOpsRouter from "./hr-ops";
 import spinRouter from "./spin";
 import warRoomRouter from "./war-room";
 import policiesRouter from "./policies";
+import employeeKpisRouter from "./employee-kpis";
 
 const router: IRouter = Router();
 
@@ -38,5 +39,6 @@ router.use(hrOpsRouter);
 router.use(spinRouter);
 router.use(warRoomRouter);
 router.use(policiesRouter);
+router.use(employeeKpisRouter);
 
 export default router;
