@@ -12,8 +12,6 @@ import { Register } from "@/pages/auth/Register";
 import { Verify } from "@/pages/auth/Verify";
 import { DashboardPage } from "@/pages/dashboard/DashboardPage";
 import { ChatPage } from "@/pages/chat/ChatPage";
-import { DepartmentsPage } from "@/pages/departments/DepartmentsPage";
-import { UsersPage } from "@/pages/users/UsersPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
 import { ShopPage } from "@/pages/shop/ShopPage";
 import { SpinPage } from "@/pages/spin/SpinPage";
@@ -46,12 +44,6 @@ function Router() {
       </Route>
       <Route path="/chat">
         <Layout><ProtectedRoute component={ChatPage} /></Layout>
-      </Route>
-      <Route path="/departments">
-        <Layout><ProtectedRoute component={DepartmentsPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
-      </Route>
-      <Route path="/users">
-        <Layout><ProtectedRoute component={UsersPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route path="/activity-log">
         <Layout><ProtectedRoute component={ActivityLogPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
