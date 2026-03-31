@@ -22,13 +22,15 @@ const SKIN_ACCENT: Record<string, string> = {
 };
 
 const NAV = [
-  { label: "Home",          emoji: "🏠", href: "/",             role: null },
-  { label: "AI Oracle",     emoji: "🔮", href: "/chat",         role: null },
-  { label: "Daily Spin",    emoji: "🎰", href: "/spin",         role: null },
-  { label: "Loot Shop",     emoji: "🛒", href: "/shop",         role: null },
-  { label: "Users",         emoji: "👥", href: "/users",        role: "admin" },
-  { label: "Departments",   emoji: "🏢", href: "/departments",  role: "admin" },
-  { label: "Activity Log",  emoji: "📝", href: "/activity-log", role: "admin" },
+  { label: "Dashboard",    emoji: "🏠", href: "/",             role: null },
+  { label: "HR KPIs",      emoji: "📊", href: "/hr-kpis",      role: "manage" },
+  { label: "Policies",     emoji: "📋", href: "/policies",     role: null },
+  { label: "AI Oracle",    emoji: "🔮", href: "/chat",         role: null },
+  { label: "Daily Spin",   emoji: "🎰", href: "/spin",         role: null },
+  { label: "Loot Shop",    emoji: "🛒", href: "/shop",         role: null },
+  { label: "Users",        emoji: "👥", href: "/users",        role: "manage" },
+  { label: "Departments",  emoji: "🏢", href: "/departments",  role: "admin" },
+  { label: "Activity Log", emoji: "📝", href: "/activity-log", role: "admin" },
 ];
 
 function XpBar({ level, xp }: { level: number; xp: number }) {
@@ -80,9 +82,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-background">
-      {/* ── SIDEBAR ── */}
       <aside className="w-full md:w-60 bg-card border-r border-border flex flex-col shrink-0 z-20" style={{ minHeight: "100dvh" }}>
-
         {/* Logo */}
         <div className="px-4 py-3 border-b border-border flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-primary/20 border border-primary/30 flex items-center justify-center text-base">⚡</div>
@@ -96,45 +96,27 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         {/* Character Card */}
         <div className="px-3 pt-4 pb-3">
-          <button
-            onClick={() => setShowCharSelector(true)}
-            className="w-full text-left group"
-            title="Customize your character"
-          >
-            <div className={cn(
-              "relative rounded-2xl p-3 border-2 bg-gradient-to-br transition-all duration-300 group-hover:scale-[1.02]",
-              skinGrad
-            )}
-              style={{ borderColor: skinAccent, boxShadow: `0 0 20px ${skinAccent}33` }}
-            >
+          <button onClick={() => setShowCharSelector(true)} className="w-full text-left group" title="Customize your character">
+            <div className={cn("relative rounded-2xl p-3 border-2 bg-gradient-to-br transition-all duration-300 group-hover:scale-[1.02]", skinGrad)}
+              style={{ borderColor: skinAccent, boxShadow: `0 0 20px ${skinAccent}33` }}>
               <div className="absolute top-2 right-2 w-6 h-6 rounded-full bg-black/40 flex items-center justify-center text-xs opacity-0 group-hover:opacity-100 transition-opacity">✏️</div>
-
               <div className="flex items-center gap-3">
                 <div className="text-5xl animate-float">{avatarEmoji}</div>
                 <div className="flex-1 min-w-0">
                   <div className="text-sm font-black text-white leading-tight truncate">{user.username}</div>
                   <div className="text-[10px] font-bold mt-0.5" style={{ color: skinAccent }}>{user.title}</div>
                   <div className="mt-1 flex items-center gap-1.5">
-                    <div className="text-xs font-black text-white bg-black/40 px-2 py-0.5 rounded-full">
-                      LVL {user.level}
-                    </div>
+                    <div className="text-xs font-black text-white bg-black/40 px-2 py-0.5 rounded-full">LVL {user.level}</div>
                     <div className="text-[10px] text-white/60">Click to edit</div>
                   </div>
                 </div>
               </div>
-
-              <div className="mt-3">
-                <XpBar level={user.level} xp={user.xp} />
-              </div>
+              <div className="mt-3"><XpBar level={user.level} xp={user.xp} /></div>
             </div>
           </button>
-
-          {/* Gold balance */}
           <div className="mt-2 flex items-center justify-between px-1">
             <span className="text-xs text-muted-foreground font-bold">Gold Balance</span>
-            <div className="gold-badge">
-              🪙 <span>{gold.toLocaleString()}</span>
-            </div>
+            <div className="gold-badge">🪙 <span>{gold.toLocaleString()}</span></div>
           </div>
         </div>
 
@@ -147,9 +129,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 <Link key={item.href} href={item.href}>
                   <div className={cn(
                     "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer",
-                    isActive
-                      ? "bg-primary/15 text-primary border border-primary/20"
-                      : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
+                    isActive ? "bg-primary/15 text-primary border border-primary/20" : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
                   )}>
                     <span className="text-base w-5 text-center">{item.emoji}</span>
                     <span>{item.label}</span>
@@ -163,29 +143,17 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
         {/* Sign out */}
         <div className="px-3 py-3 border-t border-border">
-          <button
-            onClick={logout}
-            className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-xl text-sm font-bold text-destructive hover:bg-destructive/10 transition-colors"
-          >
-            <LogOut className="w-4 h-4" />
-            Sign Out
+          <button onClick={logout} className="flex items-center gap-2.5 w-full px-3 py-2.5 rounded-xl text-sm font-bold text-destructive hover:bg-destructive/10 transition-colors">
+            <LogOut className="w-4 h-4" /> Sign Out
           </button>
         </div>
       </aside>
 
-      {/* ── MAIN ── */}
       <main className="flex-1 overflow-y-auto pb-20 md:pb-0 min-h-screen">
-        <div className="max-w-6xl mx-auto p-4 md:p-8">
-          {children}
-        </div>
+        <div className="max-w-6xl mx-auto p-4 md:p-8">{children}</div>
       </main>
 
-      {/* Modals */}
-      <CharacterSelector
-        open={showCharSelector}
-        onClose={() => setShowCharSelector(false)}
-        onSaved={(emoji, style) => { setLocalAvatar(emoji); setLocalSkin(style); }}
-      />
+      <CharacterSelector open={showCharSelector} onClose={() => setShowCharSelector(false)} onSaved={(emoji, style) => { setLocalAvatar(emoji); setLocalSkin(style); }} />
     </div>
   );
 }

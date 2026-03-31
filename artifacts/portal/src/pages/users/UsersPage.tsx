@@ -21,6 +21,7 @@ interface OrgUser {
   clientName?: string | null;
   birthday?: string | null;
   workStartDate?: string | null;
+  position?: string | null;
   isVerified?: boolean;
   level?: number;
   xp?: number;
@@ -63,6 +64,7 @@ function EditUserModal({ user, departments, isAdmin, onClose, onSaved }: {
     clientName:       user.clientName ?? "",
     birthday:         user.birthday ?? "",
     workStartDate:    user.workStartDate ?? "",
+    position:         user.position ?? "",
     isVerified:       user.isVerified ?? false,
   });
   const [error, setBusy2] = useState("");
@@ -81,6 +83,7 @@ function EditUserModal({ user, departments, isAdmin, onClose, onSaved }: {
         clientName:       form.clientName || null,
         birthday:         form.birthday || null,
         workStartDate:    form.workStartDate || null,
+        position:         form.position || null,
         isVerified:       form.isVerified,
       };
       if (isAdmin) {
@@ -198,6 +201,11 @@ function EditUserModal({ user, departments, isAdmin, onClose, onSaved }: {
           {/* ── Position tab ── */}
           {tab === "position" && (
             <>
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Job Title / Position</label>
+                <input className="rpg-input text-sm" value={form.position}
+                  onChange={e => set("position", e.target.value)} placeholder="e.g. HR Business Partner" />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Role</label>
@@ -304,6 +312,7 @@ function CreateUserModal({ departments, isAdmin, defaultDeptId, onClose, onSaved
     role: "EMPLOYEE" as string,
     departmentId: defaultDeptId ?? ("" as number | ""),
     avatarEmoji: "🧑‍💻",
+    position: "",
   });
   const [error, setError] = useState(""); const [busy, setBusy] = useState(false);
   const set = (k: string, v: unknown) => setForm(f => ({ ...f, [k]: v }));
@@ -318,7 +327,7 @@ function CreateUserModal({ departments, isAdmin, defaultDeptId, onClose, onSaved
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ ...form, departmentId: form.departmentId || null }),
+        body: JSON.stringify({ ...form, departmentId: form.departmentId || null, position: form.position || null }),
       });
       const data = await res.json();
       if (!res.ok) return setError(data.message ?? "Failed");
@@ -356,6 +365,10 @@ function CreateUserModal({ departments, isAdmin, defaultDeptId, onClose, onSaved
                 {isAdmin && <option value="SUPER_ADMIN">Admin</option>}
               </select>
             </div>
+          </div>
+          <div>
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Job Title / Position</label>
+            <input className="rpg-input text-sm" value={form.position} onChange={e => set("position", e.target.value)} placeholder="e.g. HR Coordinator" />
           </div>
           {isAdmin && (
             <div>
@@ -533,6 +546,7 @@ export function UsersPage() {
                               {isOwn && <span className="ml-1.5 text-[9px] text-primary font-black bg-primary/10 px-1.5 py-0.5 rounded-full">You</span>}
                             </p>
                             <p className="text-[10px] text-muted-foreground truncate max-w-[180px]">{u.email}</p>
+                            {u.position && <p className="text-[10px] text-primary/70 font-bold truncate max-w-[180px]">{u.position}</p>}
                           </div>
                         </div>
                       </td>

@@ -1,0 +1,514 @@
+import React, { useState, useEffect, useCallback } from "react";
+import { Loader2, Save, ChevronDown, ChevronUp, Info } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const API = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+interface SetupData {
+  cohort_size: number;
+  leadership_count: number;
+  leadership_names: string[];
+  clients: string[];
+}
+interface QuarterlyRow {
+  kpi_id: number;
+  quarter: number;
+  data: Record<string, unknown>;
+}
+interface TimesheetRow {
+  month: number;
+  client: string;
+  timesheets_due: number;
+  submitted_by_3rd: number;
+  submitted_without_errors: number;
+}
+
+const MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+const KPI_INFO = [
+  { id: 1, code: "HR1", name: "Existing Employee Retention",             weight: "30%", color: "#10b981", fields: ["exclusions", "voluntary_resignations"] },
+  { id: 2, code: "HR2", name: "New Employee Retention (Post-Probation)", weight: "15%", color: "#6366f1", fields: ["passed_probation", "left_after_probation", "na"] },
+  { id: 3, code: "HR3", name: "Resignation Notification SLA (2hr)",      weight: "10%", color: "#f59e0b", fields: ["total_resignations", "notified_within_2h"] },
+  { id: 4, code: "HR4", name: "Leadership Retention",                    weight: "10%", color: "#8b5cf6", fields: ["leaders_retained"] },
+  { id: 5, code: "HR5", name: "Timesheet Submission to Finance",         weight: "10%", color: "#0ea5e9", fields: [] },
+  { id: 6, code: "HR6", name: "Employee Engagement Survey",              weight: "10%", color: "#ec4899", fields: ["deployed", "employees_surveyed", "responses", "action_plan", "na"] },
+  { id: 7, code: "HR7", name: "HR Process Doc & Audit Compliance",       weight: "15%", color: "#f97316", fields: ["documented_processes", "total_findings", "findings_closed", "audit_rating"] },
+];
+
+// ─── Field helpers ────────────────────────────────────────────────────────────
+function Num({ label, k, val, onChange, disabled = false, hint = "" }: {
+  label: string; k: string; val: unknown; onChange: (k: string, v: unknown) => void; disabled?: boolean; hint?: string;
+}) {
+  return (
+    <div>
+      <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">{label}</label>
+      <input
+        type="number" min={0} step={1}
+        className={cn("rpg-input text-sm w-full", disabled && "opacity-40 cursor-not-allowed")}
+        value={val === undefined || val === null || val === "" ? "" : String(val)}
+        disabled={disabled}
+        placeholder={hint}
+        onChange={e => onChange(k, e.target.value === "" ? "" : Number(e.target.value))}
+      />
+    </div>
+  );
+}
+
+function Check({ label, k, val, onChange }: { label: string; k: string; val: unknown; onChange: (k: string, v: unknown) => void }) {
+  return (
+    <div className="flex items-center gap-2.5 p-3 rounded-xl border border-border bg-white/2">
+      <input type="checkbox" id={`chk-${k}`} className="w-4 h-4 accent-primary" checked={!!val} onChange={e => onChange(k, e.target.checked)} />
+      <label htmlFor={`chk-${k}`} className="text-sm font-bold text-foreground cursor-pointer">{label}</label>
+    </div>
+  );
+}
+
+// ─── KPI-specific input sections ──────────────────────────────────────────────
+function KpiFields({ kpiId, quarter, data, onChange }: {
+  kpiId: number; quarter: number; data: Record<string, unknown>;
+  onChange: (k: string, v: unknown) => void;
+}) {
+  switch (kpiId) {
+    case 1:
+      return (
+        <div className="grid grid-cols-2 gap-3">
+          <div><label className="text-[10px] font-black uppercase text-muted-foreground mb-1 flex items-center gap-1 tracking-wider">
+            Cohort Size <span className="text-[8px] text-muted-foreground/50 normal-case font-normal">(set in Setup)</span></label>
+            <input className="rpg-input text-sm opacity-50 cursor-not-allowed" disabled value="→ from Setup" readOnly />
+          </div>
+          <Num label="Approved Exclusions" k="exclusions" val={data.exclusions} onChange={onChange} hint="0" />
+          <Num label="Voluntary Resignations" k="voluntary_resignations" val={data.voluntary_resignations} onChange={onChange} hint="0" />
+        </div>
+      );
+    case 2:
+      if (quarter === 1) return <p className="text-sm text-muted-foreground italic">HR2 is N/A in Q1 — no probation completions tracked in the first quarter.</p>;
+      return (
+        <div className="space-y-3">
+          <Check label="Mark as N/A (no probation completions this quarter)" k="na" val={data.na} onChange={onChange} />
+          {!data.na && (
+            <div className="grid grid-cols-2 gap-3">
+              <Num label="Passed Probation" k="passed_probation" val={data.passed_probation} onChange={onChange} hint="0" />
+              <Num label="Left After Probation" k="left_after_probation" val={data.left_after_probation} onChange={onChange} hint="0" />
+            </div>
+          )}
+        </div>
+      );
+    case 3:
+      return (
+        <div className="space-y-2">
+          <div className="text-xs text-muted-foreground bg-blue-500/10 border border-blue-500/20 rounded-xl px-3 py-2">
+            💡 If total resignations = 0, this KPI automatically scores 100% (fully compliant).
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Num label="Total Resignations" k="total_resignations" val={data.total_resignations} onChange={onChange} hint="0" />
+            <Num label="Notified within 2 Hours" k="notified_within_2h" val={data.notified_within_2h} onChange={onChange} hint="0" />
+          </div>
+        </div>
+      );
+    case 4:
+      return (
+        <div>
+          <div className="text-xs text-muted-foreground bg-purple-500/10 border border-purple-500/20 rounded-xl px-3 py-2 mb-3">
+            💡 Leadership count is set in Setup. Score = Leaders Retained / Leadership Count.
+          </div>
+          <Num label="Leaders Retained This Quarter" k="leaders_retained" val={data.leaders_retained} onChange={onChange} hint="3" />
+        </div>
+      );
+    case 5:
+      return (
+        <div className="text-sm text-muted-foreground italic p-2">
+          KPI 5 (Timesheet) data is entered in the <strong className="text-foreground">Timesheet tab</strong> below. The quarterly score is calculated automatically from monthly client-level entries.
+        </div>
+      );
+    case 6:
+      if (quarter !== 2 && quarter !== 4) return (
+        <p className="text-sm text-muted-foreground italic">HR6 is only scored in Q2 (H1 survey) and Q4 (H2 survey). This quarter is N/A.</p>
+      );
+      return (
+        <div className="space-y-3">
+          <Check label="Mark as N/A (survey not applicable this quarter)" k="na" val={data.na} onChange={onChange} />
+          {!data.na && (
+            <>
+              <Check label="Survey Deployed On Time" k="deployed" val={data.deployed} onChange={onChange} />
+              <div className="grid grid-cols-2 gap-3">
+                <Num label="Employees Surveyed (denominator)" k="employees_surveyed" val={data.employees_surveyed} onChange={onChange} hint="0" />
+                <Num label="Responses Received" k="responses" val={data.responses} onChange={onChange} hint="0" />
+              </div>
+              <Check label="Action Plan Submitted" k="action_plan" val={data.action_plan} onChange={onChange} />
+              <div className="text-xs text-muted-foreground bg-pink-500/10 border border-pink-500/20 rounded-xl px-3 py-2">
+                Formula: Deployed×0.4 + min(Response Rate/70%, 1.0)×0.4 + Action Plan×0.2 · Target response rate: ≥70%
+              </div>
+            </>
+          )}
+        </div>
+      );
+    case 7:
+      const docTarget = quarter === 1 ? 5 : 9;
+      return (
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Num label={`Documented Processes (target: ${docTarget})`} k="documented_processes" val={data.documented_processes} onChange={onChange} hint={String(docTarget)} />
+            <Num label="Total Audit Findings" k="total_findings" val={data.total_findings} onChange={onChange} hint="0" />
+            <Num label="Findings Closed On Time" k="findings_closed" val={data.findings_closed} onChange={onChange} hint="0" />
+            {quarter === 4 && (
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Audit Rating (Q4 only)</label>
+                <select className="rpg-input text-sm w-full" value={String(data.audit_rating ?? "")}
+                  onChange={e => onChange("audit_rating", e.target.value || undefined)}>
+                  <option value="">— Select rating —</option>
+                  <option value="Effective">Effective (1.0)</option>
+                  <option value="Satisfactory">Satisfactory (0.7)</option>
+                  <option value="Needs Improvement">Needs Improvement (0.3)</option>
+                </select>
+              </div>
+            )}
+          </div>
+          <div className="text-xs text-muted-foreground bg-orange-500/10 border border-orange-500/20 rounded-xl px-3 py-2">
+            {quarter === 1 ? "Q1: (Docs/5)×0.6 + Closure Rate×0.4" : quarter <= 3 ? "Q2–Q3: (Docs/9)×0.6 + Closure Rate×0.4" : "Q4: (Docs/9)×0.4 + Audit Rating×0.3 + Closure Rate×0.3"}
+          </div>
+        </div>
+      );
+    default: return null;
+  }
+}
+
+// ─── Timesheet section ────────────────────────────────────────────────────────
+function TimesheetSection({ year, clients, timesheet, onRefresh }: {
+  year: number; clients: string[]; timesheet: TimesheetRow[]; onRefresh: () => void;
+}) {
+  const [entries, setEntries] = useState<TimesheetRow[]>([]);
+  const [busy, setBusy]       = useState(false);
+  const [saved, setSaved]     = useState(false);
+  const [newClient, setNewClient] = useState("");
+
+  useEffect(() => {
+    const allClients = Array.from(new Set([...clients, ...timesheet.map(r => r.client)])).filter(Boolean);
+    const rows: TimesheetRow[] = [];
+    for (let m = 1; m <= 12; m++) {
+      for (const c of allClients) {
+        const ex = timesheet.find(r => r.month === m && r.client === c);
+        rows.push(ex ?? { month: m, client: c, timesheets_due: 0, submitted_by_3rd: 0, submitted_without_errors: 0 });
+      }
+    }
+    setEntries(rows);
+  }, [timesheet, clients]);
+
+  function setVal(month: number, client: string, field: keyof TimesheetRow, value: number) {
+    setEntries(e => e.map(r => r.month === month && r.client === client ? { ...r, [field]: value } : r));
+  }
+
+  function addClient() {
+    const name = newClient.trim();
+    if (!name) return;
+    setNewClient("");
+    setEntries(prev => {
+      const exists = prev.some(r => r.client === name);
+      if (exists) return prev;
+      const rows: TimesheetRow[] = [];
+      for (let m = 1; m <= 12; m++) rows.push({ month: m, client: name, timesheets_due: 0, submitted_by_3rd: 0, submitted_without_errors: 0 });
+      return [...prev, ...rows];
+    });
+  }
+
+  async function save() {
+    setBusy(true);
+    try {
+      await fetch(`${API}/api/hr-ops/timesheet`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(entries.map(e => ({ ...e, year }))),
+      });
+      setSaved(true); setTimeout(() => setSaved(false), 2000);
+      onRefresh();
+    } finally { setBusy(false); }
+  }
+
+  const allClients = Array.from(new Set(entries.map(r => r.client))).filter(Boolean);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2">
+        <input className="rpg-input text-sm flex-1 max-w-xs" value={newClient} onChange={e => setNewClient(e.target.value)}
+          placeholder="Add client name…" onKeyDown={e => e.key === "Enter" && addClient()} />
+        <button onClick={addClient} className="roblox-btn roblox-btn-blue text-sm">+ Add Client</button>
+      </div>
+
+      {allClients.length === 0 ? (
+        <div className="roblox-card py-10 text-center text-muted-foreground text-sm">
+          Add a client above to start entering timesheet data.
+        </div>
+      ) : (
+        <>
+          <div className="overflow-x-auto roblox-card">
+            <table className="w-full text-xs">
+              <thead><tr className="border-b border-border bg-white/[0.02]">
+                <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Month</th>
+                <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Client</th>
+                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Due</th>
+                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">On Time</th>
+                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">No Errors</th>
+              </tr></thead>
+              <tbody>
+                {entries.map((row, i) => (
+                  <tr key={`${row.month}-${row.client}`} className={cn("border-b border-border/40", i % 2 === 0 ? "" : "bg-white/[0.01]")}>
+                    <td className="px-3 py-1.5 text-muted-foreground font-bold">{MONTHS[row.month]}</td>
+                    <td className="px-3 py-1.5 text-foreground font-medium">{row.client}</td>
+                    {(["timesheets_due", "submitted_by_3rd", "submitted_without_errors"] as const).map(f => (
+                      <td key={f} className="px-3 py-1.5 text-center">
+                        <input type="number" min={0} className="rpg-input text-sm text-center w-16 py-1"
+                          value={row[f] || ""}
+                          onChange={e => setVal(row.month, row.client, f, Number(e.target.value) || 0)} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <button onClick={save} disabled={busy} className="roblox-btn roblox-btn-blue flex items-center gap-2">
+            <Save size={14} /> {busy ? "Saving…" : saved ? "✓ Saved" : "Save Timesheet"}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── KPI Accordion Card ───────────────────────────────────────────────────────
+function KpiAccordion({ kpi, quarter, qData, onSave }: {
+  kpi: typeof KPI_INFO[0]; quarter: number; qData: Record<string, unknown>;
+  onSave: (kpiId: number, quarter: number, data: Record<string, unknown>) => Promise<void>;
+}) {
+  const [open,  setOpen]  = useState(false);
+  const [data,  setData]  = useState<Record<string, unknown>>(qData);
+  const [busy,  setBusy]  = useState(false);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => { setData(qData); }, [qData]);
+
+  function onChange(k: string, v: unknown) { setData(d => ({ ...d, [k]: v })); }
+
+  async function save() {
+    setBusy(true);
+    await onSave(kpi.id, quarter, data);
+    setBusy(false); setSaved(true); setTimeout(() => setSaved(false), 2000);
+  }
+
+  return (
+    <div className="roblox-card overflow-hidden" style={{ borderColor: open ? `${kpi.color}44` : undefined }}>
+      <button
+        className="w-full flex items-center justify-between px-5 py-4 text-left"
+        style={{ background: open ? `linear-gradient(135deg, ${kpi.color}10, transparent)` : undefined }}
+        onClick={() => setOpen(o => !o)}
+      >
+        <div className="flex items-center gap-3">
+          <span className="font-mono text-xs font-black px-2 py-1 rounded border"
+            style={{ color: kpi.color, borderColor: `${kpi.color}40`, background: `${kpi.color}12` }}>
+            {kpi.code}
+          </span>
+          <span className="font-black text-sm text-foreground">{kpi.name}</span>
+          <span className="text-xs text-muted-foreground font-bold">{kpi.weight}</span>
+        </div>
+        <div className="text-muted-foreground flex-shrink-0 ml-2">
+          {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+        </div>
+      </button>
+
+      {open && (
+        <div className="border-t border-border px-5 py-4 space-y-4">
+          <KpiFields kpiId={kpi.id} quarter={quarter} data={data} onChange={onChange} />
+          {kpi.id !== 5 && (
+            <button onClick={save} disabled={busy} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
+              <Save size={13} /> {busy ? "Saving…" : saved ? "✓ Saved!" : "Save KPI Data"}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
+type PageTab = "kpis" | "setup" | "timesheet";
+
+export function HRKpiPage() {
+  const now = new Date();
+  const currentQ = Math.ceil((now.getMonth() + 1) / 3);
+
+  const [year,    setYear]    = useState(now.getFullYear());
+  const [quarter, setQuarter] = useState(currentQ);
+  const [tab,     setTab]     = useState<PageTab>("kpis");
+  const [loading, setLoading] = useState(true);
+
+  const [setup,     setSetup]     = useState<SetupData>({ cohort_size: 0, leadership_count: 3, leadership_names: [], clients: [] });
+  const [quarterly, setQuarterly] = useState<QuarterlyRow[]>([]);
+  const [timesheet, setTimesheet] = useState<TimesheetRow[]>([]);
+  const [setupBusy, setSetupBusy] = useState(false);
+  const [setupSaved, setSetupSaved] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [sRes, qRes, tRes] = await Promise.all([
+        fetch(`${API}/api/hr-ops/setup?year=${year}`, { credentials: "include" }),
+        fetch(`${API}/api/hr-ops/quarterly?year=${year}`, { credentials: "include" }),
+        fetch(`${API}/api/hr-ops/timesheet?year=${year}`, { credentials: "include" }),
+      ]);
+      if (sRes.ok) setSetup(await sRes.json());
+      if (qRes.ok) setQuarterly(await qRes.json());
+      if (tRes.ok) setTimesheet(await tRes.json());
+    } finally { setLoading(false); }
+  }, [year]);
+
+  useEffect(() => { load(); }, [load]);
+
+  function getQData(kpiId: number) {
+    const row = quarterly.find(r => r.kpi_id === kpiId && r.quarter === quarter);
+    return (row?.data as Record<string, unknown>) ?? {};
+  }
+
+  async function saveKpi(kpiId: number, qtr: number, data: Record<string, unknown>) {
+    await fetch(`${API}/api/hr-ops/quarterly`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ year, quarter: qtr, kpi_id: kpiId, data }),
+    });
+    await load();
+  }
+
+  async function saveSetup() {
+    setSetupBusy(true);
+    try {
+      await fetch(`${API}/api/hr-ops/setup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ year, ...setup }),
+      });
+      setSetupSaved(true); setTimeout(() => setSetupSaved(false), 2000);
+    } finally { setSetupBusy(false); }
+  }
+
+  const pageTabs: { id: PageTab; label: string; emoji: string }[] = [
+    { id: "kpis",      label: "KPI Data Entry", emoji: "📊" },
+    { id: "setup",     label: "Setup",           emoji: "⚙️" },
+    { id: "timesheet", label: "Timesheets (HR5)", emoji: "📄" },
+  ];
+
+  return (
+    <div className="space-y-5 pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl text-foreground"><span className="text-primary">HR</span> KPIs</h1>
+          <p className="text-muted-foreground text-sm mt-0.5">Data entry for all 7 HR Operations KPIs · {year}</p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <select value={year} onChange={e => setYear(Number(e.target.value))} className="rpg-input text-sm py-1.5 px-3 pr-8">
+            {[2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+          {[1, 2, 3, 4].map(q => (
+            <button key={q} onClick={() => setQuarter(q)} className={cn(
+              "px-4 py-1.5 rounded-lg text-sm font-bold border transition-all",
+              quarter === q ? "bg-primary/20 text-primary border-primary/40" : "bg-card text-muted-foreground border-border hover:border-primary/30"
+            )}>Q{q}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Info banner */}
+      <div className="roblox-card px-4 py-3 flex items-start gap-2.5 border-blue-500/30 bg-blue-500/5">
+        <Info className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
+        <p className="text-xs text-blue-300/80 leading-relaxed">
+          Enter KPI data for <strong>Q{quarter} {year}</strong>. Scores are calculated automatically after saving.
+          Cohort size and leadership count are set once per year in <strong>Setup</strong>. Timesheet data (HR5) is entered monthly per client.
+        </p>
+      </div>
+
+      {/* Tab strip */}
+      <div className="flex gap-1 p-1 bg-card border border-border rounded-2xl w-fit">
+        {pageTabs.map(t => (
+          <button key={t.id} onClick={() => setTab(t.id)} className={cn(
+            "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
+            tab === t.id ? "bg-primary/20 text-primary border border-primary/30" : "text-muted-foreground hover:text-foreground hover:bg-white/[0.04]"
+          )}><span>{t.emoji}</span>{t.label}</button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
+      ) : (
+        <>
+          {/* ── KPI Data Entry ── */}
+          {tab === "kpis" && (
+            <div className="space-y-3">
+              {KPI_INFO.map(kpi => (
+                <KpiAccordion key={kpi.id} kpi={kpi} quarter={quarter} qData={getQData(kpi.id)} onSave={saveKpi} />
+              ))}
+            </div>
+          )}
+
+          {/* ── Setup ── */}
+          {tab === "setup" && (
+            <div className="roblox-card p-5 space-y-5 max-w-xl">
+              <h2 className="font-black text-base text-foreground">Year Setup — {year}</h2>
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Opening Cohort Size</label>
+                  <input type="number" min={0} className="rpg-input text-sm w-full"
+                    value={setup.cohort_size || ""}
+                    onChange={e => setSetup(s => ({ ...s, cohort_size: Number(e.target.value) || 0 }))} />
+                  <p className="text-[10px] text-muted-foreground mt-1">Total employees at start of year (used for HR1)</p>
+                </div>
+                <div>
+                  <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Leadership Count</label>
+                  <input type="number" min={0} className="rpg-input text-sm w-full"
+                    value={setup.leadership_count || ""}
+                    onChange={e => setSetup(s => ({ ...s, leadership_count: Number(e.target.value) || 0 }))} />
+                  <p className="text-[10px] text-muted-foreground mt-1">Number of named critical leaders (HR4 denominator)</p>
+                </div>
+              </div>
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Leadership Names (one per line)</label>
+                <textarea className="rpg-input text-sm w-full min-h-[80px] resize-none"
+                  value={(setup.leadership_names ?? []).join("\n")}
+                  onChange={e => setSetup(s => ({ ...s, leadership_names: e.target.value.split("\n").map(l => l.trim()).filter(Boolean) }))}
+                  placeholder="e.g. Ahmad Al-Rashid" />
+              </div>
+              <div>
+                <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Active Clients (one per line)</label>
+                <textarea className="rpg-input text-sm w-full min-h-[80px] resize-none"
+                  value={(setup.clients ?? []).join("\n")}
+                  onChange={e => setSetup(s => ({ ...s, clients: e.target.value.split("\n").map(l => l.trim()).filter(Boolean) }))}
+                  placeholder="e.g. Client A" />
+                <p className="text-[10px] text-muted-foreground mt-1">Used to pre-populate timesheet rows for HR5.</p>
+              </div>
+              <button onClick={saveSetup} disabled={setupBusy} className="roblox-btn roblox-btn-blue flex items-center gap-2">
+                <Save size={14} /> {setupBusy ? "Saving…" : setupSaved ? "✓ Saved!" : "Save Setup"}
+              </button>
+            </div>
+          )}
+
+          {/* ── Timesheet ── */}
+          {tab === "timesheet" && (
+            <div className="space-y-3">
+              <div className="roblox-card px-4 py-3 flex items-start gap-2.5 border-sky-500/30 bg-sky-500/5">
+                <Info className="w-4 h-4 text-sky-400 flex-shrink-0 mt-0.5" />
+                <p className="text-xs text-sky-300/80">
+                  Enter monthly timesheet data per client. <strong>Due</strong> = total timesheets expected.
+                  <strong> On Time</strong> = submitted by the 3rd of the month.
+                  <strong> No Errors</strong> = submitted without Finance corrections.
+                  HR5 score = (On Time/Due)×0.7 + (No Errors/Due)×0.3.
+                </p>
+              </div>
+              <TimesheetSection year={year} clients={setup.clients ?? []} timesheet={timesheet} onRefresh={load} />
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

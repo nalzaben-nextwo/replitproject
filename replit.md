@@ -42,6 +42,47 @@ artifacts-monorepo/
 └── package.json
 ```
 
+## Application: Nextwo Portal — HR KPI System
+
+### Navigation (as of 2026 rebuild)
+| Route | Label | Roles |
+|---|---|---|
+| `/` | HR Dashboard | All (KPI data only for MANAGER/ADMIN) |
+| `/hr-kpis` | HR KPIs | MANAGER, SUPER_ADMIN |
+| `/policies` | Policies | All authenticated |
+| `/chat` | AI Oracle | All |
+| `/spin` | Daily Spin | All |
+| `/shop` | Loot Shop | All |
+| `/users` | User Management | MANAGER, SUPER_ADMIN |
+| `/departments` | Departments | SUPER_ADMIN |
+| `/activity-log` | Activity Log | SUPER_ADMIN |
+
+### HR KPI Framework — 7 KPIs
+| Code | Name | Weight | Frequency |
+|---|---|---|---|
+| HR1 | Existing Employee Retention | 30% | Quarterly |
+| HR2 | New Employee Retention (Post-Probation) | 15% | Quarterly (N/A Q1) |
+| HR3 | Resignation Notification SLA (2hr) | 10% | Quarterly |
+| HR4 | Leadership Retention | 10% | Quarterly |
+| HR5 | Timesheet Submission to Finance | 10% | Monthly → Quarterly |
+| HR6 | Employee Engagement Survey | 10% | Q2, Q4 only |
+| HR7 | HR Process Doc & Audit Compliance | 15% | Quarterly |
+
+### Key New Pages
+- **HRDashboardHome** (`/src/pages/dashboard/HRDashboardHome.tsx`) — Overall HR score gauge, 7 KPI cards, year/quarter selector, summary stats
+- **HRKpiPage** (`/src/pages/hr-kpis/HRKpiPage.tsx`) — Data entry for all 7 KPIs (accordion cards), Setup tab (cohort size, leaders, clients), Timesheet tab (per-client monthly HR5 data)
+- **PoliciesPage** (`/src/pages/policies/PoliciesPage.tsx`) — HR, Sales, AM policy documents with subsections
+
+### Backend HR Ops Routes (mounted at /api/hr-ops)
+- `GET /hr-ops/setup?year=YYYY` — fetch year setup (cohort, leaders, clients)
+- `POST /hr-ops/setup` — save year setup
+- `GET /hr-ops/quarterly?year=YYYY` — fetch all quarterly KPI entries for year
+- `POST /hr-ops/quarterly` — save quarterly KPI data `{ year, quarter, kpi_id, data }`
+- `GET /hr-ops/timesheet?year=YYYY` — fetch all timesheet rows for year
+- `POST /hr-ops/timesheet` — save timesheet rows array
+- `GET /hr-ops/kpi-snapshot?year=YYYY&quarter=Q` — calculated scorecard per KPI with scores, YTD, weighted total
+- `GET /hr-ops/scorecard?year=YYYY` — full year scorecard
+
 ## Application: Nextwo Portal (RPG Edition)
 
 Internal company portal branded as **Nextwo**, transformed into a Roblox-style multiplayer RPG experience.

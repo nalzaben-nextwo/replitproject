@@ -38,6 +38,7 @@ function formatUser(user: User) {
     workStartDate: user.workStartDate ?? null,
     employmentStatus: user.employmentStatus ?? "ACTIVE",
     clientName: user.clientName ?? null,
+    position: user.position ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -130,8 +131,8 @@ router.get("/users", requireAuth, async (req, res) => {
 
 router.post("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
-    const { username, email, password, role, departmentId } = req.body as {
-      username: string; email: string; password: string; role: string; departmentId?: number;
+    const { username, email, password, role, departmentId, position } = req.body as {
+      username: string; email: string; password: string; role: string; departmentId?: number; position?: string;
     };
     const currentUser = req.user!;
 
@@ -162,6 +163,7 @@ router.post("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async 
       role: role as User["role"],
       departmentId: assignedDeptId ?? null,
       isVerified: true,
+      position: position ?? null,
     }).returning();
 
     res.status(201).json(formatUser(newUser));
@@ -204,12 +206,12 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     const {
       role, departmentId, isVerified,
       username, email, password,
-      avatarEmoji, birthday, workStartDate, employmentStatus, clientName,
+      avatarEmoji, birthday, workStartDate, employmentStatus, clientName, position,
     } = req.body as {
       role?: string; departmentId?: number | null; isVerified?: boolean;
       username?: string; email?: string; password?: string;
       avatarEmoji?: string; birthday?: string | null; workStartDate?: string | null;
-      employmentStatus?: string; clientName?: string | null;
+      employmentStatus?: string; clientName?: string | null; position?: string | null;
     };
 
     // Only SUPER_ADMIN can change username or email (for any user)
@@ -239,6 +241,7 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     if (workStartDate !== undefined)    updateData.workStartDate = workStartDate;
     if (employmentStatus !== undefined) updateData.employmentStatus = employmentStatus;
     if (clientName !== undefined)       updateData.clientName = clientName;
+    if (position !== undefined)         updateData.position = position;
 
     // Username — check uniqueness
     if (username !== undefined) {

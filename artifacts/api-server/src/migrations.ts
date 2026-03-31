@@ -2,6 +2,9 @@ import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 
 export async function runMigrations(): Promise<void> {
+  // Users — position column
+  await db.execute(sql`ALTER TABLE users ADD COLUMN IF NOT EXISTS position text`);
+
   // KPI templates — department column
   await db.execute(sql`
     ALTER TABLE hr_kpi_templates ADD COLUMN IF NOT EXISTS department text NOT NULL DEFAULT ''

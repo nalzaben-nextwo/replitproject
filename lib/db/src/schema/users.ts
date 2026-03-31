@@ -60,6 +60,7 @@ export const usersTable = pgTable("users", {
   employmentStatus: text("employment_status").notNull().default("ACTIVE"),
   resignedAt: text("resigned_at"),
   clientName: text("client_name"),
+  position: text("position"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

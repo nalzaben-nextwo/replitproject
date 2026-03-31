@@ -10,13 +10,15 @@ import { Layout } from "@/components/Layout";
 import { Login } from "@/pages/auth/Login";
 import { Register } from "@/pages/auth/Register";
 import { Verify } from "@/pages/auth/Verify";
-import { DashboardPage } from "@/pages/dashboard/DashboardPage";
+import { HRDashboardHome } from "@/pages/dashboard/HRDashboardHome";
 import { ChatPage } from "@/pages/chat/ChatPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
 import { UsersPage } from "@/pages/users/UsersPage";
 import { DepartmentsPage } from "@/pages/departments/DepartmentsPage";
 import { ShopPage } from "@/pages/shop/ShopPage";
 import { SpinPage } from "@/pages/spin/SpinPage";
+import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
+import { PoliciesPage } from "@/pages/policies/PoliciesPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -42,13 +44,19 @@ function Router() {
       <Route path="/register" component={Register} />
       <Route path="/verify" component={Verify} />
       <Route path="/">
-        <Layout><ProtectedRoute component={DashboardPage} /></Layout>
+        <Layout><ProtectedRoute component={HRDashboardHome} /></Layout>
+      </Route>
+      <Route path="/hr-kpis">
+        <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
+      </Route>
+      <Route path="/policies">
+        <Layout><ProtectedRoute component={PoliciesPage} /></Layout>
       </Route>
       <Route path="/chat">
         <Layout><ProtectedRoute component={ChatPage} /></Layout>
       </Route>
       <Route path="/users">
-        <Layout><ProtectedRoute component={UsersPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
+        <Layout><ProtectedRoute component={UsersPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route path="/departments">
         <Layout><ProtectedRoute component={DepartmentsPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
