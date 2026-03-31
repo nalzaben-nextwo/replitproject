@@ -463,9 +463,11 @@ export function UsersPage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-3xl text-foreground">👥 Guild Members</h1>
+          <h1 className="font-display text-3xl text-foreground">
+            <span className="text-primary">User</span> Management
+          </h1>
           <p className="text-muted-foreground text-sm mt-1">
-            {users.length} total members · {departments.length} departments
+            {users.length} total users · {departments.length} departments
           </p>
         </div>
         {isManager && (
