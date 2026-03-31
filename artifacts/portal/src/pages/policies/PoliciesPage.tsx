@@ -191,14 +191,16 @@ interface PolicyFormData {
   effective_date: string; owner: string; content: Section[];
 }
 
-function PolicyModal({ policy, onClose, onSaved }: {
+function PolicyModal({ policy, onClose, onSaved, deptName, isAdmin }: {
   policy?: Policy; onClose: () => void; onSaved: () => void;
+  deptName: string | null; isAdmin: boolean;
 }) {
   const isNew = !policy;
+  const defaultCategory = policy?.category ?? (deptName ?? "General");
   const [form, setForm] = useState<PolicyFormData>({
     title:          policy?.title ?? "",
     doc_id:         policy?.doc_id ?? "",
-    category:       policy?.category ?? "General",
+    category:       defaultCategory,
     version:        policy?.version ?? "1.0",
     effective_date: policy?.effective_date ?? "",
     owner:          policy?.owner ?? "",
@@ -250,9 +252,17 @@ function PolicyModal({ policy, onClose, onSaved }: {
                 onChange={e => set("doc_id", e.target.value)} placeholder="e.g. POL-HR-001" />
             </div>
             <div>
-              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Category</label>
-              <input className="rpg-input text-sm" value={form.category}
-                onChange={e => set("category", e.target.value)} placeholder="e.g. HR, Sales, AM" />
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">
+                Category {!isAdmin && <span className="text-primary/70">(your department)</span>}
+              </label>
+              {isAdmin ? (
+                <input className="rpg-input text-sm" value={form.category}
+                  onChange={e => set("category", e.target.value)} placeholder="e.g. HR, Sales, AM" />
+              ) : (
+                <div className="rpg-input text-sm opacity-60 cursor-not-allowed select-none flex items-center gap-2">
+                  🏢 {form.category}
+                </div>
+              )}
             </div>
             <div>
               <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Version</label>
@@ -326,13 +336,27 @@ function ConfirmDelete({ label, onClose, onConfirm }: { label: string; onClose: 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 export function PoliciesPage() {
   const { user } = useAuth();
-  const canManage = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
+  const isAdmin   = user?.role === "SUPER_ADMIN";
+  const canManage = isAdmin || user?.role === "MANAGER";
 
   const [policies,  setPolicies]  = useState<Policy[]>([]);
   const [loading,   setLoading]   = useState(true);
   const [active,    setActive]    = useState<number | null>(null);
   const [editing,   setEditing]   = useState<Policy | null | "new">(null);
   const [deleting,  setDeleting]  = useState<Policy | null>(null);
+  const [deptName,  setDeptName]  = useState<string | null>(null);
+
+  // Resolve the user's department name once
+  useEffect(() => {
+    if (!user?.departmentId || isAdmin) return;
+    fetch(`${API}/api/departments`, { credentials: "include" })
+      .then(r => r.ok ? r.json() : [])
+      .then((depts: Array<{ id: number; name: string }>) => {
+        const dept = depts.find(d => d.id === user.departmentId);
+        if (dept) setDeptName(dept.name);
+      })
+      .catch(() => {});
+  }, [user?.departmentId, isAdmin]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -366,7 +390,15 @@ export function PoliciesPage() {
           <h1 className="font-display text-3xl text-foreground">
             <span className="text-primary">Policy</span> & Procedures
           </h1>
-          <p className="text-muted-foreground text-sm mt-1">Official Nextwo internal documents — Internal Confidential</p>
+          {isAdmin ? (
+            <p className="text-muted-foreground text-sm mt-1">All departments — Internal Confidential</p>
+          ) : deptName ? (
+            <p className="text-muted-foreground text-sm mt-1">
+              🏢 <span className="font-bold text-foreground">{deptName}</span> department — Internal Confidential
+            </p>
+          ) : (
+            <p className="text-muted-foreground text-sm mt-1">Official Nextwo internal documents — Internal Confidential</p>
+          )}
         </div>
         {canManage && (
           <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2">
@@ -380,11 +412,20 @@ export function PoliciesPage() {
       ) : policies.length === 0 ? (
         <div className="roblox-card py-20 text-center">
           <div className="text-4xl mb-3">📋</div>
-          <p className="font-black text-muted-foreground">No policies yet.</p>
-          {canManage && (
-            <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue mt-4 mx-auto flex items-center gap-2">
-              <Plus size={15} /> Add First Policy
-            </button>
+          {!isAdmin && !deptName ? (
+            <>
+              <p className="font-black text-muted-foreground">No department assigned</p>
+              <p className="text-xs text-muted-foreground mt-1">Ask an administrator to assign you to a department to view its policies.</p>
+            </>
+          ) : (
+            <>
+              <p className="font-black text-muted-foreground">No policies yet{deptName ? ` for ${deptName}` : ""}.</p>
+              {canManage && (
+                <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue mt-4 mx-auto flex items-center gap-2">
+                  <Plus size={15} /> Add First Policy
+                </button>
+              )}
+            </>
           )}
         </div>
       ) : (
@@ -462,6 +503,8 @@ export function PoliciesPage() {
           policy={editing === "new" ? undefined : editing}
           onClose={() => setEditing(null)}
           onSaved={async () => { setEditing(null); await load(); }}
+          deptName={deptName}
+          isAdmin={isAdmin}
         />
       )}
       {deleting && (
