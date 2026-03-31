@@ -240,51 +240,79 @@ function TimesheetSection({ year, clients, timesheet, onRefresh }: {
           Add a client above to start entering timesheet data.
         </div>
       ) : (
-        <>
-          <div className="overflow-x-auto roblox-card">
-            <table className="w-full text-xs">
-              <thead><tr className="border-b border-border bg-white/[0.02]">
-                <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Month</th>
-                <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Client</th>
-                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Due</th>
-                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">On Time</th>
-                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">No Errors</th>
-              </tr></thead>
-              <tbody>
-                {entries.map((row, i) => (
-                  <tr key={`${row.month}-${row.client}`} className={cn("border-b border-border/40", i % 2 === 0 ? "" : "bg-white/[0.01]")}>
-                    <td className="px-3 py-1.5 text-muted-foreground font-bold">{MONTHS[row.month]}</td>
-                    <td className="px-3 py-1.5 text-foreground font-medium">{row.client}</td>
-                    {(["timesheets_due", "submitted_by_3rd", "submitted_without_errors"] as const).map(f => (
-                      <td key={f} className="px-3 py-1.5 text-center">
-                        <input type="number" min={0} className="rpg-input text-sm text-center w-16 py-1"
-                          value={row[f] || ""}
-                          onChange={e => setVal(row.month, row.client, f, Number(e.target.value) || 0)} />
-                      </td>
+        <div className="space-y-4">
+          {allClients.map(client => {
+            const clientRows = entries.filter(r => r.client === client);
+            const isPersisted = timesheet.some(r => r.client === client);
+            return (
+              <div key={client} className="roblox-card overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-2.5 bg-white/[0.03] border-b border-border">
+                  <span className="text-xs font-black text-foreground">{client}</span>
+                  <button
+                    onClick={async () => {
+                      if (!isPersisted) {
+                        setEntries(e => e.filter(r => r.client !== client));
+                        return;
+                      }
+                      if (!window.confirm(`Remove all timesheet data for "${client}" this year?`)) return;
+                      await fetch(`${API}/api/hr-ops/timesheet-client`, {
+                        method: "DELETE",
+                        headers: { "Content-Type": "application/json" },
+                        credentials: "include",
+                        body: JSON.stringify({ year, client }),
+                      });
+                      onRefresh();
+                    }}
+                    className="text-[10px] font-black text-destructive hover:text-destructive/80 px-2 py-1 rounded bg-destructive/10 hover:bg-destructive/20 transition-colors">
+                    🗑️ Remove
+                  </button>
+                </div>
+                <table className="w-full text-xs">
+                  <thead><tr className="border-b border-border bg-white/[0.02]">
+                    <th className="text-left px-3 py-2 text-muted-foreground font-bold">Month</th>
+                    <th className="text-center px-3 py-2 text-muted-foreground font-bold">Due</th>
+                    <th className="text-center px-3 py-2 text-muted-foreground font-bold">On Time</th>
+                    <th className="text-center px-3 py-2 text-muted-foreground font-bold">No Errors</th>
+                  </tr></thead>
+                  <tbody>
+                    {clientRows.map((row, i) => (
+                      <tr key={row.month} className={cn("border-b border-border/40", i % 2 === 0 ? "" : "bg-white/[0.01]")}>
+                        <td className="px-3 py-1.5 text-muted-foreground font-bold">{MONTHS[row.month]}</td>
+                        {(["timesheets_due", "submitted_by_3rd", "submitted_without_errors"] as const).map(f => (
+                          <td key={f} className="px-3 py-1.5 text-center">
+                            <input type="number" min={0} className="rpg-input text-sm text-center w-16 py-1"
+                              value={row[f] || ""}
+                              onChange={e => setVal(row.month, row.client, f, Number(e.target.value) || 0)} />
+                          </td>
+                        ))}
+                      </tr>
                     ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                  </tbody>
+                </table>
+              </div>
+            );
+          })}
           <button onClick={save} disabled={busy} className="roblox-btn roblox-btn-blue flex items-center gap-2">
-            <Save size={14} /> {busy ? "Saving…" : saved ? "✓ Saved" : "Save Timesheet"}
+            <Save size={14} /> {busy ? "Saving…" : saved ? "✓ Saved" : "Save All Timesheets"}
           </button>
-        </>
+        </div>
       )}
     </div>
   );
 }
 
 // ─── KPI Accordion Card ───────────────────────────────────────────────────────
-function KpiAccordion({ kpi, quarter, qData, onSave }: {
-  kpi: typeof KPI_INFO[0]; quarter: number; qData: Record<string, unknown>;
+function KpiAccordion({ kpi, quarter, qData, hasData, onSave, onDelete }: {
+  kpi: typeof KPI_INFO[0]; quarter: number; qData: Record<string, unknown>; hasData: boolean;
   onSave: (kpiId: number, quarter: number, data: Record<string, unknown>) => Promise<void>;
+  onDelete: (kpiId: number, quarter: number) => Promise<void>;
 }) {
-  const [open,  setOpen]  = useState(false);
-  const [data,  setData]  = useState<Record<string, unknown>>(qData);
-  const [busy,  setBusy]  = useState(false);
-  const [saved, setSaved] = useState(false);
+  const [open,    setOpen]    = useState(false);
+  const [data,    setData]    = useState<Record<string, unknown>>(qData);
+  const [busy,    setBusy]    = useState(false);
+  const [saved,   setSaved]   = useState(false);
+  const [delBusy, setDelBusy] = useState(false);
+  const [confirmDel, setConfirmDel] = useState(false);
 
   useEffect(() => { setData(qData); }, [qData]);
 
@@ -294,6 +322,14 @@ function KpiAccordion({ kpi, quarter, qData, onSave }: {
     setBusy(true);
     await onSave(kpi.id, quarter, data);
     setBusy(false); setSaved(true); setTimeout(() => setSaved(false), 2000);
+  }
+
+  async function doDelete() {
+    setDelBusy(true);
+    await onDelete(kpi.id, quarter);
+    setData({});
+    setConfirmDel(false);
+    setDelBusy(false);
   }
 
   return (
@@ -310,6 +346,9 @@ function KpiAccordion({ kpi, quarter, qData, onSave }: {
           </span>
           <span className="font-black text-sm text-foreground">{kpi.name}</span>
           <span className="text-xs text-muted-foreground font-bold">{kpi.weight}</span>
+          {hasData && (
+            <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">✓ Data Entered</span>
+          )}
         </div>
         <div className="text-muted-foreground flex-shrink-0 ml-2">
           {open ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
@@ -320,9 +359,25 @@ function KpiAccordion({ kpi, quarter, qData, onSave }: {
         <div className="border-t border-border px-5 py-4 space-y-4">
           <KpiFields kpiId={kpi.id} quarter={quarter} data={data} onChange={onChange} />
           {kpi.id !== 5 && (
-            <button onClick={save} disabled={busy} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
-              <Save size={13} /> {busy ? "Saving…" : saved ? "✓ Saved!" : "Save KPI Data"}
-            </button>
+            <div className="flex items-center gap-3 flex-wrap">
+              <button onClick={save} disabled={busy} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
+                <Save size={13} /> {busy ? "Saving…" : saved ? "✓ Saved!" : "Save KPI Data"}
+              </button>
+              {hasData && !confirmDel && (
+                <button onClick={() => setConfirmDel(true)} className="roblox-btn roblox-btn-red flex items-center gap-2 text-sm">
+                  🗑️ Clear Data
+                </button>
+              )}
+              {confirmDel && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-destructive">Clear all data for this KPI this quarter?</span>
+                  <button onClick={doDelete} disabled={delBusy} className="text-xs font-black text-destructive hover:underline">
+                    {delBusy ? "Clearing…" : "Yes, clear"}
+                  </button>
+                  <button onClick={() => setConfirmDel(false)} className="text-xs font-black text-muted-foreground hover:underline">Cancel</button>
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -375,6 +430,16 @@ export function HRKpiPage() {
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       body: JSON.stringify({ year, quarter: qtr, kpi_id: kpiId, data }),
+    });
+    await load();
+  }
+
+  async function deleteKpi(kpiId: number, qtr: number) {
+    await fetch(`${API}/api/hr-ops/quarterly`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ year, quarter: qtr, kpi_id: kpiId }),
     });
     await load();
   }
@@ -446,7 +511,13 @@ export function HRKpiPage() {
           {tab === "kpis" && (
             <div className="space-y-3">
               {KPI_INFO.map(kpi => (
-                <KpiAccordion key={kpi.id} kpi={kpi} quarter={quarter} qData={getQData(kpi.id)} onSave={saveKpi} />
+                <KpiAccordion
+                  key={kpi.id} kpi={kpi} quarter={quarter}
+                  qData={getQData(kpi.id)}
+                  hasData={!!quarterly.find(r => r.kpi_id === kpi.id && r.quarter === quarter)}
+                  onSave={saveKpi}
+                  onDelete={deleteKpi}
+                />
               ))}
             </div>
           )}

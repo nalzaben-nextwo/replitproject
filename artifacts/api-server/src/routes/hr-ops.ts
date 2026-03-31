@@ -303,6 +303,33 @@ router.get("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
+router.delete("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year, quarter, kpi_id } = req.body as { year: number; quarter: number; kpi_id: number };
+    if (!year || !quarter || !kpi_id) return void res.status(400).json({ message: "year, quarter, kpi_id required" });
+    await db.execute(sql`DELETE FROM hr_ops_quarterly WHERE year = ${year} AND quarter = ${quarter} AND kpi_id = ${kpi_id}`);
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
+});
+
+router.delete("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year, month, client } = req.body as { year: number; month: number; client: string };
+    if (!year || !month || !client) return void res.status(400).json({ message: "year, month, client required" });
+    await db.execute(sql`DELETE FROM hr_ops_timesheet WHERE year = ${year} AND month = ${month} AND client = ${client}`);
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
+});
+
+router.delete("/hr-ops/timesheet-client", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year, client } = req.body as { year: number; client: string };
+    if (!year || !client) return void res.status(400).json({ message: "year, client required" });
+    await db.execute(sql`DELETE FROM hr_ops_timesheet WHERE year = ${year} AND client = ${client}`);
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
+});
+
 router.post("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const entries = req.body as Array<{ year?: number; month: number; client: string; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>;

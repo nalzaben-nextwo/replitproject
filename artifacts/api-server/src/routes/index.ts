@@ -16,6 +16,7 @@ import hrRouter from "./hr";
 import hrOpsRouter from "./hr-ops";
 import spinRouter from "./spin";
 import warRoomRouter from "./war-room";
+import policiesRouter from "./policies";
 
 const router: IRouter = Router();
 
@@ -36,5 +37,6 @@ router.use(hrRouter);
 router.use(hrOpsRouter);
 router.use(spinRouter);
 router.use(warRoomRouter);
+router.use(policiesRouter);
 
 export default router;

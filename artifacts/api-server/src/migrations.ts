@@ -174,5 +174,102 @@ export async function runMigrations(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_hr_tasks_status ON hr_tasks (status)
   `);
 
+  // Policies — dynamic CRUD table
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS policies (
+      id             SERIAL PRIMARY KEY,
+      title          TEXT NOT NULL,
+      doc_id         TEXT NOT NULL DEFAULT '',
+      category       TEXT NOT NULL DEFAULT 'General',
+      version        TEXT NOT NULL DEFAULT '1.0',
+      effective_date TEXT NOT NULL DEFAULT '',
+      owner          TEXT NOT NULL DEFAULT '',
+      content        JSONB NOT NULL DEFAULT '[]',
+      created_at     TIMESTAMP NOT NULL DEFAULT NOW(),
+      updated_at     TIMESTAMP NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  // Seed built-in policies if the table is empty
+  const policyCount = await db.execute(sql`SELECT COUNT(*) as c FROM policies`);
+  const count = Number((policyCount as unknown as { rows: Array<{ c: string }> }).rows[0]?.c ?? 0);
+  if (count === 0) {
+    const hrContent = JSON.stringify([
+      { title: "1. Purpose", content: "This policy defines the standards, processes, and KPI framework for the Nextwo HR Operations function. It establishes a structured approach to workforce management, ensuring workforce continuity, compliance discipline, and operational excellence." },
+      { title: "2. Scope", content: "Applies to all HR Operations staff including HR Manager, HR Business Partners, and HR Operations Coordinators. Covers the full employee lifecycle from onboarding through separation." },
+      { title: "3. HR KPI Framework — 7 Core KPIs", subsections: [
+        { heading: "HR1 — Existing Employee Retention (30% weight)", body: "Measures retained employees from the opening annual cohort after excluding approved non-HR exits. Quarterly targets: Q1≥97%, Q2≥95%, Q3≥92%, Q4≥90%." },
+        { heading: "HR2 — New Employee Retention After Probation (15% weight)", body: "N/A in Q1. Targets: Q2≥95%, Q3≥92%, Q4≥90%. Formula: (Passed Probation − Left After Probation) / Passed Probation." },
+        { heading: "HR3 — Resignation Notification SLA (10% weight)", body: "100% of resignations notified to HRBP within 2 hours. Zero resignations = fully compliant." },
+        { heading: "HR4 — Leadership Retention (10% weight)", body: "100% of identified critical leaders retained at quarter end." },
+        { heading: "HR5 — Timesheet Submission to Finance (10% weight)", body: "Combined on-time (70%) and error-free (30%) monthly timesheets. Aggregated to quarterly score." },
+        { heading: "HR6 — Employee Engagement Survey (10% weight)", body: "Q2 (H1) and Q4 (H2) only. Target ≥70% response rate, timely deployment, action plan submitted." },
+        { heading: "HR7 — HR Process Doc & Audit Compliance (15% weight)", body: "Q1: 5 docs target. Q2-Q4: 9 docs + audit. Effective=1.0, Satisfactory=0.7, Needs Improvement=0.3." },
+      ]},
+      { title: "4. Scoring Methodology", content: "Each KPI scored as % of target. Scores above target exceed 100% (capped at 150%). Overall score = weighted average. N/A quarters excluded." },
+      { title: "5. Data Entry & Governance", content: "KPI data entered by 5th working day after quarter close. Restricted to HR Managers and Administrators. Entries timestamped; changes after 10th day require written approval." },
+    ]);
+    const salesContent = JSON.stringify([
+      { title: "1. Purpose and Scope", content: "Defines standards, processes, and responsibilities for the Nextwo Sales organization. Covers Lead Generation through Contract Signature and PO Issuance. Responsibility transfers to Account Management immediately upon deal close." },
+      { title: "2. Organizational Hierarchy", content: "CCO → Sales Manager → Sales Representative(s). CCO holds strategic oversight and final contract approval. Sales Managers own pipeline management. Sales Reps own full-cycle sales execution." },
+      { title: "3. Pricing Authority Matrix", subsections: [
+        { heading: "≥18% Margin", body: "Sales Representative standard authority. No additional approval required." },
+        { heading: "13–18% Margin", body: "Requires written approval from the Chief Commercial Officer (CCO)." },
+        { heading: "10–13% Margin", body: "Requires written approval from the Chief Executive Officer (CEO)." },
+        { heading: "Below 10% Margin", body: "Requires formal Board of Directors resolution." },
+        { heading: "Price Adjustments", body: "Any adjustment to initial offer price requires written CCO approval before client communication." },
+      ]},
+      { title: "4. Sales Pipeline Stages", subsections: [
+        { heading: "Stage 1 — Lead (10%)", body: "Initial contact, interest expressed. Exit: meeting scheduled." },
+        { heading: "Stage 2 — Qualified (25%)", body: "Client needs confirmed, budget identified." },
+        { heading: "Stage 3 — Pilot (40%)", body: "Optional trial engagement. Exit: pilot success confirmed." },
+        { heading: "Stage 4 — Proposal (50%)", body: "Formal proposal developed and sent." },
+        { heading: "Stage 5 — Negotiation (75%)", body: "Terms being discussed." },
+        { heading: "Stage 6 — Won (100%)", body: "Contract signed, PO issued. Owner: CCO." },
+        { heading: "Stage 7 — Handoff", body: "Transfer to Account Management. Handoff meeting completed; dossier submitted." },
+      ]},
+      { title: "5. Sales KPI Framework — 5 KPIs", subsections: [
+        { heading: "S1 — New Sales Revenue ACV (30%)", body: "Annual target: 750,000 JOD. Quarterly: Q1=0, Q2=112,500, Q3=262,500 cumulative, Q4=375,000 cumulative." },
+        { heading: "S2 — New Logos Acquired (20%)", body: "Annual target: 6 logos (2 Fintech, 2 Enterprise, 2 Semi-Gov)." },
+        { heading: "S3 — Average Deal Margin (10%)", body: "Target: ≥15%." },
+        { heading: "S4 — T2 Qualified Meetings (20%)", body: "6 per month from March. Q1=6, Q2-Q4=18/quarter." },
+        { heading: "S5 — Pipeline Health (20%)", body: "Coverage ≥3x target, 15+ opportunities, ≥20% conversion." },
+      ]},
+    ]);
+    const amContent = JSON.stringify([
+      { title: "1. Purpose", content: "Establishes post-sales operations rules and methods for client success. Primary goal: maximize client lifetime value through strategic partnership, operational excellence, and sustainable growth." },
+      { title: "2. Organizational Hierarchy", content: "CCO → Key Account Director (KAD) → Key Account Manager (KAM). KAM is single point of accountability for the client relationship." },
+      { title: "3. Communication Protocol (Green/Red Path)", subsections: [
+        { heading: "Green Path — Allowed Direct Communication", body: "Finance (reports, invoices), HRBP/Recruitment (job requests), HR (attendance, vacation), IT Support (device specs). AM must always be CC'd." },
+        { heading: "Red Path — Must Go Via AM", body: "Finance (discounts, offers, upselling), HR (benefits disputes, resignations), HRBP (replacements, price negotiations). Any topic affecting contractual/financial status is automatically Red." },
+      ]},
+      { title: "4. The 6 Pillars of Account Management", subsections: [
+        { heading: "Pillar 1 — Client Satisfaction (NPS & Health)", body: "Monthly KAM check-in, bi-annual NPS survey, quarterly stakeholder mapping update." },
+        { heading: "Pillar 2 — Quality of Delivery (Service Excellence)", body: "Weekly SLA monitoring, 24-hour escalation, 4-hour client communication on major outages." },
+        { heading: "Pillar 3 — Retention (Contract & Resource Stability)", body: "Annual stay interviews, resource stability reviews, 21-30 day replacement SLA." },
+        { heading: "Pillar 4 — Renewal & Upselling (Growth)", body: "Annual upsell target: 1.3M JOD (325K/quarter). 90-day resource forecast required." },
+        { heading: "Pillar 5 — Quarterly Business Review (QBR)", body: "Tier-1: mandatory quarterly QBR. Tier-2: bi-annual QBR." },
+        { heading: "Pillar 6 — Financial Stewardship", body: "Collection On Time ≥90%. Payment terms improvement: 4 clients/year moved to ≤30 days." },
+      ]},
+      { title: "5. AM KPI Framework — 9 KPIs", subsections: [
+        { heading: "AM1 — Net Revenue Retention (20%)", body: "Target: ≥100% MRR." },
+        { heading: "AM2 — Upselling Revenue (20%)", body: "Annual target: 1.3M JOD." },
+        { heading: "AM3 — Collection On Time (20%)", body: "Target: ≥90% of invoices within contractual terms." },
+        { heading: "AM4 — Client Satisfaction (10%)", body: "Target: ≥80% of clients meeting satisfaction target." },
+        { heading: "AM5 — Client Engagement (8%)", body: "12 touchpoints per client per year." },
+        { heading: "AM6 — Client Visits to Nextwo (5%)", body: "Annual target: ≥6 strategic client visits." },
+        { heading: "AM7 — Stability & Engagement (7%)", body: "Client-side issues resolved within 5 business days. Target: ≥95%." },
+        { heading: "AM8 — Payment Terms Improvement (5%)", body: "Annual target: 4 clients moved to ≤30-day terms." },
+        { heading: "AM9 — Audit Compliance (5%)", body: "Achieve 'Effective' internal audit rating AND ≥90% Critical/High findings closed on time." },
+      ]},
+    ]);
+    await db.execute(sql`
+      INSERT INTO policies (title, doc_id, category, version, effective_date, owner, content) VALUES
+      ('HR Operations Policy & Procedures', 'POL-HR-001', 'HR', '1.0', 'February 2026', 'HR Manager', ${hrContent}::jsonb),
+      ('Sales Policy and Procedures', 'POL-SALES-001', 'Sales', '1.0', 'February 2026', 'Chief Commercial Officer (CCO)', ${salesContent}::jsonb),
+      ('Account Management Policy & Procedures', 'POL-AM-001', 'Account Management', '1.0', '01/03/2026', 'Chief Commercial Officer (CCO)', ${amContent}::jsonb)
+    `);
+  }
+
   console.log("Migrations applied.");
 }

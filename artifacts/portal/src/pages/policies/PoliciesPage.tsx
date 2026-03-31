@@ -1,211 +1,57 @@
-import React, { useState } from "react";
+import React, { useState, useCallback, useEffect } from "react";
+import { useAuth } from "@/hooks/use-auth-context";
+import { Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-type PolicyTab = "hr" | "sales" | "am";
+const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-const HR_POLICY = {
-  id: "POL-HR-001",
-  title: "HR Operations Policy & Procedures",
-  version: "1.0",
-  date: "February 2026",
-  owner: "HR Manager",
-  sections: [
-    {
-      title: "1. Purpose",
-      content: "This policy defines the standards, processes, and KPI framework for the Nextwo HR Operations function. It establishes a structured approach to workforce management, ensuring workforce continuity, compliance discipline, and operational excellence."
-    },
-    {
-      title: "2. Scope",
-      content: "Applies to all HR Operations staff including HR Manager, HR Business Partners, and HR Operations Coordinators. Covers the full employee lifecycle from onboarding through separation."
-    },
-    {
-      title: "3. HR KPI Framework — 7 Core KPIs",
-      subsections: [
-        {
-          heading: "HR1 — Existing Employee Retention (30% weight)",
-          body: "Measures retained employees from the opening annual cohort after excluding approved non-HR exits (project completion, for-cause cases). Quarterly targets: Q1≥97%, Q2≥95%, Q3≥92%, Q4≥90%. Formula: (Cohort − Exclusions − Voluntary Resignations) / (Cohort − Exclusions)."
-        },
-        {
-          heading: "HR2 — New Employee Retention After Probation (15% weight)",
-          body: "Measures how many employees who passed probation remain employed. N/A in Q1. Quarterly targets: Q2≥95%, Q3≥92%, Q4≥90%. Formula: (Passed Probation − Left After Probation) / Passed Probation."
-        },
-        {
-          heading: "HR3 — Resignation Notification SLA (10% weight)",
-          body: "Measures percentage of resignations notified to HRBP within 2 hours. If zero resignations in a period, the KPI is treated as fully compliant. Target: 100%."
-        },
-        {
-          heading: "HR4 — Leadership Retention (10% weight)",
-          body: "Measures whether identified critical leaders remain employed at quarter end. Target: 100% retention. Formula: Leaders Retained / Total Leadership Count."
-        },
-        {
-          heading: "HR5 — Timesheet Submission to Finance (10% weight)",
-          body: "Combines on-time submission (70% weight) and error-free submission (30% weight). Monthly input aggregated to quarterly score. Formula: (Submitted by 3rd / Due) × 0.7 + (Submitted without Errors / Due) × 0.3. Target: 100%."
-        },
-        {
-          heading: "HR6 — Employee Engagement Survey Execution (10% weight)",
-          body: "Relevant only in Q2 (H1 survey) and Q4 (H2 survey). Composite score: Deployed × 0.4 + min(Response Rate / 70%, 1.0) × 0.4 + Action Plan × 0.2. Target: ≥70% response rate, timely execution, action plan submitted."
-        },
-        {
-          heading: "HR7 — HR Process Documentation & Audit Compliance (15% weight)",
-          body: "Q1: (Documented/5) × 0.6 + Closure Rate × 0.4. Q2–Q3: (Documented/9) × 0.6 + Closure Rate × 0.4. Q4: (Documented/9) × 0.4 + Audit Rating × 0.3 + Closure Rate × 0.3. Audit ratings: Effective=1.0, Satisfactory=0.7, Needs Improvement=0.3."
-        },
-      ]
-    },
-    {
-      title: "4. Scoring Methodology",
-      content: "Each KPI is scored as a percentage of target achieved. Scores above target go above 100% (capped at 150% to reward overachievement without distortion). The overall HR score is the weighted average of all KPI scores. Quarters or KPIs with no data are treated as N/A and excluded from the weighted average."
-    },
-    {
-      title: "5. KPI Design Notes",
-      content: "Some KPIs are not valid in every quarter — use N/A instead of forcing a zero. If the denominator is zero and the business rule implies full compliance, score as compliant (1.0). Retention KPIs require exclusion logic — all exclusions must be formally documented and approved by the HR Director."
-    },
-    {
-      title: "6. Data Entry & Governance",
-      content: "KPI data must be entered by the 5th working day following each quarter close. Data entry is restricted to HR Managers and Administrators. All entries are timestamped and cannot be changed after the 10th working day without written approval."
-    },
-  ]
-};
+// ─── Types ────────────────────────────────────────────────────────────────────
+interface Subsection { heading: string; body: string; }
+interface Section {
+  title: string;
+  content?: string;
+  subsections?: Subsection[];
+}
+interface Policy {
+  id: number;
+  title: string;
+  doc_id: string;
+  category: string;
+  version: string;
+  effective_date: string;
+  owner: string;
+  content: Section[];
+  created_at: string;
+  updated_at: string;
+}
 
-const SALES_POLICY = {
-  id: "POL-SALES-001",
-  title: "Sales Policy and Procedures",
-  version: "1.0",
-  date: "February 2026",
-  owner: "Chief Commercial Officer (CCO)",
-  sections: [
-    {
-      title: "1. Purpose and Scope",
-      content: "Defines the standards, processes, and responsibilities for the Nextwo Sales organization. Covers the customer lifecycle from Lead Generation up to Contract Signature and Purchase Order (PO) Issuance. Responsibility transfers to Account Management immediately upon deal close."
-    },
-    {
-      title: "2. Organizational Hierarchy",
-      content: "CCO → Sales Manager → Sales Representative(s). The CCO holds strategic oversight and final contract approval. Sales Managers own pipeline management and target accountability. Sales Representatives own full-cycle sales execution."
-    },
-    {
-      title: "3. Pricing Authority Matrix",
-      subsections: [
-        { heading: "≥18% Margin", body: "Sales Representative standard authority. No additional approval required." },
-        { heading: "13–18% Margin", body: "Requires written approval from the Chief Commercial Officer (CCO)." },
-        { heading: "10–13% Margin", body: "Requires written approval from the Chief Executive Officer (CEO)." },
-        { heading: "Below 10% Margin", body: "Requires formal Board of Directors resolution." },
-        { heading: "Price Adjustments", body: "Any adjustment to the initial offer price (discount or increase) requires written CCO approval before client communication — even if the final margin remains within standard authority. This is documented in CRM." },
-      ]
-    },
-    {
-      title: "4. Sales Pipeline Stages",
-      subsections: [
-        { heading: "Stage 1 — Lead (10%)", body: "Initial contact, interest expressed. Exit: meeting scheduled." },
-        { heading: "Stage 2 — Qualified (25%)", body: "Client needs confirmed, budget identified. Exit: qualification criteria met." },
-        { heading: "Stage 3 — Pilot (40%)", body: "Optional trial engagement to prove value. Exit: Pilot success confirmed." },
-        { heading: "Stage 4 — Proposal (50%)", body: "Formal proposal developed and sent. Exit: pricing approved, proposal sent." },
-        { heading: "Stage 5 — Negotiation (75%)", body: "Terms being discussed. Exit: agreement on terms." },
-        { heading: "Stage 6 — Won (100%)", body: "Contract signed, PO issued. Owner: CCO." },
-        { heading: "Stage 7 — Handoff", body: "Transfer to Account Management. Handoff meeting completed; dossier submitted." },
-      ]
-    },
-    {
-      title: "5. Sales KPI Framework — 5 KPIs",
-      subsections: [
-        { heading: "S1 — New Sales Revenue ACV (30%)", body: "Annualized Contract Value of new business signed. Annual target: 750,000 JOD. Quarterly split: Q1=0, Q2=112,500, Q3=262,500, Q4=375,000 JOD." },
-        { heading: "S2 — New Logos Acquired (20%)", body: "Unique new client organizations signed. Annual target: 6 logos (2 Fintech, 2 Enterprise, 2 Semi-Gov). Quarterly: Q1=0, Q2=1, Q3=3 cumulative, Q4=6 cumulative." },
-        { heading: "S3 — Average Deal Margin (10%)", body: "Average gross margin of signed deals. Target: ≥15%. Deals below 13% require MD approval." },
-        { heading: "S4 — T2 Qualified Meetings (20%)", body: "Qualified prospect meetings sourced through T2 partner. Target: 6/month from March (10 active months = 60 annual). Q1 target: 6 (March only). Q2–Q4: 18 per quarter. Only CRM-documented meetings count." },
-        { heading: "S5 — Pipeline Health (20%)", body: "Composite: (a) Coverage ratio ≥3x remaining annual target, (b) 15+ active qualified opportunities, (c) ≥20% conversion rate. Opportunities inactive 60+ days are excluded. In Q1, conversion rate sub-score is excluded." },
-      ]
-    },
-    {
-      title: "6. 60-Day Support Window",
-      content: "Following handoff, Sales Representatives transition to a supportive role for 60 days. They may assist the Account Manager with client context, stakeholder navigation, and verbal commitment clarification. They are not responsible for delivery, onboarding, or client relationship management."
-    },
-  ]
-};
-
-const AM_POLICY = {
-  id: "POL-AM-001",
-  title: "Account Management Policy & Procedures",
-  version: "1.0",
-  date: "01/03/2026",
-  owner: "Chief Commercial Officer (CCO)",
-  sections: [
-    {
-      title: "1. Purpose",
-      content: "Establishes the rules governing post-sales operations and the step-by-step methods for executing client success activities. Primary goal: maximize client lifetime value through strategic partnership, operational excellence, and sustainable growth."
-    },
-    {
-      title: "2. Organizational Hierarchy",
-      content: "CCO → Key Account Director (KAD) → Key Account Manager (KAM). The KAM is the single point of accountability for the client relationship. They are responsible for orchestration and governance — not direct operational execution."
-    },
-    {
-      title: "3. Communication Protocol (Green/Red Path)",
-      subsections: [
-        { heading: "Green Path — Allowed Direct Communication", body: "Finance (reports, invoices, reminders), HRBP/Recruitment (job requests, hiring, salary negotiations), HR (attendance, probation, vacation), IT Support (device specs, security). AM must always be CC'd on Green Path communications." },
-        { heading: "Red Path — Restricted (Must Go Via AM)", body: "Finance (discounts, new offers, upselling, quotations), HR (employee benefits disputes, contract details, warnings, resignations), HRBP/Recruitment (replacements, price negotiations, upselling). Any topic affecting contractual or financial status is automatically a Red Flag." },
-      ]
-    },
-    {
-      title: "4. The 6 Pillars of Account Management",
-      subsections: [
-        { heading: "Pillar 1 — Client Satisfaction (NPS & Health)", body: "Monthly KAM check-in, bi-annual NPS survey, quarterly stakeholder mapping update." },
-        { heading: "Pillar 2 — Quality of Delivery (Service Excellence)", body: "Weekly SLA monitoring, 24-hour escalation of technical blockers, 4-hour client communication on major outages. SLA review cadence: monthly (stable), bi-weekly (onboarding), weekly (at-risk)." },
-        { heading: "Pillar 3 — Retention (Contract & Resource Stability)", body: "Annual stay interviews, resource stability reviews, immediate flagging of burnout risks. Replacement SLA: 21–30 days. Client retention excludes exits from contract completion, scope expiration, or client budget cuts (if formally documented)." },
-        { heading: "Pillar 4 — Renewal & Upselling (Growth)", body: "KAM commission period for renewal/upsell begins upon successful handoff. Annual upsell target: 1.3M JOD (325K/quarter). 90-day resource forecast required from KAM to Recruitment." },
-        { heading: "Pillar 5 — Quarterly Business Review (QBR)", body: "Strategic Tier-1 clients: mandatory quarterly QBR. Growth Tier-2 clients: bi-annual QBR. QBR focuses on ROI and future roadmap." },
-        { heading: "Pillar 6 — Financial Stewardship & Revenue Realization", body: "Collection On Time target: ≥90% of invoices within contractual terms. Payment terms improvement target: 4 clients moved from >30 days to ≤30 days annually." },
-      ]
-    },
-    {
-      title: "5. AM KPI Framework — 9 KPIs",
-      subsections: [
-        { heading: "AM1 — Net Revenue Retention (20%)", body: "Current MRR / Baseline MRR. Target: ≥100%. Measures zero client revenue loss." },
-        { heading: "AM2 — Upselling Revenue (20%)", body: "New revenue from existing clients. Annual target: 1.3M JOD (325K/quarter)." },
-        { heading: "AM3 — Collection On Time (20%)", body: "Invoices collected within contractual payment terms / Total invoices due. Target: ≥90%." },
-        { heading: "AM4 — Client Satisfaction (10%)", body: "Multi-stakeholder satisfaction surveys. KPI scored on % of clients meeting target, not overall average. Target: ≥80% of clients." },
-        { heading: "AM5 — Client Engagement (8%)", body: "1 monthly visit + 1 QBR/quarter = 12 touchpoints per client per year. Target: 12/client/year." },
-        { heading: "AM6 — Client Visits to Nextwo (5%)", body: "Strategic clients visiting Nextwo premises for workshops/reviews. Annual target: ≥6." },
-        { heading: "AM7 — Stability & Engagement (7%)", body: "Client-side employee issues resolved within 5 business days. Target: ≥95%." },
-        { heading: "AM8 — Payment Terms Improvement (5%)", body: "Clients moved from >30 day terms to ≤30 days. Annual target: 4 clients." },
-        { heading: "AM9 — Audit Compliance (5%)", body: "Achieve 'Effective' internal audit rating AND close ≥90% of Critical/High findings on time." },
-      ]
-    },
-    {
-      title: "6. At-Risk Account Escalation",
-      content: "An account is classified At-Risk when: NPS score drops below threshold, a key resource resigns, SLA is missed two or more consecutive periods, or payment is overdue by 30+ days. KAD must be notified within 24 hours. A written recovery plan is required within 5 business days."
-    },
-  ]
-};
-
-type PolicyData = typeof HR_POLICY;
-
-function PolicyViewer({ policy }: { policy: PolicyData }) {
+// ─── Policy Viewer ────────────────────────────────────────────────────────────
+function PolicyViewer({ policy }: { policy: Policy }) {
   return (
-    <div className="space-y-5">
-      {/* Document header */}
+    <div className="space-y-4">
       <div className="roblox-card px-6 py-5 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
           <h2 className="font-black text-xl text-foreground">{policy.title}</h2>
           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2 text-xs text-muted-foreground">
-            <span>📄 {policy.id}</span>
-            <span>📅 Effective: {policy.date}</span>
-            <span>👤 Owner: {policy.owner}</span>
-            <span>🔖 Version {policy.version}</span>
+            {policy.doc_id      && <span>📄 {policy.doc_id}</span>}
+            {policy.effective_date && <span>📅 {policy.effective_date}</span>}
+            {policy.owner       && <span>👤 {policy.owner}</span>}
+            {policy.version     && <span>🔖 v{policy.version}</span>}
+            <span>🏷️ {policy.category}</span>
           </div>
         </div>
-        <span className="text-[10px] font-black px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 self-start">
+        <span className="text-[10px] font-black px-3 py-1.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30 self-start whitespace-nowrap">
           INTERNAL — CONFIDENTIAL
         </span>
       </div>
-
-      {/* Sections */}
-      {policy.sections.map((sec, i) => (
+      {policy.content.map((sec, i) => (
         <div key={i} className="roblox-card overflow-hidden">
           <div className="px-5 py-3 border-b border-border bg-white/[0.02]">
             <h3 className="font-black text-sm text-foreground">{sec.title}</h3>
           </div>
           <div className="px-5 py-4 space-y-3">
-            {"content" in sec && sec.content && (
-              <p className="text-sm text-muted-foreground leading-relaxed">{sec.content}</p>
-            )}
-            {"subsections" in sec && sec.subsections && (
+            {sec.content && <p className="text-sm text-muted-foreground leading-relaxed">{sec.content}</p>}
+            {sec.subsections && (
               <div className="space-y-3">
                 {sec.subsections.map((sub, j) => (
                   <div key={j} className="flex gap-3">
@@ -225,52 +71,406 @@ function PolicyViewer({ policy }: { policy: PolicyData }) {
   );
 }
 
+// ─── Section Editor ───────────────────────────────────────────────────────────
+function SectionEditor({ sections, onChange }: { sections: Section[]; onChange: (s: Section[]) => void }) {
+  function addSection() {
+    onChange([...sections, { title: "", content: "" }]);
+  }
+  function removeSection(i: number) {
+    onChange(sections.filter((_, idx) => idx !== i));
+  }
+  function updateSection(i: number, patch: Partial<Section>) {
+    onChange(sections.map((s, idx) => idx === i ? { ...s, ...patch } : s));
+  }
+  function toggleSubsections(i: number) {
+    const sec = sections[i];
+    if (sec.subsections) {
+      updateSection(i, { subsections: undefined, content: "" });
+    } else {
+      updateSection(i, { content: undefined, subsections: [{ heading: "", body: "" }] });
+    }
+  }
+  function addSubsection(si: number) {
+    const sec = sections[si];
+    const subs = [...(sec.subsections ?? []), { heading: "", body: "" }];
+    updateSection(si, { subsections: subs });
+  }
+  function updateSubsection(si: number, ji: number, patch: Partial<Subsection>) {
+    const sec = sections[si];
+    const subs = (sec.subsections ?? []).map((s, j) => j === ji ? { ...s, ...patch } : s);
+    updateSection(si, { subsections: subs });
+  }
+  function removeSubsection(si: number, ji: number) {
+    const sec = sections[si];
+    const subs = (sec.subsections ?? []).filter((_, j) => j !== ji);
+    updateSection(si, { subsections: subs });
+  }
+  function moveSection(i: number, dir: -1 | 1) {
+    const arr = [...sections];
+    const j = i + dir;
+    if (j < 0 || j >= arr.length) return;
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+    onChange(arr);
+  }
+
+  return (
+    <div className="space-y-3">
+      {sections.map((sec, i) => (
+        <div key={i} className="roblox-card p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-black text-muted-foreground bg-white/5 px-2 py-1 rounded-full">{i + 1}</span>
+            <input className="rpg-input text-sm flex-1" value={sec.title} placeholder="Section title…"
+              onChange={e => updateSection(i, { title: e.target.value })} />
+            <div className="flex gap-1 flex-shrink-0">
+              <button type="button" onClick={() => moveSection(i, -1)} disabled={i === 0}
+                className="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center text-muted-foreground disabled:opacity-30">
+                <ChevronUp className="w-3 h-3" />
+              </button>
+              <button type="button" onClick={() => moveSection(i, 1)} disabled={i === sections.length - 1}
+                className="w-6 h-6 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center text-muted-foreground disabled:opacity-30">
+                <ChevronDown className="w-3 h-3" />
+              </button>
+              <button type="button" onClick={() => removeSection(i)}
+                className="w-6 h-6 rounded-lg bg-destructive/10 hover:bg-destructive/20 flex items-center justify-center text-destructive">
+                <X className="w-3 h-3" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => toggleSubsections(i)}
+              className={cn("text-[10px] font-black px-3 py-1.5 rounded-lg border transition-all",
+                sec.subsections ? "bg-primary/20 text-primary border-primary/30" : "bg-white/5 text-muted-foreground border-border hover:bg-white/10")}>
+              {sec.subsections ? "✓ Has Bullet Points" : "Plain Text"}
+            </button>
+            <span className="text-[10px] text-muted-foreground">Toggle section type</span>
+          </div>
+
+          {!sec.subsections && (
+            <textarea className="rpg-input text-sm w-full min-h-[80px] resize-none"
+              value={sec.content ?? ""} placeholder="Section content…"
+              onChange={e => updateSection(i, { content: e.target.value })} />
+          )}
+
+          {sec.subsections && (
+            <div className="space-y-2 pl-3 border-l border-border">
+              {sec.subsections.map((sub, j) => (
+                <div key={j} className="space-y-1.5 bg-white/[0.02] rounded-xl p-3">
+                  <div className="flex items-center gap-2">
+                    <input className="rpg-input text-xs flex-1" value={sub.heading} placeholder="Bullet heading…"
+                      onChange={e => updateSubsection(i, j, { heading: e.target.value })} />
+                    <button type="button" onClick={() => removeSubsection(i, j)}
+                      className="w-5 h-5 rounded bg-destructive/10 hover:bg-destructive/20 flex items-center justify-center text-destructive flex-shrink-0">
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
+                  <textarea className="rpg-input text-xs w-full min-h-[50px] resize-none"
+                    value={sub.body} placeholder="Bullet body…"
+                    onChange={e => updateSubsection(i, j, { body: e.target.value })} />
+                </div>
+              ))}
+              <button type="button" onClick={() => addSubsection(i)}
+                className="text-[10px] font-black text-primary hover:text-primary/80 flex items-center gap-1">
+                <Plus className="w-3 h-3" /> Add Bullet Point
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+      <button type="button" onClick={addSection}
+        className="w-full roblox-btn roblox-btn-ghost text-sm flex items-center justify-center gap-2">
+        <Plus className="w-4 h-4" /> Add Section
+      </button>
+    </div>
+  );
+}
+
+// ─── Policy Edit/Create Modal ─────────────────────────────────────────────────
+interface PolicyFormData {
+  title: string; doc_id: string; category: string; version: string;
+  effective_date: string; owner: string; content: Section[];
+}
+
+function PolicyModal({ policy, onClose, onSaved }: {
+  policy?: Policy; onClose: () => void; onSaved: () => void;
+}) {
+  const isNew = !policy;
+  const [form, setForm] = useState<PolicyFormData>({
+    title:          policy?.title ?? "",
+    doc_id:         policy?.doc_id ?? "",
+    category:       policy?.category ?? "General",
+    version:        policy?.version ?? "1.0",
+    effective_date: policy?.effective_date ?? "",
+    owner:          policy?.owner ?? "",
+    content:        policy?.content ?? [],
+  });
+  const [busy,  setBusy]  = useState(false);
+  const [error, setError] = useState("");
+  const set = (k: keyof PolicyFormData, v: unknown) => setForm(f => ({ ...f, [k]: v }));
+
+  async function submit() {
+    if (!form.title.trim()) return setError("Title is required");
+    setBusy(true); setError("");
+    try {
+      const url    = isNew ? `${API}/api/policies` : `${API}/api/policies/${policy!.id}`;
+      const method = isNew ? "POST" : "PATCH";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) { const d = await res.json(); setError(d.message ?? "Failed"); return; }
+      onSaved();
+    } finally { setBusy(false); }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="roblox-card w-full max-w-2xl z-10 flex flex-col max-h-[90vh] overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+          <h2 className="font-black text-base text-foreground">{isNew ? "➕ New Policy" : "✏️ Edit Policy"}</h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
+        </div>
+
+        {/* Body */}
+        <div className="overflow-y-auto flex-1 p-5 space-y-5">
+          {/* Metadata */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Title *</label>
+              <input className="rpg-input text-sm w-full" value={form.title}
+                onChange={e => set("title", e.target.value)} placeholder="e.g. HR Operations Policy" />
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Document ID</label>
+              <input className="rpg-input text-sm" value={form.doc_id}
+                onChange={e => set("doc_id", e.target.value)} placeholder="e.g. POL-HR-001" />
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Category</label>
+              <input className="rpg-input text-sm" value={form.category}
+                onChange={e => set("category", e.target.value)} placeholder="e.g. HR, Sales, AM" />
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Version</label>
+              <input className="rpg-input text-sm" value={form.version}
+                onChange={e => set("version", e.target.value)} placeholder="1.0" />
+            </div>
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Effective Date</label>
+              <input className="rpg-input text-sm" value={form.effective_date}
+                onChange={e => set("effective_date", e.target.value)} placeholder="e.g. January 2026" />
+            </div>
+            <div className="col-span-2">
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Owner / Responsible Party</label>
+              <input className="rpg-input text-sm w-full" value={form.owner}
+                onChange={e => set("owner", e.target.value)} placeholder="e.g. HR Manager" />
+            </div>
+          </div>
+
+          {/* Sections */}
+          <div>
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-2 block">
+              Content Sections ({form.content.length})
+            </label>
+            <SectionEditor sections={form.content} onChange={s => set("content", s)} />
+          </div>
+
+          {error && (
+            <div className="flex items-center gap-2 text-destructive text-sm font-bold bg-destructive/10 rounded-xl px-3 py-2">
+              <AlertTriangle className="w-4 h-4" /> {error}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex gap-3 px-5 py-4 border-t border-border flex-shrink-0">
+          <button onClick={onClose} className="roblox-btn roblox-btn-ghost flex-1">Cancel</button>
+          <button onClick={submit} disabled={busy} className="roblox-btn roblox-btn-blue flex-1 flex items-center justify-center gap-2">
+            <Save size={14} /> {busy ? "Saving…" : isNew ? "Create Policy" : "Save Changes"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Confirm Delete ───────────────────────────────────────────────────────────
+function ConfirmDelete({ label, onClose, onConfirm }: { label: string; onClose: () => void; onConfirm: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="roblox-card w-full max-w-sm z-10 p-6 text-center">
+        <div className="text-4xl mb-3">⚠️</div>
+        <h2 className="font-black text-lg mb-2">Delete Policy?</h2>
+        <p className="text-sm text-muted-foreground mb-5">
+          Permanently delete <strong className="text-foreground">{label}</strong>? This cannot be undone.
+        </p>
+        <div className="flex gap-3">
+          <button onClick={onClose} className="roblox-btn roblox-btn-ghost flex-1">Cancel</button>
+          <button disabled={busy} className="roblox-btn roblox-btn-red flex-1" onClick={async () => {
+            setBusy(true); await onConfirm(); setBusy(false);
+          }}>
+            {busy ? "Deleting…" : "Delete"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main Page ────────────────────────────────────────────────────────────────
 export function PoliciesPage() {
-  const [tab, setTab] = useState<PolicyTab>("hr");
+  const { user } = useAuth();
+  const canManage = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
 
-  const tabs: { id: PolicyTab; label: string; emoji: string }[] = [
-    { id: "hr",    label: "HR Policy",              emoji: "🛡️" },
-    { id: "sales", label: "Sales Policy",            emoji: "💼" },
-    { id: "am",    label: "Account Management",      emoji: "🤝" },
-  ];
+  const [policies,  setPolicies]  = useState<Policy[]>([]);
+  const [loading,   setLoading]   = useState(true);
+  const [active,    setActive]    = useState<number | null>(null);
+  const [editing,   setEditing]   = useState<Policy | null | "new">(null);
+  const [deleting,  setDeleting]  = useState<Policy | null>(null);
 
-  const policyMap: Record<PolicyTab, PolicyData> = {
-    hr:    HR_POLICY,
-    sales: SALES_POLICY,
-    am:    AM_POLICY,
-  };
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch(`${API}/api/policies`, { credentials: "include" });
+      if (res.ok) {
+        const data: Policy[] = await res.json();
+        setPolicies(data);
+        if (data.length > 0 && active === null) setActive(data[0].id);
+      }
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  async function doDelete(p: Policy) {
+    await fetch(`${API}/api/policies/${p.id}`, { method: "DELETE", credentials: "include" });
+    setDeleting(null);
+    if (active === p.id) setActive(null);
+    await load();
+  }
+
+  const categories = Array.from(new Set(policies.map(p => p.category))).sort();
+  const activePolicy = policies.find(p => p.id === active) ?? null;
 
   return (
     <div className="space-y-5 pb-12">
       {/* Header */}
-      <div>
-        <h1 className="font-display text-3xl text-foreground">
-          <span className="text-primary">Policy</span> & Procedures
-        </h1>
-        <p className="text-muted-foreground text-sm mt-1">Official Nextwo internal documents — Internal Confidential</p>
-      </div>
-
-      {/* Tab strip */}
-      <div className="flex gap-1 p-1 bg-card border border-border rounded-2xl w-fit">
-        {tabs.map(t => (
-          <button
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            className={cn(
-              "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
-              tab === t.id
-                ? "bg-primary/20 text-primary border border-primary/30"
-                : "text-muted-foreground hover:text-foreground hover:bg-white/[0.04]"
-            )}
-          >
-            <span>{t.emoji}</span>
-            {t.label}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl text-foreground">
+            <span className="text-primary">Policy</span> & Procedures
+          </h1>
+          <p className="text-muted-foreground text-sm mt-1">Official Nextwo internal documents — Internal Confidential</p>
+        </div>
+        {canManage && (
+          <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2">
+            <Plus size={15} /> Add Policy
           </button>
-        ))}
+        )}
       </div>
 
-      {/* Content */}
-      <PolicyViewer policy={policyMap[tab]} />
+      {loading ? (
+        <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
+      ) : policies.length === 0 ? (
+        <div className="roblox-card py-20 text-center">
+          <div className="text-4xl mb-3">📋</div>
+          <p className="font-black text-muted-foreground">No policies yet.</p>
+          {canManage && (
+            <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue mt-4 mx-auto flex items-center gap-2">
+              <Plus size={15} /> Add First Policy
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex gap-5 items-start">
+          {/* Sidebar — policy list */}
+          <div className="w-64 flex-shrink-0 space-y-3 sticky top-4">
+            {categories.map(cat => (
+              <div key={cat}>
+                <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground px-1 mb-1.5">{cat}</p>
+                <div className="space-y-1">
+                  {policies.filter(p => p.category === cat).map(p => (
+                    <div key={p.id} className={cn(
+                      "group flex items-start gap-2 px-3 py-2.5 rounded-xl cursor-pointer border transition-all",
+                      active === p.id
+                        ? "bg-primary/15 border-primary/30 text-primary"
+                        : "bg-card border-border hover:bg-white/[0.04] hover:border-primary/20 text-muted-foreground"
+                    )} onClick={() => setActive(p.id)}>
+                      <div className="flex-1 min-w-0">
+                        <p className={cn("text-xs font-black leading-snug truncate", active === p.id ? "text-primary" : "text-foreground group-hover:text-foreground")}>
+                          {p.title}
+                        </p>
+                        {p.doc_id && <p className="text-[9px] font-mono text-muted-foreground truncate mt-0.5">{p.doc_id}</p>}
+                      </div>
+                      {canManage && (
+                        <div className="flex gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <button onClick={e => { e.stopPropagation(); setEditing(p); }}
+                            className="w-5 h-5 rounded bg-white/10 hover:bg-primary/20 flex items-center justify-center text-muted-foreground hover:text-primary">
+                            <Edit2 className="w-2.5 h-2.5" />
+                          </button>
+                          <button onClick={e => { e.stopPropagation(); setDeleting(p); }}
+                            className="w-5 h-5 rounded bg-white/10 hover:bg-destructive/20 flex items-center justify-center text-muted-foreground hover:text-destructive">
+                            <Trash2 className="w-2.5 h-2.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Main — viewer */}
+          <div className="flex-1 min-w-0">
+            {activePolicy ? (
+              <div className="space-y-4">
+                {/* Viewer header with actions */}
+                {canManage && (
+                  <div className="flex items-center justify-end gap-2">
+                    <button onClick={() => setEditing(activePolicy)}
+                      className="roblox-btn roblox-btn-ghost flex items-center gap-2 text-sm">
+                      <Edit2 size={13} /> Edit Policy
+                    </button>
+                    <button onClick={() => setDeleting(activePolicy)}
+                      className="roblox-btn roblox-btn-red flex items-center gap-2 text-sm">
+                      <Trash2 size={13} /> Delete
+                    </button>
+                  </div>
+                )}
+                <PolicyViewer policy={activePolicy} />
+              </div>
+            ) : (
+              <div className="roblox-card py-20 text-center">
+                <div className="text-3xl mb-2">👆</div>
+                <p className="text-muted-foreground text-sm font-bold">Select a policy from the left</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Modals */}
+      {editing !== null && (
+        <PolicyModal
+          policy={editing === "new" ? undefined : editing}
+          onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); await load(); }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDelete
+          label={deleting.title}
+          onClose={() => setDeleting(null)}
+          onConfirm={() => doDelete(deleting)}
+        />
+      )}
     </div>
   );
 }
