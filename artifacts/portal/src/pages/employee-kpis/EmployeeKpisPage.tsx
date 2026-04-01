@@ -275,6 +275,163 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
   );
 }
 
+// ─── Employee KPI Dashboard ───────────────────────────────────────────────────
+function KpiDashboard({ kpis, onAdd }: { kpis: EmployeeKpi[]; onAdd: () => void }) {
+  const score = weightedScore(kpis);
+  const totalKpis = kpis.length;
+  const achieved  = kpis.filter(k => k.status === "ACHIEVED").length;
+  const onTrack   = kpis.filter(k => k.status === "ON_TRACK").length;
+  const atRisk    = kpis.filter(k => k.status === "AT_RISK").length;
+  const missed    = kpis.filter(k => k.status === "MISSED").length;
+  const na        = kpis.filter(k => k.status === "NA").length;
+
+  // Categorize KPIs
+  const catMap = new Map<string, EmployeeKpi[]>();
+  for (const k of kpis) {
+    if (!catMap.has(k.category)) catMap.set(k.category, []);
+    catMap.get(k.category)!.push(k);
+  }
+  const cats = Array.from(catMap.entries()).sort((a, b) => b[1].length - a[1].length);
+
+  // Score color
+  const scoreColor = score === null ? "#94a3b8"
+    : score >= 90 ? "#4ade80"
+    : score >= 70 ? "#60a5fa"
+    : score >= 50 ? "#fb923c"
+    : "#f87171";
+
+  const statusBars = [
+    { label: "Achieved", count: achieved, color: "#4ade80", bg: "rgba(74,222,128,0.15)" },
+    { label: "On Track", count: onTrack,  color: "#60a5fa", bg: "rgba(96,165,250,0.15)" },
+    { label: "At Risk",  count: atRisk,   color: "#fb923c", bg: "rgba(251,146,60,0.15)"  },
+    { label: "Missed",   count: missed,   color: "#f87171", bg: "rgba(248,113,113,0.15)" },
+    { label: "N/A",      count: na,       color: "#94a3b8", bg: "rgba(148,163,184,0.08)" },
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* Top row: score + status breakdown */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {/* Weighted Score */}
+        <div className="roblox-card p-5 flex flex-col items-center justify-center text-center">
+          <div className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">Overall Score</div>
+          <div className="text-5xl font-display font-black leading-none" style={{ color: scoreColor }}>
+            {score !== null ? `${score}%` : "—"}
+          </div>
+          <div className="text-[10px] text-muted-foreground mt-2">Weighted Achievement</div>
+          <div className="mt-3 w-full bg-white/5 rounded-full h-2 overflow-hidden">
+            <div className="h-2 rounded-full transition-all duration-500"
+              style={{ width: `${Math.min(score ?? 0, 100)}%`, background: scoreColor }} />
+          </div>
+        </div>
+
+        {/* Status breakdown */}
+        <div className="roblox-card p-5 sm:col-span-2">
+          <div className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-3">Status Breakdown</div>
+          <div className="space-y-2">
+            {statusBars.map(s => (
+              <div key={s.label} className="flex items-center gap-3">
+                <div className="text-[10px] font-black w-16 text-right" style={{ color: s.color }}>{s.label}</div>
+                <div className="flex-1 bg-white/5 rounded-full h-5 overflow-hidden relative">
+                  <div className="h-5 rounded-full transition-all duration-500 flex items-center"
+                    style={{
+                      width: totalKpis > 0 ? `${(s.count / totalKpis) * 100}%` : "0%",
+                      background: s.bg,
+                      borderRight: s.count > 0 ? `2px solid ${s.color}` : "none",
+                      minWidth: s.count > 0 ? "2rem" : "0"
+                    }}>
+                    {s.count > 0 && (
+                      <span className="text-[9px] font-black pl-2" style={{ color: s.color }}>{s.count}</span>
+                    )}
+                  </div>
+                </div>
+                <div className="text-[10px] text-muted-foreground w-14 text-right">
+                  {totalKpis > 0 ? `${Math.round((s.count / totalKpis) * 100)}%` : "0%"}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Category breakdown */}
+      {cats.length > 0 && (
+        <div className="roblox-card p-5">
+          <div className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-3">By Category</div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+            {cats.map(([cat, catKpis]) => {
+              const catScore = weightedScore(catKpis);
+              const catColor = catScore === null ? "#94a3b8"
+                : catScore >= 90 ? "#4ade80"
+                : catScore >= 70 ? "#60a5fa"
+                : catScore >= 50 ? "#fb923c"
+                : "#f87171";
+              const achCount = catKpis.filter(k => k.status === "ACHIEVED").length;
+              const onTrackCount = catKpis.filter(k => k.status === "ON_TRACK").length;
+              const hasIssue = catKpis.some(k => k.status === "AT_RISK" || k.status === "MISSED");
+              return (
+                <div key={cat} className="rounded-xl border border-border bg-white/[0.02] p-3 space-y-1.5">
+                  <div className="flex items-start justify-between gap-1">
+                    <div className="text-[10px] font-black text-foreground leading-tight">{cat}</div>
+                    {hasIssue && <span className="text-[8px] font-black text-orange-400 bg-orange-400/10 rounded-full px-1.5 py-0.5">⚠</span>}
+                  </div>
+                  <div className="text-lg font-display font-black leading-none" style={{ color: catColor }}>
+                    {catScore !== null ? `${catScore}%` : "—"}
+                  </div>
+                  <div className="text-[9px] text-muted-foreground">
+                    {catKpis.length} KPI{catKpis.length !== 1 ? "s" : ""} · {achCount + onTrackCount} on track
+                  </div>
+                  <div className="w-full bg-white/5 rounded-full h-1 overflow-hidden">
+                    <div className="h-1 rounded-full transition-all"
+                      style={{ width: `${Math.min(catScore ?? 0, 100)}%`, background: catColor }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Per-KPI progress */}
+      <div className="roblox-card p-5">
+        <div className="flex items-center justify-between mb-3">
+          <div className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">KPI Progress</div>
+          <button onClick={onAdd} className="roblox-btn roblox-btn-blue text-xs flex items-center gap-1.5 py-1.5 px-3">
+            <Plus size={12} /> Add KPI
+          </button>
+        </div>
+        <div className="space-y-2.5">
+          {kpis.map(k => {
+            const ach = achievement(k);
+            const pct = ach !== null ? Math.min(ach, 100) : null;
+            const s = STATUSES[k.status] ?? STATUSES["NA"];
+            return (
+              <div key={k.id} className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full flex-shrink-0"
+                      style={{ color: s.color, background: s.bg }}>{s.label}</span>
+                    <span className="text-xs font-black text-foreground truncate">{k.title}</span>
+                  </div>
+                  <div className="text-[10px] font-mono text-muted-foreground flex-shrink-0">
+                    {k.actual !== null && k.actual !== undefined ? `${Number(k.actual)}` : "—"}
+                    <span className="text-[8px]"> / {Number(k.target)}{k.unit}</span>
+                    {pct !== null && <span className="ml-1 font-black" style={{ color: s.color }}>{pct}%</span>}
+                  </div>
+                </div>
+                <div className="w-full bg-white/5 rounded-full h-1.5 overflow-hidden">
+                  <div className="h-1.5 rounded-full transition-all duration-500"
+                    style={{ width: `${pct ?? 0}%`, background: s.color, opacity: 0.8 }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Employee KPI Table ───────────────────────────────────────────────────────
 function KpiTable({ kpis, canEdit, onEdit, onDelete }: {
   kpis: EmployeeKpi[]; canEdit: boolean;
@@ -577,6 +734,7 @@ export function EmployeeKpisPage() {
   const [deleting,  setDeleting]  = useState<EmployeeKpi | null>(null);
 
   const isTeamTab = canSeeTeam && tab === "team";
+  const [viewMode, setViewMode] = useState<"dashboard" | "table">("dashboard");
 
   // Load departments for admin filter
   useEffect(() => {
@@ -701,12 +859,29 @@ export function EmployeeKpisPage() {
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="flex items-center justify-end">
+              {/* View toggle */}
+              <div className="flex items-center justify-between">
+                <div className="flex rounded-xl border border-border overflow-hidden w-fit">
+                  <button onClick={() => setViewMode("dashboard")}
+                    className={cn("px-4 py-2 text-xs font-black flex items-center gap-1.5 transition-colors",
+                      viewMode === "dashboard" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
+                    📊 Dashboard
+                  </button>
+                  <button onClick={() => setViewMode("table")}
+                    className={cn("px-4 py-2 text-xs font-black flex items-center gap-1.5 transition-colors border-l border-border",
+                      viewMode === "table" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
+                    📋 Table
+                  </button>
+                </div>
                 <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
                   <Plus size={13} /> Add KPI
                 </button>
               </div>
-              <KpiTable kpis={kpis} canEdit onEdit={setEditing} onDelete={setDeleting} />
+
+              {viewMode === "dashboard"
+                ? <KpiDashboard kpis={kpis} onAdd={() => setEditing("new")} />
+                : <KpiTable kpis={kpis} canEdit onEdit={setEditing} onDelete={setDeleting} />
+              }
             </div>
           )}
         </div>
