@@ -131,15 +131,13 @@ router.patch("/employee-kpis/:id", requireAuth, async (req, res) => {
     )[0];
     if (!existing) return void res.status(404).json({ message: "Not found" });
 
-    // Permission check
+    // Permission check — employees are read-only
+    if (me.role === "EMPLOYEE") return void res.status(403).json({ message: "Employees cannot edit KPIs" });
     if (me.role !== "SUPER_ADMIN") {
       if (me.role === "MANAGER") {
         const myDept    = await getUserDept(me.id);
         const ownerDept = await getUserDept(existing.user_id);
         if (myDept !== ownerDept) return void res.status(403).json({ message: "Not your department" });
-      } else {
-        // Employee — can only edit own
-        if (existing.user_id !== me.id) return void res.status(403).json({ message: "Not authorized" });
       }
     }
 
@@ -180,13 +178,13 @@ router.delete("/employee-kpis/:id", requireAuth, async (req, res) => {
     )[0];
     if (!existing) return void res.status(404).json({ message: "Not found" });
 
+    // Employees are read-only — cannot delete
+    if (me.role === "EMPLOYEE") return void res.status(403).json({ message: "Employees cannot delete KPIs" });
     if (me.role !== "SUPER_ADMIN") {
       if (me.role === "MANAGER") {
         const myDept    = await getUserDept(me.id);
         const ownerDept = await getUserDept(existing.user_id);
         if (myDept !== ownerDept) return void res.status(403).json({ message: "Not your department" });
-      } else {
-        if (existing.user_id !== me.id) return void res.status(403).json({ message: "Not authorized" });
       }
     }
 

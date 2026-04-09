@@ -337,7 +337,10 @@ function ConfirmDelete({ label, onClose, onConfirm }: { label: string; onClose: 
 export function PoliciesPage() {
   const { user } = useAuth();
   const isAdmin   = user?.role === "SUPER_ADMIN";
-  const canManage = isAdmin || user?.role === "MANAGER";
+  const isManager = user?.role === "MANAGER";
+  const isEmployee = user?.role === "EMPLOYEE";
+  const canManage = isAdmin || isManager || isEmployee;
+  const canDelete = isAdmin || isManager;
 
   const [policies,  setPolicies]  = useState<Policy[]>([]);
   const [loading,   setLoading]   = useState(true);
@@ -455,10 +458,12 @@ export function PoliciesPage() {
                             className="w-5 h-5 rounded bg-white/10 hover:bg-primary/20 flex items-center justify-center text-muted-foreground hover:text-primary">
                             <Edit2 className="w-2.5 h-2.5" />
                           </button>
-                          <button onClick={e => { e.stopPropagation(); setDeleting(p); }}
-                            className="w-5 h-5 rounded bg-white/10 hover:bg-destructive/20 flex items-center justify-center text-muted-foreground hover:text-destructive">
-                            <Trash2 className="w-2.5 h-2.5" />
-                          </button>
+                          {canDelete && (
+                            <button onClick={e => { e.stopPropagation(); setDeleting(p); }}
+                              className="w-5 h-5 rounded bg-white/10 hover:bg-destructive/20 flex items-center justify-center text-muted-foreground hover:text-destructive">
+                              <Trash2 className="w-2.5 h-2.5" />
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -479,10 +484,12 @@ export function PoliciesPage() {
                       className="roblox-btn roblox-btn-ghost flex items-center gap-2 text-sm">
                       <Edit2 size={13} /> Edit Policy
                     </button>
-                    <button onClick={() => setDeleting(activePolicy)}
-                      className="roblox-btn roblox-btn-red flex items-center gap-2 text-sm">
-                      <Trash2 size={13} /> Delete
-                    </button>
+                    {canDelete && (
+                      <button onClick={() => setDeleting(activePolicy)}
+                        className="roblox-btn roblox-btn-red flex items-center gap-2 text-sm">
+                        <Trash2 size={13} /> Delete
+                      </button>
+                    )}
                   </div>
                 )}
                 <PolicyViewer policy={activePolicy} />

@@ -71,8 +71,8 @@ router.get("/policies/:id", requireAuth, async (req, res) => {
 
 // ─── POST /policies ────────────────────────────────────────────────────────────
 // SUPER_ADMIN → any category
-// MANAGER → only category that matches their department
-router.post("/policies", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+// MANAGER / EMPLOYEE → only category that matches their department
+router.post("/policies", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
     const { title, doc_id, category, version, effective_date, owner, content } = req.body as Record<string, unknown>;
@@ -98,8 +98,8 @@ router.post("/policies", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), asy
 
 // ─── PATCH /policies/:id ──────────────────────────────────────────────────────
 // SUPER_ADMIN → edit any
-// MANAGER → only their department's policies
-router.patch("/policies/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+// MANAGER / EMPLOYEE → only their department's policies
+router.patch("/policies/:id", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
     const id = Number(req.params.id);

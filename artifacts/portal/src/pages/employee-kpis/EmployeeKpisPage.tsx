@@ -92,9 +92,10 @@ interface KpiFormData {
   weight: string; period: string; year: string; period_number: string; notes: string; status: string;
 }
 
-function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSaved }: {
+function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSaved, forUserId, forUserName }: {
   kpi?: EmployeeKpi; defaultPeriod: string; defaultYear: number; defaultPNum: number;
   onClose: () => void; onSaved: () => void;
+  forUserId?: number; forUserName?: string;
 }) {
   const isNew = !kpi;
   const [form, setForm] = useState<KpiFormData>({
@@ -131,7 +132,7 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
     if (!form.title.trim()) return setError("KPI title is required");
     setBusy(true); setError("");
     try {
-      const body = {
+      const body: Record<string, unknown> = {
         title: form.title.trim(),
         category: form.category, unit: form.unit,
         target: Number(form.target),
@@ -141,6 +142,7 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
         period_number: Number(form.period_number),
         notes: form.notes, status: form.status,
       };
+      if (isNew && forUserId) body.user_id = forUserId;
       const url    = isNew ? `${API}/api/employee-kpis` : `${API}/api/employee-kpis/${kpi!.id}`;
       const method = isNew ? "POST" : "PATCH";
       const res = await fetch(url, {
@@ -158,7 +160,12 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
       <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
       <div className="roblox-card w-full max-w-lg z-10 flex flex-col max-h-[90vh] overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
-          <h2 className="font-black text-base">{isNew ? "🎯 Add KPI" : "✏️ Edit KPI"}</h2>
+          <div>
+            <h2 className="font-black text-base">{isNew ? "🎯 Add KPI" : "✏️ Edit KPI"}</h2>
+            {isNew && forUserName && (
+              <div className="text-xs text-primary font-bold mt-0.5">For: {forUserName}</div>
+            )}
+          </div>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
         </div>
 
@@ -276,7 +283,7 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
 }
 
 // ─── Employee KPI Dashboard ───────────────────────────────────────────────────
-function KpiDashboard({ kpis, onAdd }: { kpis: EmployeeKpi[]; onAdd: () => void }) {
+function KpiDashboard({ kpis, onAdd }: { kpis: EmployeeKpi[]; onAdd?: () => void }) {
   const score = weightedScore(kpis);
   const totalKpis = kpis.length;
   const achieved  = kpis.filter(k => k.status === "ACHIEVED").length;
@@ -568,9 +575,10 @@ function KpiTable({ kpis, canEdit, onEdit, onDelete }: {
 }
 
 // ─── Manager / Admin Team View ────────────────────────────────────────────────
-function TeamView({ kpis, canEdit, period, year, periodNum, onEdit, onDelete }: {
+function TeamView({ kpis, canEdit, period, year, periodNum, onEdit, onDelete, onAddForEmployee }: {
   kpis: EmployeeKpi[]; canEdit: boolean; period: string; year: number; periodNum: number;
   onEdit: (k: EmployeeKpi) => void; onDelete: (k: EmployeeKpi) => void;
+  onAddForEmployee?: (userId: number, userName: string) => void;
 }) {
   const [expanded, setExpanded] = useState<number | null>(null);
 
@@ -660,12 +668,20 @@ function TeamView({ kpis, canEdit, period, year, periodNum, onEdit, onDelete }: 
                   ))}
                 </div>
               </div>
-              <div className="flex items-center gap-4 flex-shrink-0">
+              <div className="flex items-center gap-3 flex-shrink-0">
+                {canEdit && onAddForEmployee && (
+                  <button
+                    onClick={e => { e.stopPropagation(); onAddForEmployee(u.id, u.name); }}
+                    className="roblox-btn roblox-btn-blue text-[10px] py-1 px-2.5 flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" /> Add KPI
+                  </button>
+                )}
                 <div className="text-right hidden sm:block">
                   {score !== null ? (
                     <>
                       <div className="text-sm font-black" style={{
-                        color: score >= 100 ? "#4ade80" : score >= 85 ? "#60a5fa" : score >= 70 ? "#fb923c" : "#f87171"
+                        color: score >= 95 ? "#4ade80" : score >= 90 ? "#60a5fa" : score >= 70 ? "#fb923c" : "#f87171"
                       }}>{score}%</div>
                       <div className="text-[9px] text-muted-foreground">Weighted</div>
                     </>
@@ -751,17 +767,19 @@ export function EmployeeKpisPage() {
   const isManager = user?.role === "MANAGER";
   const canSeeTeam = isAdmin || isManager;
 
+  const isEmployee = user?.role === "EMPLOYEE";
   const now = new Date();
   const [tab,       setTab]       = useState<"my" | "team">("my");
-  const [period,    setPeriod]    = useState("monthly");
+  const [period,    setPeriod]    = useState("quarterly");
   const [year,      setYear]      = useState(now.getFullYear());
-  const [periodNum, setPeriodNum] = useState(now.getMonth() + 1);
+  const [periodNum, setPeriodNum] = useState(Math.ceil((now.getMonth() + 1) / 3));
   const [deptFilter, setDeptFilter] = useState<string>("");
   const [depts,     setDepts]     = useState<Dept[]>([]);
   const [kpis,      setKpis]      = useState<EmployeeKpi[]>([]);
   const [loading,   setLoading]   = useState(true);
   const [editing,   setEditing]   = useState<EmployeeKpi | null | "new">(null);
   const [deleting,  setDeleting]  = useState<EmployeeKpi | null>(null);
+  const [forEmployee, setForEmployee] = useState<{ userId: number; userName: string } | null>(null);
 
   const isTeamTab = canSeeTeam && tab === "team";
   const [viewMode, setViewMode] = useState<"dashboard" | "table">("dashboard");
@@ -821,8 +839,8 @@ export function EmployeeKpisPage() {
               : "Log and track your personal KPIs by period"}
           </p>
         </div>
-        {/* Add button always visible on My KPIs tab */}
-        {!isTeamTab && (
+        {/* Add button: visible for managers/admins on My tab, hidden for employees */}
+        {!isTeamTab && !isEmployee && (
           <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 self-start">
             <Plus size={15} /> Add KPI
           </button>
@@ -875,6 +893,10 @@ export function EmployeeKpisPage() {
           period={period} year={year} periodNum={periodNum}
           onEdit={setEditing}
           onDelete={setDeleting}
+          onAddForEmployee={(userId, userName) => {
+            setForEmployee({ userId, userName });
+            setEditing("new");
+          }}
         />
       ) : (
         <div className="space-y-4">
@@ -882,14 +904,20 @@ export function EmployeeKpisPage() {
             <div className="roblox-card py-16 text-center">
               <div className="text-4xl mb-3">🎯</div>
               <p className="font-black text-muted-foreground">No KPIs for {periodLabel} {year}</p>
-              <p className="text-xs text-muted-foreground mt-1">Click "Add KPI" to log your performance targets.</p>
-              <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue mt-4 mx-auto flex items-center gap-2">
-                <Plus size={14} /> Add Your First KPI
-              </button>
+              {isEmployee ? (
+                <p className="text-xs text-muted-foreground mt-1">Your manager will add KPIs for you to track here.</p>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground mt-1">Click "Add KPI" to log your performance targets.</p>
+                  <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue mt-4 mx-auto flex items-center gap-2">
+                    <Plus size={14} /> Add Your First KPI
+                  </button>
+                </>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
-              {/* View toggle */}
+              {/* View toggle + Add button (managers/admins only) */}
               <div className="flex items-center justify-between">
                 <div className="flex rounded-xl border border-border overflow-hidden w-fit">
                   <button onClick={() => setViewMode("dashboard")}
@@ -903,14 +931,16 @@ export function EmployeeKpisPage() {
                     📋 Table
                   </button>
                 </div>
-                <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
-                  <Plus size={13} /> Add KPI
-                </button>
+                {!isEmployee && (
+                  <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
+                    <Plus size={13} /> Add KPI
+                  </button>
+                )}
               </div>
 
               {viewMode === "dashboard"
-                ? <KpiDashboard kpis={kpis} onAdd={() => setEditing("new")} />
-                : <KpiTable kpis={kpis} canEdit onEdit={setEditing} onDelete={setDeleting} />
+                ? <KpiDashboard kpis={kpis} onAdd={!isEmployee ? () => setEditing("new") : undefined} />
+                : <KpiTable kpis={kpis} canEdit={!isEmployee} onEdit={setEditing} onDelete={setDeleting} />
               }
             </div>
           )}
@@ -922,8 +952,10 @@ export function EmployeeKpisPage() {
         <KpiModal
           kpi={editing === "new" ? undefined : editing}
           defaultPeriod={period} defaultYear={year} defaultPNum={periodNum}
-          onClose={() => setEditing(null)}
-          onSaved={async () => { setEditing(null); await load(); }}
+          onClose={() => { setEditing(null); setForEmployee(null); }}
+          onSaved={async () => { setEditing(null); setForEmployee(null); await load(); }}
+          forUserId={forEmployee?.userId}
+          forUserName={forEmployee?.userName}
         />
       )}
       {deleting && (
