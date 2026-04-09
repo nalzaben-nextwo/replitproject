@@ -29,8 +29,8 @@ interface EmployeeKpi {
 
 interface Dept { id: number; name: string; }
 
-const CATEGORIES = ["Recruitment", "Training", "Compliance", "Performance", "Operations", "HR Process", "Client Services", "Administration", "Other"];
-const UNITS      = ["%", "Days", "Hours", "Count", "Rating (1-5)", "Score (0-100)", "JOD", "Number"];
+const CATEGORIES = ["Recruitment", "Training", "Compliance", "Performance", "Operations", "HR Process", "Client Services", "Administration", "Competency", "Other"];
+const UNITS      = ["%", "Score (0-10)", "Days", "Hours", "Count", "Rating (1-5)", "Score (0-100)", "JOD", "Number"];
 const PERIODS    = [
   { value: "weekly",    label: "Weekly",    short: "W" },
   { value: "monthly",   label: "Monthly",   short: "M" },
@@ -285,6 +285,15 @@ function KpiDashboard({ kpis, onAdd }: { kpis: EmployeeKpi[]; onAdd: () => void 
   const missed    = kpis.filter(k => k.status === "MISSED").length;
   const na        = kpis.filter(k => k.status === "NA").length;
 
+  // KPI vs Competency split detection
+  const competencyKpis = kpis.filter(k => k.category === "Competency");
+  const performanceKpis = kpis.filter(k => k.category !== "Competency");
+  const hasEvalSplit = competencyKpis.length > 0 && performanceKpis.length > 0;
+  const kpiScore   = weightedScore(performanceKpis);
+  const compScore  = weightedScore(competencyKpis);
+  const kpiWeight  = performanceKpis.reduce((s, k) => s + Number(k.weight), 0);
+  const compWeight = competencyKpis.reduce((s, k) => s + Number(k.weight), 0);
+
   // Categorize KPIs
   const catMap = new Map<string, EmployeeKpi[]>();
   for (const k of kpis) {
@@ -314,7 +323,9 @@ function KpiDashboard({ kpis, onAdd }: { kpis: EmployeeKpi[]; onAdd: () => void 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {/* Weighted Score */}
         <div className="roblox-card p-5 flex flex-col items-center justify-center text-center">
-          <div className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">Overall Score</div>
+          <div className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
+            {hasEvalSplit ? "Final Eval Score" : "Overall Score"}
+          </div>
           <div className="text-5xl font-display font-black leading-none" style={{ color: scoreColor }}>
             {score !== null ? `${score}%` : "—"}
           </div>
@@ -323,6 +334,25 @@ function KpiDashboard({ kpis, onAdd }: { kpis: EmployeeKpi[]; onAdd: () => void 
             <div className="h-2 rounded-full transition-all duration-500"
               style={{ width: `${Math.min(score ?? 0, 100)}%`, background: scoreColor }} />
           </div>
+          {hasEvalSplit && (
+            <div className="mt-3 w-full space-y-1.5 text-left">
+              <div className="text-[9px] font-black text-muted-foreground uppercase tracking-wider mb-1.5 text-center">Breakdown</div>
+              {[
+                { label: `KPIs (${kpiWeight.toFixed(0)}%)`, score: kpiScore, color: "#60a5fa" },
+                { label: `Competencies (${compWeight.toFixed(0)}%)`, score: compScore, color: "#a78bfa" },
+              ].map(s => (
+                <div key={s.label}>
+                  <div className="flex justify-between text-[9px] mb-0.5">
+                    <span style={{ color: s.color }} className="font-black">{s.label}</span>
+                    <span className="font-mono" style={{ color: s.color }}>{s.score !== null ? `${s.score}%` : "—"}</span>
+                  </div>
+                  <div className="w-full bg-white/5 rounded-full h-1.5">
+                    <div className="h-1.5 rounded-full" style={{ width: `${s.score ?? 0}%`, background: s.color }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Status breakdown */}
