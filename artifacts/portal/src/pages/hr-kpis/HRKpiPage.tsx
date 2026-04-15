@@ -446,12 +446,23 @@ export function HRKpiPage() {
     await load();
   }
 
-  async function handleImport(data: Record<number, Record<string, unknown>>) {
-    await Promise.all(
-      Object.entries(data).map(([kpiIdStr, kpiData]) =>
-        saveKpi(Number(kpiIdStr), quarter, kpiData)
-      )
+  async function handleImport(data: Record<number, Record<string, unknown>>, setupUpdates: Record<string, unknown>) {
+    const saves: Promise<unknown>[] = Object.entries(data).map(([kpiIdStr, kpiData]) =>
+      saveKpi(Number(kpiIdStr), quarter, kpiData)
     );
+    if (Object.keys(setupUpdates).length > 0) {
+      const merged = { ...setup, ...setupUpdates };
+      saves.push(
+        fetch(`${API}/api/hr-ops/setup`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ year, ...merged }),
+        })
+      );
+    }
+    await Promise.all(saves);
+    await load();
     setTab("kpis");
   }
 
