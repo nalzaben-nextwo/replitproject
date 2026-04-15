@@ -356,9 +356,10 @@ router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER
     const q = Number(quarter);
     const qMonths = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
 
+    const [m1, m2, m3] = qMonths;
     const mr = await db.execute(sql`
       SELECT * FROM hr_ops_monthly
-      WHERE year = ${Number(year)} AND month = ANY(${qMonths}::int[])
+      WHERE year = ${Number(year)} AND month IN (${m1}, ${m2}, ${m3})
       ORDER BY month
     `);
     const monthData = rows(mr) as Array<Record<string, number | string>>;

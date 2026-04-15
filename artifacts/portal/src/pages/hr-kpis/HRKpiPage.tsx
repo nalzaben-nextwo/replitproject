@@ -473,15 +473,8 @@ export function HRKpiPage() {
     await load();
   }
 
-  async function handleImportSaved(savedMonth: number) {
-    setShowImport(false);
-    await load();
-    setCalcMsg({ q: Math.ceil(savedMonth / 3), ok: true, text: `Month saved! Upload remaining months, then click "Calculate Quarter" to update KPI values.` });
-  }
-
-  async function calculateQuarter(q: number) {
-    setCalcBusy(q);
-    setCalcMsg(null);
+  async function runCalculateQuarter(q: number, silent = false): Promise<boolean> {
+    if (!silent) { setCalcBusy(q); setCalcMsg(null); }
     try {
       const res = await fetch(`${API}/api/hr-ops/monthly/calculate-quarter`, {
         method: "POST",
@@ -492,13 +485,34 @@ export function HRKpiPage() {
       const d = await res.json();
       if (!res.ok) {
         setCalcMsg({ q, ok: false, text: d.message ?? "Failed to calculate" });
-      } else {
-        const s = d.summary;
-        setCalcMsg({ q, ok: true, text: `Q${q} calculated from ${(d.monthsUsed as number[]).length} month(s): cohort=${s.cohort_size}, voluntary=${s.voluntary_resignations}, resignations=${s.total_resignations}. KPI values updated.` });
-        await load();
-        setTab("kpis");
+        return false;
       }
-    } finally { setCalcBusy(null); }
+      const s = d.summary;
+      setCalcMsg({
+        q, ok: true,
+        text: `Q${q} updated — cohort: ${s.cohort_size}, voluntary resignations: ${s.voluntary_resignations}, total resignations: ${s.total_resignations}. KPI Data Entry and Setup reflect the new values.`,
+      });
+      return true;
+    } finally { if (!silent) setCalcBusy(null); }
+  }
+
+  async function handleImportSaved(savedMonth: number) {
+    setShowImport(false);
+    await load(); // refresh monthly list first
+    // Auto-calculate the quarter this month belongs to so KPI Data Entry + Setup update immediately
+    const q = Math.ceil(savedMonth / 3);
+    const ok = await runCalculateQuarter(q, true);
+    if (ok) {
+      await load(); // reload everything (quarterly + setup) after calculation
+    }
+  }
+
+  async function calculateQuarter(q: number) {
+    setCalcBusy(q);
+    setCalcMsg(null);
+    const ok = await runCalculateQuarter(q);
+    if (ok) await load();
+    setCalcBusy(null);
   }
 
   async function deleteMonth(month: number) {
@@ -569,8 +583,14 @@ export function HRKpiPage() {
       <div className="roblox-card px-4 py-3 flex items-start gap-2.5 border-blue-500/30 bg-blue-500/5">
         <Info className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-blue-300/80 leading-relaxed">
-          Enter KPI data for <strong>Q{quarter} {year}</strong>. Scores are calculated automatically after saving.
-          Cohort size and leadership count are set once per year in <strong>Setup</strong>. Timesheet data (HR5) is entered monthly per client.
+          {tab === "monthly"
+            ? <>Upload monthly HC reports one at a time — each upload <strong>automatically updates</strong> KPI Data Entry (HR1 & HR3) and Setup (cohort size) for that quarter. Upload all 3 months, then use <strong>Recalculate</strong> to re-aggregate if needed.</>
+            : tab === "kpis"
+              ? <>Enter or review KPI data for <strong>Q{quarter} {year}</strong>. HR1 and HR3 are auto-filled from monthly uploads. Scores recalculate automatically after saving.</>
+              : tab === "setup"
+                ? <>Cohort size and leadership count are set once per year. <strong>Cohort size is auto-filled from your first monthly upload</strong> for each quarter. You can override it here.</>
+                : <>Enter monthly timesheet data per client. <strong>Due</strong> = total expected. <strong>On Time</strong> = submitted by 3rd of month. <strong>No Errors</strong> = no Finance corrections. HR5 = (On Time/Due)×0.7 + (No Errors/Due)×0.3.</>
+          }
         </p>
       </div>
 
@@ -630,11 +650,12 @@ export function HRKpiPage() {
                             ? "bg-primary/15 text-primary border-primary/40 hover:bg-primary/25"
                             : "text-muted-foreground border-border opacity-40 cursor-not-allowed"
                         )}
+                        title="Re-aggregate monthly data into quarterly KPI values"
                       >
                         {calcBusy === q
                           ? <Loader2 className="w-3 h-3 animate-spin" />
                           : <Calculator className="w-3 h-3" />}
-                        Calculate Q{q}
+                        Recalculate Q{q}
                       </button>
                     </div>
 
@@ -748,18 +769,7 @@ export function HRKpiPage() {
 
           {/* ── Timesheet ── */}
           {tab === "timesheet" && (
-            <div className="space-y-3">
-              <div className="roblox-card px-4 py-3 flex items-start gap-2.5 border-sky-500/30 bg-sky-500/5">
-                <Info className="w-4 h-4 text-sky-400 flex-shrink-0 mt-0.5" />
-                <p className="text-xs text-sky-300/80">
-                  Enter monthly timesheet data per client. <strong>Due</strong> = total timesheets expected.
-                  <strong> On Time</strong> = submitted by the 3rd of the month.
-                  <strong> No Errors</strong> = submitted without Finance corrections.
-                  HR5 score = (On Time/Due)×0.7 + (No Errors/Due)×0.3.
-                </p>
-              </div>
-              <TimesheetSection year={year} clients={setup.clients ?? []} timesheet={timesheet} onRefresh={load} />
-            </div>
+            <TimesheetSection year={year} clients={setup.clients ?? []} timesheet={timesheet} onRefresh={load} />
           )}
         </>
       )}
