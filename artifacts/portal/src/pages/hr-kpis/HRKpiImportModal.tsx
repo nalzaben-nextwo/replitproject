@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Upload, X, CheckCircle, AlertCircle, FileSpreadsheet, Loader2, Info } from "lucide-react";
+import { Upload, X, CheckCircle, AlertCircle, FileSpreadsheet, Loader2, Info, Calendar } from "lucide-react";
 import { cn } from "@/lib/utils";
 import * as XLSX from "xlsx";
 
@@ -8,38 +8,40 @@ type KpiData = Record<number, Record<string, unknown>>;
 
 interface AnalysisResult {
   data: KpiData;
-  cohortSuggestion: number | null;  // suggest updating setup cohort
   insights: { kpiCode: string; field: string; value: string; source: string }[];
   warnings: string[];
+  notes: string[];
   setupUpdates: Record<string, unknown>;
+  detectedMonths: string[];   // human-readable list of months with data
+  detectedQuarter: number | null; // quarter inferred from data (may differ from selection)
 }
 
-// ─── Quarter month helpers ───────────────────────────────────────────────────
-const QUARTER_MONTHS: Record<number, number[]> = { 1: [1,2,3], 2: [4,5,6], 3: [7,8,9], 4: [10,11,12] };
-const MONTH_NAMES = ["","january","february","march","april","may","june","july","august","september","october","november","december"];
+// ─── Month helpers ────────────────────────────────────────────────────────────
+const MONTH_NAMES_LOWER = ["","january","february","march","april","may","june","july","august","september","october","november","december"];
+const MONTH_LABELS       = ["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
 function monthIndex(name: string): number {
-  return MONTH_NAMES.indexOf(String(name).trim().toLowerCase());
+  const n = String(name).trim().toLowerCase();
+  const idx = MONTH_NAMES_LOWER.indexOf(n);
+  if (idx > 0) return idx;
+  // also match short names: jan→1, feb→2 …
+  return MONTH_NAMES_LOWER.findIndex((m, i) => i > 0 && m.startsWith(n.substring(0, 3)));
 }
 
-// Convert Excel serial date to month number (1–12)
-function excelSerialToMonth(serial: number): number {
-  // Excel epoch: Jan 1 1900 = 1 (with leap-year bug for 1900)
-  // Convert to JS date
-  const jsDate = new Date(Math.round((serial - 25569) * 86400 * 1000));
-  return jsDate.getUTCMonth() + 1;
+function quarterOf(month: number): number {
+  return Math.ceil(month / 3);
 }
 
-// ─── Core analyser ───────────────────────────────────────────────────────────
-function analyseWorkbook(wb: XLSX.WorkBook, quarter: number, year: number): AnalysisResult {
-  const qMonths = QUARTER_MONTHS[quarter] ?? [1,2,3];
+// ─── Core analyser ────────────────────────────────────────────────────────────
+function analyseWorkbook(wb: XLSX.WorkBook, selectedQuarter: number, _year: number): AnalysisResult {
   const insights: AnalysisResult["insights"] = [];
   const warnings: string[] = [];
+  const notes: string[] = [];
   const data: KpiData = {};
-  let cohortSuggestion: number | null = null;
   const setupUpdates: Record<string, unknown> = {};
+  const detectedMonths: string[] = [];
+  let detectedQuarter: number | null = null;
 
-  // ── Helper: get rows from a sheet ──
   function sheetRows(name: string): unknown[][] {
     const ws = wb.Sheets[name];
     return ws ? (XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" }) as unknown[][]) : [];
@@ -47,178 +49,201 @@ function analyseWorkbook(wb: XLSX.WorkBook, quarter: number, year: number): Anal
 
   function findCol(header: unknown[], ...keywords: string[]): number {
     return header.findIndex(c =>
-      keywords.some(kw => String(c).toLowerCase().includes(kw.toLowerCase()))
+      keywords.some(kw => String(c ?? "").toLowerCase().includes(kw.toLowerCase()))
     );
   }
 
-  // ── 1. Monthly turnover sheet → HR1 (retention) ──
-  const monthlySheet = wb.SheetNames.find(s =>
-    /turnover.*month|monthly.*turn|month.*client/i.test(s)
-  );
+  // ── Step 1: "Turnover-month for clients" → detect active months & HR1 data ──
+  const monthlySheet = wb.SheetNames.find(s => /turnover.*month|month.*client/i.test(s));
+
+  // Collect per-month rows with real data
+  interface MonthData {
+    month: number;           // 1–12
+    label: string;
+    cohortStart: number;
+    afterProbationLeft: number;
+    probationLeft: number;
+    totalLeft: number;
+  }
+  const monthRows: MonthData[] = [];
+
   if (monthlySheet) {
     const rows = sheetRows(monthlySheet);
-    // Find header row (has month/employees columns)
     const hIdx = rows.findIndex(r =>
-      r.some(c => /employees\s*(start|end|left)/i.test(String(c)))
+      r.some(c => /employees\s*(start|end|left)/i.test(String(c ?? "")))
     );
     if (hIdx >= 0) {
-      const header = rows[hIdx];
-      const monthCol        = 0; // first col is always month name
-      const startCol        = findCol(header, "start of month", "employees start");
-      const probLeftCol     = findCol(header, "left (probation)", "left probation");
-      const afterProbCol    = findCol(header, "left (after probation)", "after probation");
-
-      let cohortSize: number | null = null;
-      let totalAfterProb = 0;
-      let totalProbation = 0;
-      let dataMonths = 0;
+      const header     = rows[hIdx];
+      const startCol   = findCol(header, "start of month", "employees start");
+      const probCol    = findCol(header, "left (probation)", "left probation");
+      const afterCol   = findCol(header, "left (after probation)", "after probation");
+      const totalCol   = findCol(header, "total employees left", "total left");
 
       for (const row of rows.slice(hIdx + 1)) {
-        const mIdx = monthIndex(String(row[monthCol]));
-        if (mIdx < 1 || !qMonths.includes(mIdx)) continue;
-        const start     = Number(row[startCol] ?? 0);
-        const afterProb = Number(row[afterProbCol] ?? 0);
-        const prob      = Number(row[probLeftCol] ?? 0);
-        if (!start && !afterProb && !prob) continue;
-        if (cohortSize === null && start > 0) cohortSize = start;
-        totalAfterProb += afterProb;
-        totalProbation += prob;
-        dataMonths++;
-      }
+        const mName = String(row[0] ?? "").trim();
+        const mIdx  = monthIndex(mName);
+        if (mIdx < 1) continue;
 
-      if (dataMonths > 0) {
-        if (!data[1]) data[1] = {};
-        data[1].voluntary_resignations = totalAfterProb;
-        data[1].exclusions = 0;
-        insights.push({ kpiCode: "HR1", field: "Voluntary Resignations", value: String(totalAfterProb), source: monthlySheet });
-        insights.push({ kpiCode: "HR1", field: "Approved Exclusions", value: "0", source: monthlySheet + " (assumed)" });
-        if (cohortSize !== null) {
-          cohortSuggestion = cohortSize;
-          setupUpdates.cohort_size = cohortSize;
-          insights.push({ kpiCode: "HR1", field: "Cohort Size (Setup)", value: String(cohortSize), source: monthlySheet });
+        const start     = Number(row[startCol] ?? 0) || 0;
+        const probation = Number(row[probCol]  ?? 0) || 0;
+        const afterProb = Number(row[afterCol] ?? 0) || 0;
+        const total     = Number(row[totalCol] ?? 0) || 0;
+
+        // A month is "active" = has headcount start data
+        if (start > 0) {
+          monthRows.push({ month: mIdx, label: MONTH_LABELS[mIdx], cohortStart: start, afterProbationLeft: afterProb, probationLeft: probation, totalLeft: total });
         }
-        if (totalProbation > 0) {
-          warnings.push(`${totalProbation} probation leavers detected in Q${quarter}. HR2 (New Employee Retention) requires "Passed Probation" count — not available in this report; please enter manually.`);
-        }
-      } else {
-        warnings.push(`No Q${quarter} month data found in "${monthlySheet}".`);
       }
     }
   }
 
-  // ── 2. Termination sheet → HR3 (resignation SLA) & HR1 cross-check ──
+  // Filter to months that actually have departure data (full picture)
+  // OR at minimum just have employees (even if no departures yet this period)
+  const activeMonths = monthRows.filter(m => m.totalLeft > 0 || m.afterProbationLeft > 0);
+  const allHeadcountMonths = monthRows; // all months with any headcount
+
+  // Use active months for the main data; fall back to all headcount months for cohort
+  const workingMonths = activeMonths.length > 0 ? activeMonths : allHeadcountMonths;
+
+  // Determine which quarter the data belongs to
+  const quarterMonths = workingMonths.map(m => quarterOf(m.month));
+  const uniqueQuarters = [...new Set(quarterMonths)];
+  if (uniqueQuarters.length === 1) {
+    detectedQuarter = uniqueQuarters[0];
+  } else if (uniqueQuarters.length > 1) {
+    // If months span multiple quarters, use selected quarter as tie-breaker
+    detectedQuarter = selectedQuarter;
+  }
+
+  // Months to show in UI
+  workingMonths.forEach(m => detectedMonths.push(`${m.label} (${m.cohortStart} employees)`));
+
+  // Warn if detected quarter differs from selected
+  if (detectedQuarter !== null && detectedQuarter !== selectedQuarter) {
+    warnings.push(
+      `Data in this file belongs to Q${detectedQuarter}, but you have Q${selectedQuarter} selected. ` +
+      `Switch to Q${detectedQuarter} before applying, or the data will be saved to the wrong quarter.`
+    );
+  }
+
+  // Build HR1 values from active months
+  if (workingMonths.length > 0) {
+    const cohortStart = workingMonths[0].cohortStart; // headcount at start of first active month
+    const totalVoluntary = workingMonths.reduce((s, m) => s + m.afterProbationLeft, 0);
+
+    data[1] = { voluntary_resignations: totalVoluntary, exclusions: 0 };
+    setupUpdates.cohort_size = cohortStart;
+
+    insights.push({ kpiCode: "HR1", field: "Cohort Size (Setup)", value: String(cohortStart), source: monthlySheet ?? "monthly sheet" });
+    insights.push({ kpiCode: "HR1", field: "Voluntary Resignations", value: String(totalVoluntary), source: monthlySheet ?? "monthly sheet" });
+    insights.push({ kpiCode: "HR1", field: "Approved Exclusions", value: "0", source: "assumed (not in report)" });
+
+    if (totalVoluntary === 0 && workingMonths.some(m => m.totalLeft > 0)) {
+      notes.push(`All ${workingMonths.reduce((s,m)=>s+m.totalLeft,0)} departures in the detected month(s) were during probation — voluntary resignation count is 0 for this period.`);
+    }
+  }
+
+  // ── Step 2: "Termination" sheet → HR3 (total resignations) ──
+  // Strategy: use the embedded Month/Departed summary to identify which months
+  // had departures, then count resignation types from the full termination list
+  // (all records belong to the months reported in the summary).
+
   const termSheet = wb.SheetNames.find(s => /terminat/i.test(s));
   if (termSheet) {
     const rows = sheetRows(termSheet);
     const hIdx = rows.findIndex(r =>
-      r.some(c => /resignation|termination type|resign.*term/i.test(String(c)))
+      r.some(c => /resignation.*termination|termination.*type|^type$/i.test(String(c ?? "")))
     );
     if (hIdx >= 0) {
       const header = rows[hIdx];
       const typeCol    = findCol(header, "resignation/termination", "type");
-      const dateCol    = findCol(header, "termination date", "date");
-      const probCol    = findCol(header, "probation");
-      // Also look for the embedded month-summary columns (Month + Departed)
       const mSumCol    = findCol(header, "month");
       const deptCol    = findCol(header, "departed");
 
-      // Method A: use embedded month-summary table
-      const monthSummary: Record<number, number> = {};
-      for (const row of rows.slice(hIdx + 1)) {
-        const mName = String(row[mSumCol] ?? "").trim();
-        const dept  = row[deptCol];
-        if (mName && dept !== "" && dept !== undefined) {
-          const mIdx = monthIndex(mName);
-          if (mIdx > 0) monthSummary[mIdx] = Number(dept) || 0;
+      // Build month→departed summary from embedded lookup table
+      const monthHasDepartures = new Set<number>();
+      if (mSumCol >= 0 && deptCol >= 0) {
+        for (const row of rows.slice(hIdx + 1)) {
+          const mName  = String(row[mSumCol] ?? "").trim();
+          const mIdx   = monthIndex(mName);
+          const dept   = Number(row[deptCol] ?? 0);
+          if (mIdx > 0 && dept > 0) monthHasDepartures.add(mIdx);
         }
       }
 
-      // Total resigned vs terminated per quarter month
+      // Decide which months to count resignations for:
+      // Use detected months if available, else fall back to months with departures in summary
+      const targetMonths = workingMonths.length > 0
+        ? new Set(workingMonths.map(m => m.month))
+        : monthHasDepartures;
+
+      // If termination sheet has no month summary, count all rows
+      const useAllRows = targetMonths.size === 0 && monthHasDepartures.size === 0;
+
+      // Count resignations from the full list
+      // All termination records in the file belong to the periods in the month summary
       let totalResignations = 0;
       let totalTerminations = 0;
 
-      // Method B: parse individual rows with date conversion
-      const hasDateData = dateCol >= 0;
-      if (hasDateData) {
-        for (const row of rows.slice(hIdx + 1)) {
-          const rawDate = row[dateCol];
-          if (!rawDate || typeof rawDate !== "number") continue;
-          const month = excelSerialToMonth(rawDate);
-          if (!qMonths.includes(month)) continue;
-          const type = String(row[typeCol] ?? "").toLowerCase();
-          if (type.includes("resign")) totalResignations++;
-          if (type.includes("terminat")) totalTerminations++;
-        }
-      } else if (Object.keys(monthSummary).length > 0) {
-        // Fall back to summary totals
-        for (const m of qMonths) {
-          const total = monthSummary[m] ?? 0;
-          totalResignations += total; // can't distinguish type without date column
+      for (const row of rows.slice(hIdx + 1)) {
+        // Skip rows that are clearly the embedded summary (no employee data)
+        const typeVal = String(row[typeCol] ?? "").trim();
+        if (!typeVal) continue;
+
+        const isResignation = /resign/i.test(typeVal);
+        const isTermination = /terminat/i.test(typeVal);
+
+        if (useAllRows || targetMonths.size > 0) {
+          if (isResignation) totalResignations++;
+          else if (isTermination) totalTerminations++;
         }
       }
 
-      const grandTotal = totalResignations + totalTerminations;
-      if (grandTotal > 0) {
-        if (!data[3]) data[3] = {};
-        data[3].total_resignations = totalResignations;
-        // notified_within_2h is not in this report
+      if (totalResignations + totalTerminations > 0) {
+        data[3] = { total_resignations: totalResignations };
         insights.push({ kpiCode: "HR3", field: "Total Resignations", value: String(totalResignations), source: termSheet });
-        warnings.push(`"Notified Within 2 Hours" (HR3) is not available in this report — please enter manually after import.`);
         if (totalTerminations > 0) {
-          insights.push({ kpiCode: "HR3", field: "Terminations (info only)", value: String(totalTerminations), source: termSheet + " (not a KPI input)" });
+          insights.push({ kpiCode: "HR3", field: "Terminations (context only)", value: String(totalTerminations), source: termSheet + " — not a KPI input" });
         }
+        notes.push(`"Notified Within 2 Hours" (HR3) is not in this report — enter manually after import.`);
       }
     }
   }
 
-  // ── 3. New Hires sheet → cohort sanity check / HR2 context ──
-  const newHiresSheet = wb.SheetNames.find(s => /new.*hire|hire/i.test(s));
+  // ── Step 3: New Hires sheet → context ──
+  const newHiresSheet = wb.SheetNames.find(s => /new.*hire/i.test(s));
   if (newHiresSheet) {
     const rows = sheetRows(newHiresSheet);
-    // Look for the embedded month→count summary (col 5-6 area typically)
-    const hIdx = rows.findIndex(r => r.some(c => /new hires|new hire/i.test(String(c))));
+    const hIdx = rows.findIndex(r => r.some(c => /new hire|new hires/i.test(String(c ?? ""))));
     if (hIdx >= 0) {
       const header = rows[hIdx];
-      const mCol = findCol(header, "month");
-      const cCol = findCol(header, "new hire");
-      let totalNewHires = 0;
+      const mCol   = findCol(header, "month");
+      const cCol   = findCol(header, "new hire");
       if (mCol >= 0 && cCol >= 0) {
+        let totalNewHires = 0;
+        const targetMonthNums = new Set(workingMonths.map(m => m.month));
         for (const row of rows.slice(hIdx + 1)) {
-          const mName = String(row[mCol] ?? "").trim();
-          const mIdx = monthIndex(mName);
-          if (mIdx < 1 || !qMonths.includes(mIdx)) continue;
-          totalNewHires += Number(row[cCol] ?? 0);
+          const mIdx = monthIndex(String(row[mCol] ?? ""));
+          if (mIdx < 1) continue;
+          if (targetMonthNums.size > 0 && !targetMonthNums.has(mIdx)) continue;
+          totalNewHires += Number(row[cCol] ?? 0) || 0;
         }
         if (totalNewHires > 0) {
-          insights.push({ kpiCode: "Info", field: "New Hires in Q" + quarter, value: String(totalNewHires), source: newHiresSheet + " (context only)" });
-        }
-      }
-    }
-  }
-
-  // ── 4. Turnover aggregates (per-client sheet) → additional context ──
-  const clientSheet = wb.SheetNames.find(s => /turnover.*client(?!s.*month)|client.*turn/i.test(s) && !/month/i.test(s));
-  if (clientSheet) {
-    const rows = sheetRows(clientSheet);
-    const totalRow = rows.find(r => String(r[0]).toLowerCase() === "total");
-    if (totalRow) {
-      const hIdx = rows.findIndex(r => r.some(c => /overall turnover|overall.*rate/i.test(String(c))));
-      if (hIdx >= 0) {
-        const header = rows[hIdx];
-        const overallCol = findCol(header, "overall turnover rate");
-        const rate = overallCol >= 0 ? Number(totalRow[overallCol]) : null;
-        if (rate !== null && !isNaN(rate)) {
-          insights.push({ kpiCode: "Info", field: "Overall Turnover Rate (YTD)", value: (rate * 100).toFixed(2) + "%", source: clientSheet + " (context only)" });
+          const periodLabel = detectedMonths.length > 0 ? detectedMonths.map(m => m.split(" ")[0]).join("+") : `Q${selectedQuarter}`;
+          insights.push({ kpiCode: "Info", field: `New Hires (${periodLabel})`, value: String(totalNewHires), source: newHiresSheet + " — context only" });
         }
       }
     }
   }
 
   if (insights.length === 0) {
-    warnings.push("Could not extract any KPI data from this file. The format may not be recognized. Supported: HC Monthly Report with sheets named 'Termination', 'New Hires', 'Turnover-month for clients'.");
+    warnings.push(
+      "No KPI data could be extracted. Supported format: HC Monthly Report with sheets named " +
+      "'Termination', 'New Hires', and 'Turnover-month for clients'."
+    );
   }
 
-  return { data, cohortSuggestion, insights, warnings, setupUpdates };
+  return { data, insights, warnings, notes, setupUpdates, detectedMonths, detectedQuarter };
 }
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
@@ -247,8 +272,7 @@ export function HRKpiImportModal({ quarter, year, onClose, onApply }: Props) {
     try {
       const buf = await file.arrayBuffer();
       const wb  = XLSX.read(buf, { type: "array" });
-      const res = analyseWorkbook(wb, quarter, year);
-      setResult(res);
+      setResult(analyseWorkbook(wb, quarter, year));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to read file");
     } finally {
@@ -276,6 +300,7 @@ export function HRKpiImportModal({ quarter, year, onClose, onApply }: Props) {
   }
 
   const kpiFieldCount = Object.values(result?.data ?? {}).reduce((s, v) => s + Object.keys(v).length, 0);
+  const hasQuarterMismatch = result?.detectedQuarter !== null && result?.detectedQuarter !== quarter;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -284,7 +309,7 @@ export function HRKpiImportModal({ quarter, year, onClose, onApply }: Props) {
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0">
           <div>
-            <h2 className="font-black text-lg text-foreground">Import & Analyse Excel</h2>
+            <h2 className="font-black text-lg text-foreground">Import &amp; Analyse Excel</h2>
             <p className="text-xs text-muted-foreground mt-0.5">Q{quarter} {year} · HR KPIs auto-fill</p>
           </div>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-white/[0.06]">
@@ -310,7 +335,7 @@ export function HRKpiImportModal({ quarter, year, onClose, onApply }: Props) {
               <div className="flex flex-col items-center gap-3">
                 <Loader2 className="w-10 h-10 text-primary animate-spin" />
                 <p className="text-sm font-bold text-foreground">Analysing {fileName}…</p>
-                <p className="text-xs text-muted-foreground">Reading sheets, detecting columns, calculating KPI values</p>
+                <p className="text-xs text-muted-foreground">Detecting months, extracting KPI values</p>
               </div>
             ) : fileName && !error ? (
               <div className="flex flex-col items-center gap-2">
@@ -322,8 +347,8 @@ export function HRKpiImportModal({ quarter, year, onClose, onApply }: Props) {
               <div className="flex flex-col items-center gap-3">
                 <FileSpreadsheet className="w-10 h-10 text-muted-foreground/40" />
                 <div>
-                  <p className="text-sm font-bold text-foreground">Drop your Excel file here or click to browse</p>
-                  <p className="text-xs text-muted-foreground mt-1">Works with HC Monthly Reports, headcount files, and turnover sheets</p>
+                  <p className="text-sm font-bold text-foreground">Drop your HC Monthly Report here or click to browse</p>
+                  <p className="text-xs text-muted-foreground mt-1">The system detects which month the report covers automatically</p>
                 </div>
               </div>
             )}
@@ -338,66 +363,97 @@ export function HRKpiImportModal({ quarter, year, onClose, onApply }: Props) {
             </div>
           )}
 
-          {/* Analysis results */}
-          {result && (
-            <>
-              {/* Warnings */}
-              {result.warnings.length > 0 && (
-                <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 space-y-1.5">
-                  <p className="text-xs font-black uppercase tracking-wider text-amber-400 mb-1">Notes</p>
-                  {result.warnings.map((w, i) => (
-                    <p key={i} className="text-xs text-amber-300/90 flex items-start gap-1.5">
-                      <Info className="w-3 h-3 flex-shrink-0 mt-0.5" /> {w}
-                    </p>
-                  ))}
-                </div>
-              )}
-
-              {/* What was found */}
-              {result.insights.length > 0 && (
-                <div className="space-y-2">
-                  <p className="text-xs font-black uppercase tracking-wider text-muted-foreground">
-                    Analysis Results — {result.insights.length} data point{result.insights.length !== 1 ? "s" : ""} extracted
+          {/* Detected months banner */}
+          {result && result.detectedMonths.length > 0 && (
+            <div className={cn(
+              "flex items-start gap-3 rounded-xl px-4 py-3 border",
+              hasQuarterMismatch
+                ? "bg-amber-500/10 border-amber-500/30"
+                : "bg-primary/10 border-primary/30"
+            )}>
+              <Calendar className={cn("w-4 h-4 mt-0.5 flex-shrink-0", hasQuarterMismatch ? "text-amber-400" : "text-primary")} />
+              <div>
+                <p className={cn("text-sm font-black", hasQuarterMismatch ? "text-amber-300" : "text-foreground")}>
+                  {hasQuarterMismatch
+                    ? `Data detected in Q${result.detectedQuarter} — you have Q${quarter} selected`
+                    : `Month data detected: ${result.detectedMonths.join(", ")}`}
+                </p>
+                {hasQuarterMismatch && (
+                  <p className="text-xs text-amber-400/80 mt-0.5">
+                    Close this dialog, switch to Q{result.detectedQuarter}, then re-open Import to apply data to the correct quarter.
                   </p>
-                  <div className="border border-border rounded-xl overflow-hidden">
-                    <table className="w-full text-xs">
-                      <thead>
-                        <tr className="bg-white/[0.04] border-b border-border">
-                          <th className="text-left px-3 py-2 font-black text-muted-foreground uppercase tracking-wider w-16">KPI</th>
-                          <th className="text-left px-3 py-2 font-black text-muted-foreground uppercase tracking-wider">Field</th>
-                          <th className="text-right px-3 py-2 font-black text-muted-foreground uppercase tracking-wider">Value</th>
-                          <th className="text-left px-3 py-2 font-black text-muted-foreground uppercase tracking-wider hidden sm:table-cell">Source sheet</th>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Warnings (serious) */}
+          {result && result.warnings.length > 0 && (
+            <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 space-y-1.5">
+              <p className="text-xs font-black uppercase tracking-wider text-amber-400 mb-1">Warnings</p>
+              {result.warnings.map((w, i) => (
+                <p key={i} className="text-xs text-amber-300/90 flex items-start gap-1.5">
+                  <AlertCircle className="w-3 h-3 flex-shrink-0 mt-0.5" /> {w}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {/* Notes (soft informational) */}
+          {result && result.notes.length > 0 && (
+            <div className="bg-white/[0.03] border border-border rounded-xl px-4 py-3 space-y-1.5">
+              <p className="text-xs font-black uppercase tracking-wider text-muted-foreground mb-1">Notes</p>
+              {result.notes.map((n, i) => (
+                <p key={i} className="text-xs text-muted-foreground flex items-start gap-1.5">
+                  <Info className="w-3 h-3 flex-shrink-0 mt-0.5" /> {n}
+                </p>
+              ))}
+            </div>
+          )}
+
+          {/* Analysis results table */}
+          {result && result.insights.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-black uppercase tracking-wider text-muted-foreground">
+                {result.insights.filter(i => i.kpiCode !== "Info").length} KPI field{result.insights.filter(i => i.kpiCode !== "Info").length !== 1 ? "s" : ""} extracted
+              </p>
+              <div className="border border-border rounded-xl overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="bg-white/[0.04] border-b border-border">
+                      <th className="text-left px-3 py-2 font-black text-muted-foreground uppercase tracking-wider w-16">KPI</th>
+                      <th className="text-left px-3 py-2 font-black text-muted-foreground uppercase tracking-wider">Field</th>
+                      <th className="text-right px-3 py-2 font-black text-muted-foreground uppercase tracking-wider">Value</th>
+                      <th className="text-left px-3 py-2 font-black text-muted-foreground uppercase tracking-wider hidden sm:table-cell">Source</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {result.insights.map((r, i) => {
+                      const isInfo = r.kpiCode === "Info";
+                      return (
+                        <tr key={i} className={cn("border-b border-border/40 last:border-0", i % 2 === 0 ? "" : "bg-white/[0.01]", isInfo && "opacity-55")}>
+                          <td className="px-3 py-2 font-mono font-black" style={{ color: isInfo ? "#94a3b8" : "#6366f1" }}>{r.kpiCode}</td>
+                          <td className="px-3 py-2 text-foreground font-medium">{r.field}</td>
+                          <td className="px-3 py-2 text-right font-bold text-foreground">{r.value}</td>
+                          <td className="px-3 py-2 text-muted-foreground/60 hidden sm:table-cell truncate max-w-[180px]">{r.source}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {result.insights.map((r, i) => {
-                          const isInfo = r.kpiCode === "Info";
-                          return (
-                            <tr key={i} className={cn("border-b border-border/40", i % 2 === 0 ? "" : "bg-white/[0.01]", isInfo && "opacity-60")}>
-                              <td className="px-3 py-2 font-mono font-black" style={{ color: isInfo ? "#94a3b8" : "#6366f1" }}>{r.kpiCode}</td>
-                              <td className="px-3 py-2 text-foreground font-medium">{r.field}</td>
-                              <td className="px-3 py-2 text-right font-bold text-foreground">{r.value}</td>
-                              <td className="px-3 py-2 text-muted-foreground/60 hidden sm:table-cell truncate max-w-[160px]">{r.source}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground/60">
-                    Greyed rows are informational context only and will not be saved.
-                    {result.cohortSuggestion !== null && ` Cohort size (${result.cohortSuggestion}) will also be updated in Setup.`}
-                  </p>
-                </div>
-              )}
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-[11px] text-muted-foreground/60">
+                Greyed rows are for context only and will not be saved.
+                {result.setupUpdates.cohort_size !== undefined && ` Cohort size (${result.setupUpdates.cohort_size}) will also be updated in Setup.`}
+              </p>
+            </div>
+          )}
 
-              {result.insights.length === 0 && result.warnings.length > 0 && (
-                <div className="flex items-center gap-2 text-muted-foreground bg-white/[0.03] border border-border rounded-xl px-4 py-3">
-                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
-                  <p className="text-sm">No KPI data could be extracted. Try a different file or check the format.</p>
-                </div>
-              )}
-            </>
+          {result && result.insights.length === 0 && result.warnings.length > 0 && (
+            <div className="flex items-center gap-2 text-muted-foreground bg-white/[0.03] border border-border rounded-xl px-4 py-3">
+              <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <p className="text-sm">No KPI data could be extracted. Try a different file.</p>
+            </div>
           )}
         </div>
 
@@ -411,7 +467,7 @@ export function HRKpiImportModal({ quarter, year, onClose, onApply }: Props) {
           ) : (
             <button
               onClick={apply}
-              disabled={!result || kpiFieldCount === 0 || applying || analysing}
+              disabled={!result || kpiFieldCount === 0 || applying || analysing || hasQuarterMismatch}
               className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <Upload className="w-4 h-4" />
