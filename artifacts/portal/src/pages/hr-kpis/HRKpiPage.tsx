@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Loader2, Save, ChevronDown, ChevronUp, Info, FileUp } from "lucide-react";
+import { Loader2, Save, ChevronDown, ChevronUp, Info, FileUp, Trash2, CheckCircle, Calculator } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HRKpiImportModal } from "./HRKpiImportModal";
 
@@ -23,6 +23,19 @@ interface TimesheetRow {
   timesheets_due: number;
   submitted_by_3rd: number;
   submitted_without_errors: number;
+}
+interface MonthlyRow {
+  month: number;
+  cohort_start: number;
+  cohort_end: number;
+  voluntary_resignations: number;
+  probation_leavers: number;
+  total_departures: number;
+  new_hires: number;
+  resignations: number;
+  terminations: number;
+  file_name: string;
+  updated_at: string;
 }
 
 const MONTHS = ["", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -386,8 +399,17 @@ function KpiAccordion({ kpi, quarter, qData, hasData, onSave, onDelete }: {
   );
 }
 
+function Stat({ label, val }: { label: string; val: number }) {
+  return (
+    <div>
+      <p className="text-[10px] text-muted-foreground/60 uppercase tracking-wider">{label}</p>
+      <p className="text-sm font-bold text-foreground font-mono">{val}</p>
+    </div>
+  );
+}
+
 // ─── Main Page ────────────────────────────────────────────────────────────────
-type PageTab = "kpis" | "setup" | "timesheet";
+type PageTab = "monthly" | "kpis" | "setup" | "timesheet";
 
 export function HRKpiPage() {
   const now = new Date();
@@ -395,27 +417,32 @@ export function HRKpiPage() {
 
   const [year,    setYear]    = useState(now.getFullYear());
   const [quarter, setQuarter] = useState(currentQ);
-  const [tab,     setTab]     = useState<PageTab>("kpis");
+  const [tab,     setTab]     = useState<PageTab>("monthly");
   const [loading, setLoading] = useState(true);
 
   const [setup,     setSetup]     = useState<SetupData>({ cohort_size: 0, leadership_count: 3, leadership_names: [], clients: [] });
   const [quarterly, setQuarterly] = useState<QuarterlyRow[]>([]);
   const [timesheet, setTimesheet] = useState<TimesheetRow[]>([]);
+  const [monthly,   setMonthly]   = useState<MonthlyRow[]>([]);
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupSaved, setSetupSaved] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [calcBusy,  setCalcBusy]  = useState<number | null>(null);
+  const [calcMsg,   setCalcMsg]   = useState<{ q: number; ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [sRes, qRes, tRes] = await Promise.all([
+      const [sRes, qRes, tRes, mRes] = await Promise.all([
         fetch(`${API}/api/hr-ops/setup?year=${year}`, { credentials: "include" }),
         fetch(`${API}/api/hr-ops/quarterly?year=${year}`, { credentials: "include" }),
         fetch(`${API}/api/hr-ops/timesheet?year=${year}`, { credentials: "include" }),
+        fetch(`${API}/api/hr-ops/monthly?year=${year}`, { credentials: "include" }),
       ]);
       if (sRes.ok) setSetup(await sRes.json());
       if (qRes.ok) setQuarterly(await qRes.json());
       if (tRes.ok) setTimesheet(await tRes.json());
+      if (mRes.ok) setMonthly(await mRes.json());
     } finally { setLoading(false); }
   }, [year]);
 
@@ -446,24 +473,42 @@ export function HRKpiPage() {
     await load();
   }
 
-  async function handleImport(data: Record<number, Record<string, unknown>>, setupUpdates: Record<string, unknown>) {
-    const saves: Promise<unknown>[] = Object.entries(data).map(([kpiIdStr, kpiData]) =>
-      saveKpi(Number(kpiIdStr), quarter, kpiData)
-    );
-    if (Object.keys(setupUpdates).length > 0) {
-      const merged = { ...setup, ...setupUpdates };
-      saves.push(
-        fetch(`${API}/api/hr-ops/setup`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: "include",
-          body: JSON.stringify({ year, ...merged }),
-        })
-      );
-    }
-    await Promise.all(saves);
+  async function handleImportSaved(savedMonth: number) {
+    setShowImport(false);
     await load();
-    setTab("kpis");
+    setCalcMsg({ q: Math.ceil(savedMonth / 3), ok: true, text: `Month saved! Upload remaining months, then click "Calculate Quarter" to update KPI values.` });
+  }
+
+  async function calculateQuarter(q: number) {
+    setCalcBusy(q);
+    setCalcMsg(null);
+    try {
+      const res = await fetch(`${API}/api/hr-ops/monthly/calculate-quarter`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ year, quarter: q }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setCalcMsg({ q, ok: false, text: d.message ?? "Failed to calculate" });
+      } else {
+        const s = d.summary;
+        setCalcMsg({ q, ok: true, text: `Q${q} calculated from ${(d.monthsUsed as number[]).length} month(s): cohort=${s.cohort_size}, voluntary=${s.voluntary_resignations}, resignations=${s.total_resignations}. KPI values updated.` });
+        await load();
+        setTab("kpis");
+      }
+    } finally { setCalcBusy(null); }
+  }
+
+  async function deleteMonth(month: number) {
+    await fetch(`${API}/api/hr-ops/monthly`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ year, month }),
+    });
+    await load();
   }
 
   async function saveSetup() {
@@ -480,19 +525,19 @@ export function HRKpiPage() {
   }
 
   const pageTabs: { id: PageTab; label: string; emoji: string }[] = [
-    { id: "kpis",      label: "KPI Data Entry", emoji: "📊" },
-    { id: "setup",     label: "Setup",           emoji: "⚙️" },
-    { id: "timesheet", label: "Timesheets (HR5)", emoji: "📄" },
+    { id: "monthly",   label: "Monthly Uploads",  emoji: "📅" },
+    { id: "kpis",      label: "KPI Data Entry",   emoji: "📊" },
+    { id: "setup",     label: "Setup",            emoji: "⚙️" },
+    { id: "timesheet", label: "Timesheets (HR5)",  emoji: "📄" },
   ];
 
   return (
     <div className="space-y-5 pb-12">
       {showImport && (
         <HRKpiImportModal
-          quarter={quarter}
           year={year}
           onClose={() => setShowImport(false)}
-          onApply={handleImport}
+          onSaved={handleImportSaved}
         />
       )}
       {/* Header */}
@@ -543,6 +588,108 @@ export function HRKpiPage() {
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
       ) : (
         <>
+          {/* ── Monthly Uploads ── */}
+          {tab === "monthly" && (
+            <div className="space-y-4">
+              {calcMsg && (
+                <div className={cn(
+                  "flex items-start gap-2 px-4 py-3 rounded-xl border text-sm",
+                  calcMsg.ok
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
+                    : "bg-destructive/10 border-destructive/30 text-destructive"
+                )}>
+                  {calcMsg.ok ? <CheckCircle className="w-4 h-4 flex-shrink-0 mt-0.5" /> : <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />}
+                  <p>{calcMsg.text}</p>
+                </div>
+              )}
+              {[1, 2, 3, 4].map(q => {
+                const qMonths = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
+                const qRows   = monthly.filter(m => qMonths.includes(m.month));
+                const hasData = qRows.length > 0;
+                return (
+                  <div key={q} className="roblox-card overflow-hidden">
+                    {/* Quarter header */}
+                    <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-white/[0.03]">
+                      <div className="flex items-center gap-3">
+                        <span className="font-black text-sm text-foreground">Q{q} {year}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {MONTHS[qMonths[0]]}–{MONTHS[qMonths[2]]}
+                        </span>
+                        {hasData && (
+                          <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                            {qRows.length}/3 months uploaded
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => calculateQuarter(q)}
+                        disabled={!hasData || calcBusy === q}
+                        className={cn(
+                          "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold border transition-all",
+                          hasData && calcBusy !== q
+                            ? "bg-primary/15 text-primary border-primary/40 hover:bg-primary/25"
+                            : "text-muted-foreground border-border opacity-40 cursor-not-allowed"
+                        )}
+                      >
+                        {calcBusy === q
+                          ? <Loader2 className="w-3 h-3 animate-spin" />
+                          : <Calculator className="w-3 h-3" />}
+                        Calculate Q{q}
+                      </button>
+                    </div>
+
+                    {/* Month rows */}
+                    <div className="divide-y divide-border/40">
+                      {qMonths.map(m => {
+                        const row = monthly.find(r => r.month === m);
+                        return (
+                          <div key={m} className="flex items-center gap-4 px-5 py-3">
+                            <div className="w-10 text-center">
+                              <span className={cn(
+                                "text-xs font-black",
+                                row ? "text-foreground" : "text-muted-foreground/30"
+                              )}>{MONTHS[m]}</span>
+                            </div>
+                            {row ? (
+                              <>
+                                <div className="flex-1 grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-0.5">
+                                  <Stat label="Cohort Start" val={row.cohort_start} />
+                                  <Stat label="Vol. Resignations" val={row.voluntary_resignations} />
+                                  <Stat label="Resignations" val={row.resignations} />
+                                  <Stat label="New Hires" val={row.new_hires} />
+                                </div>
+                                <div className="flex items-center gap-2 flex-shrink-0">
+                                  <span className="text-[10px] text-muted-foreground/50 truncate max-w-[100px] hidden md:block">{row.file_name}</span>
+                                  <button
+                                    onClick={() => deleteMonth(m)}
+                                    className="text-muted-foreground/40 hover:text-destructive p-1 rounded transition-colors"
+                                    title="Remove this month"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="flex-1 flex items-center gap-3">
+                                <span className="text-xs text-muted-foreground/40">No data uploaded</span>
+                                <button
+                                  onClick={() => setShowImport(true)}
+                                  className="text-[10px] font-bold text-primary/60 hover:text-primary underline underline-offset-2 transition-colors"
+                                >
+                                  Upload {MONTHS[m]}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {/* ── KPI Data Entry ── */}
           {tab === "kpis" && (
             <div className="space-y-3">

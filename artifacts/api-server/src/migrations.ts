@@ -271,6 +271,26 @@ export async function runMigrations(): Promise<void> {
     `);
   }
 
+  // HR Ops — monthly HC report data (uploaded month by month, then aggregated to quarters)
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS hr_ops_monthly (
+      id                     SERIAL PRIMARY KEY,
+      year                   INTEGER NOT NULL,
+      month                  INTEGER NOT NULL CHECK (month BETWEEN 1 AND 12),
+      cohort_start           INTEGER NOT NULL DEFAULT 0,
+      cohort_end             INTEGER NOT NULL DEFAULT 0,
+      voluntary_resignations INTEGER NOT NULL DEFAULT 0,
+      probation_leavers      INTEGER NOT NULL DEFAULT 0,
+      total_departures       INTEGER NOT NULL DEFAULT 0,
+      new_hires              INTEGER NOT NULL DEFAULT 0,
+      resignations           INTEGER NOT NULL DEFAULT 0,
+      terminations           INTEGER NOT NULL DEFAULT 0,
+      file_name              TEXT    NOT NULL DEFAULT '',
+      updated_at             TIMESTAMP NOT NULL DEFAULT NOW(),
+      UNIQUE(year, month)
+    )
+  `);
+
   // Employee KPIs — personal KPI tracker per employee
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS employee_kpis (

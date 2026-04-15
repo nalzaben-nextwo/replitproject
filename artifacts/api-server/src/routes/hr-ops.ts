@@ -293,6 +293,127 @@ router.post("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
+// ─── Monthly HC Report Data ──────────────────────────────────────────────────
+
+router.get("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const year = Number(req.query.year) || 2026;
+    const r = await db.execute(sql`SELECT * FROM hr_ops_monthly WHERE year = ${year} ORDER BY month`);
+    res.json(rows(r));
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
+});
+
+router.post("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year = 2026, month, cohort_start, cohort_end, voluntary_resignations,
+            probation_leavers, total_departures, new_hires, resignations, terminations, file_name } =
+      req.body as Record<string, unknown>;
+    if (!month) return void res.status(400).json({ message: "month required" });
+    const r = await db.execute(sql`
+      INSERT INTO hr_ops_monthly
+        (year, month, cohort_start, cohort_end, voluntary_resignations, probation_leavers,
+         total_departures, new_hires, resignations, terminations, file_name, updated_at)
+      VALUES
+        (${Number(year)}, ${Number(month)},
+         ${Number(cohort_start) || 0}, ${Number(cohort_end) || 0},
+         ${Number(voluntary_resignations) || 0}, ${Number(probation_leavers) || 0},
+         ${Number(total_departures) || 0}, ${Number(new_hires) || 0},
+         ${Number(resignations) || 0}, ${Number(terminations) || 0},
+         ${String(file_name ?? "")}, NOW())
+      ON CONFLICT (year, month) DO UPDATE SET
+        cohort_start           = EXCLUDED.cohort_start,
+        cohort_end             = EXCLUDED.cohort_end,
+        voluntary_resignations = EXCLUDED.voluntary_resignations,
+        probation_leavers      = EXCLUDED.probation_leavers,
+        total_departures       = EXCLUDED.total_departures,
+        new_hires              = EXCLUDED.new_hires,
+        resignations           = EXCLUDED.resignations,
+        terminations           = EXCLUDED.terminations,
+        file_name              = EXCLUDED.file_name,
+        updated_at             = NOW()
+      RETURNING *
+    `);
+    res.json(rows(r)[0]);
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
+});
+
+router.delete("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year, month } = req.body as { year: number; month: number };
+    if (!year || !month) return void res.status(400).json({ message: "year and month required" });
+    await db.execute(sql`DELETE FROM hr_ops_monthly WHERE year = ${year} AND month = ${month}`);
+    res.json({ ok: true });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
+});
+
+// ─── Calculate quarter from accumulated monthly data ──────────────────────────
+// Aggregates hr_ops_monthly rows for the quarter months into hr_ops_quarterly (HR1 & HR3)
+// and updates setup cohort_size from the first month's cohort_start.
+router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year = 2026, quarter } = req.body as Record<string, unknown>;
+    if (!quarter) return void res.status(400).json({ message: "quarter required" });
+    const q = Number(quarter);
+    const qMonths = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
+
+    const mr = await db.execute(sql`
+      SELECT * FROM hr_ops_monthly
+      WHERE year = ${Number(year)} AND month = ANY(${qMonths}::int[])
+      ORDER BY month
+    `);
+    const monthData = rows(mr) as Array<Record<string, number | string>>;
+    if (monthData.length === 0) return void res.status(404).json({ message: "No monthly data for this quarter" });
+
+    // HR1: sum voluntary_resignations across months; cohort = first month's cohort_start
+    const totalVoluntary  = monthData.reduce((s, m) => s + Number(m.voluntary_resignations ?? 0), 0);
+    const cohortStart     = Number(monthData[0].cohort_start ?? 0);
+
+    // HR3: sum resignations across months
+    const totalResignations = monthData.reduce((s, m) => s + Number(m.resignations ?? 0), 0);
+
+    // Info
+    const totalDepartures = monthData.reduce((s, m) => s + Number(m.total_departures ?? 0), 0);
+    const totalNewHires   = monthData.reduce((s, m) => s + Number(m.new_hires ?? 0), 0);
+
+    await Promise.all([
+      // Update setup cohort_size
+      db.execute(sql`
+        INSERT INTO hr_ops_setup (year, cohort_size, leadership_count, leadership_names, clients, updated_at)
+        VALUES (${Number(year)}, ${cohortStart}, 3, '[]'::jsonb, '[]'::jsonb, NOW())
+        ON CONFLICT (year) DO UPDATE SET
+          cohort_size = ${cohortStart},
+          updated_at  = NOW()
+      `),
+      // Write HR1 quarterly data
+      db.execute(sql`
+        INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
+        VALUES (${Number(year)}, ${q}, 1, ${JSON.stringify({ voluntary_resignations: totalVoluntary, exclusions: 0 })}::jsonb, NOW())
+        ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
+          data       = EXCLUDED.data,
+          updated_at = NOW()
+      `),
+      // Write HR3 quarterly data (preserve notified_within_2h if already set)
+      db.execute(sql`
+        INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
+        VALUES (${Number(year)}, ${q}, 3,
+          jsonb_build_object('total_resignations', ${totalResignations}),
+          NOW())
+        ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
+          data = hr_ops_quarterly.data || jsonb_build_object('total_resignations', ${totalResignations}),
+          updated_at = NOW()
+      `),
+    ]);
+
+    res.json({
+      ok: true,
+      quarter: q,
+      year: Number(year),
+      monthsUsed: monthData.map(m => m.month),
+      summary: { cohort_size: cohortStart, voluntary_resignations: totalVoluntary, total_resignations: totalResignations, total_departures: totalDepartures, new_hires: totalNewHires },
+    });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to calculate quarter" }); }
+});
+
 // ─── Timesheet (KPI 5) ────────────────────────────────────────────────────────
 
 router.get("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
