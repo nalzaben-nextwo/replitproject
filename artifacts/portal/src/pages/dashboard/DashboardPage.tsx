@@ -101,10 +101,40 @@ function HealthBar({ pct, color }: { pct: number; color: string }) {
 function DeptCard({ dept, quarter }: { dept: DeptScorecard; quarter: number }) {
   const [expanded, setExpanded] = useState(true);
   const info = DEPT_INFO[dept.id] ?? { color: "#94a3b8", desc: "", icon: null };
-  const qData = dept.quarters.find(q => q.quarter === quarter);
-  const hasData = qData?.hasData ?? false;
-  const health = qData?.bossHealthPct ?? 0;
+
+  // When quarter === 0 ("All"), aggregate across all quarters with data
+  const allQuarters = dept.quarters.filter(q => q.hasData);
+  const isAll = quarter === 0;
+  const qData = isAll ? undefined : dept.quarters.find(q => q.quarter === quarter);
+  const hasData = isAll ? allQuarters.length > 0 : (qData?.hasData ?? false);
+  const health = isAll
+    ? (allQuarters.length > 0 ? allQuarters.reduce((s, q) => s + q.bossHealthPct, 0) / allQuarters.length : 0)
+    : (qData?.bossHealthPct ?? 0);
   const tier = getBossHealthTier(hasData ? health : 0);
+
+  // For "All": merge KPI rows by averaging progressPct/actual across quarters
+  const allKpis = isAll && hasData
+    ? (() => {
+        const map = new Map<string, { key: string; label: string; weight: number; target: number; unit: string; progressSum: number; actualSum: number; count: number }>();
+        for (const qd of allQuarters) {
+          for (const kpi of qd.kpis) {
+            if (!kpi.hasData) continue;
+            const existing = map.get(kpi.key);
+            if (existing) {
+              existing.progressSum += kpi.progressPct;
+              existing.actualSum += kpi.actual;
+              existing.count += 1;
+            } else {
+              map.set(kpi.key, { key: kpi.key, label: kpi.label, weight: kpi.weight, target: kpi.target, unit: kpi.unit ?? "", progressSum: kpi.progressPct, actualSum: kpi.actual, count: 1 });
+            }
+          }
+        }
+        return Array.from(map.values()).map(v => ({
+          key: v.key, label: v.label, weight: v.weight, target: v.target,
+          actual: v.actualSum / v.count, progressPct: v.progressSum / v.count, hasData: true,
+        }));
+      })()
+    : null;
 
   return (
     <div
@@ -161,7 +191,7 @@ function DeptCard({ dept, quarter }: { dept: DeptScorecard; quarter: number }) {
           {!hasData ? (
             <div className="px-5 py-8 text-center">
               <div className="text-3xl mb-2">📊</div>
-              <div className="text-sm font-bold text-muted-foreground">No KPI data entered for this quarter</div>
+              <div className="text-sm font-bold text-muted-foreground">{isAll ? "No KPI data entered for any quarter" : "No KPI data entered for this quarter"}</div>
               <div className="text-xs text-muted-foreground/60 mt-1">Data will appear here once metrics are recorded</div>
             </div>
           ) : (
@@ -173,13 +203,13 @@ function DeptCard({ dept, quarter }: { dept: DeptScorecard; quarter: number }) {
                     <th className="text-left px-3 py-2.5 text-muted-foreground font-bold uppercase tracking-wider">KPI</th>
                     <th className="text-right px-3 py-2.5 text-muted-foreground font-bold uppercase tracking-wider">Weight</th>
                     <th className="text-right px-3 py-2.5 text-muted-foreground font-bold uppercase tracking-wider">Target</th>
-                    <th className="text-right px-3 py-2.5 text-muted-foreground font-bold uppercase tracking-wider">Actual</th>
-                    <th className="text-center px-3 py-2.5 text-muted-foreground font-bold uppercase tracking-wider">Score</th>
+                    <th className="text-right px-3 py-2.5 text-muted-foreground font-bold uppercase tracking-wider">{isAll ? "Avg Actual" : "Actual"}</th>
+                    <th className="text-center px-3 py-2.5 text-muted-foreground font-bold uppercase tracking-wider">{isAll ? "Avg Score" : "Score"}</th>
                     <th className="text-center px-3 py-2.5 text-muted-foreground font-bold uppercase tracking-wider w-10"></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {(qData?.kpis ?? []).map((kpi) => {
+                  {(isAll ? (allKpis ?? []) : (qData?.kpis ?? [])).map((kpi) => {
                     const cfg = GUILD_CONFIGS.find(g => g.id === dept.id)?.kpis.find(k => k.key === kpi.key);
                     const unit = cfg?.unit ?? "percentage";
                     const scorePct = kpi.hasData
@@ -295,9 +325,15 @@ export function DashboardPage() {
 
   const scorecard = data?.guilds ?? [];
 
-  const deptsWithData = scorecard.filter(d => d.quarters.find(q => q.quarter === quarter)?.hasData);
+  const deptsWithData = quarter === 0
+    ? scorecard.filter(d => d.quarters.some(q => q.hasData))
+    : scorecard.filter(d => d.quarters.find(q => q.quarter === quarter)?.hasData);
   const avgHealth = deptsWithData.length > 0
     ? deptsWithData.reduce((s, d) => {
+        if (quarter === 0) {
+          const qs = d.quarters.filter(q => q.hasData);
+          return s + (qs.length > 0 ? qs.reduce((a, q) => a + q.bossHealthPct, 0) / qs.length : 0);
+        }
         const q = d.quarters.find(q => q.quarter === quarter);
         return s + (q?.bossHealthPct ?? 0);
       }, 0) / deptsWithData.length
@@ -324,7 +360,7 @@ export function DashboardPage() {
             <span className="text-primary">Dept</span> Analytics
           </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
-            KPI performance dashboard · {quarterLabel(year, quarter)}
+            KPI performance dashboard · {quarter === 0 ? `All Quarters ${year}` : quarterLabel(year, quarter)}
           </p>
         </div>
 
@@ -339,7 +375,7 @@ export function DashboardPage() {
               <option key={y} value={y}>{y}</option>
             ))}
           </select>
-          {[1, 2, 3, 4].map(q => (
+          {([0, 1, 2, 3, 4] as const).map(q => (
             <button
               key={q}
               onClick={() => setQuarter(q)}
@@ -350,7 +386,7 @@ export function DashboardPage() {
                   : "bg-card text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
               )}
             >
-              Q{q}
+              {q === 0 ? "All" : `Q${q}`}
             </button>
           ))}
         </div>
