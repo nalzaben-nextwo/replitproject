@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
-import { Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp, Target, TrendingUp, AlertTriangle, Users } from "lucide-react";
+import { Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp, Target, TrendingUp, AlertTriangle, Users, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EmployeeKpiImportModal } from "./EmployeeKpiImportModal";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -777,9 +778,10 @@ export function EmployeeKpisPage() {
   const [depts,     setDepts]     = useState<Dept[]>([]);
   const [kpis,      setKpis]      = useState<EmployeeKpi[]>([]);
   const [loading,   setLoading]   = useState(true);
-  const [editing,   setEditing]   = useState<EmployeeKpi | null | "new">(null);
-  const [deleting,  setDeleting]  = useState<EmployeeKpi | null>(null);
+  const [editing,    setEditing]    = useState<EmployeeKpi | null | "new">(null);
+  const [deleting,   setDeleting]   = useState<EmployeeKpi | null>(null);
   const [forEmployee, setForEmployee] = useState<{ userId: number; userName: string } | null>(null);
+  const [showImport, setShowImport] = useState(false);
 
   const isTeamTab = canSeeTeam && tab === "team";
   const [viewMode, setViewMode] = useState<"dashboard" | "table">("dashboard");
@@ -839,11 +841,16 @@ export function EmployeeKpisPage() {
               : "Log and track your personal KPIs by period"}
           </p>
         </div>
-        {/* Add button: visible for managers/admins on My tab, hidden for employees */}
+        {/* Add / Import buttons: visible for managers/admins on My tab */}
         {!isTeamTab && !isEmployee && (
-          <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 self-start">
-            <Plus size={15} /> Add KPI
-          </button>
+          <div className="flex items-center gap-2 self-start">
+            <button onClick={() => setShowImport(true)} className="roblox-btn flex items-center gap-2 text-sm">
+              <Upload size={14} /> Import Excel
+            </button>
+            <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2">
+              <Plus size={15} /> Add KPI
+            </button>
+          </div>
         )}
       </div>
 
@@ -932,9 +939,14 @@ export function EmployeeKpisPage() {
                   </button>
                 </div>
                 {!isEmployee && (
-                  <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
-                    <Plus size={13} /> Add KPI
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button onClick={() => setShowImport(true)} className="roblox-btn flex items-center gap-2 text-sm">
+                      <Upload size={13} /> Import Excel
+                    </button>
+                    <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm">
+                      <Plus size={13} /> Add KPI
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -963,6 +975,15 @@ export function EmployeeKpisPage() {
           label={deleting.title}
           onClose={() => setDeleting(null)}
           onConfirm={() => doDelete(deleting)}
+        />
+      )}
+      {showImport && (
+        <EmployeeKpiImportModal
+          period={period}
+          year={year}
+          periodNum={periodNum}
+          onClose={() => setShowImport(false)}
+          onApplied={async () => { setShowImport(false); await load(); }}
         />
       )}
     </div>
