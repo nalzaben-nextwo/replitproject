@@ -123,8 +123,8 @@ export function ChatPage() {
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground relative z-10">
             <Bot className="w-16 h-16 mb-4 text-primary/30" />
-            <p className="font-display text-xl">AI Assistant</p>
-            <p className="text-sm mt-2">Select or create a conversation to begin.</p>
+            <p className="font-display text-xl">Ask Me</p>
+            <p className="text-sm mt-2">Ask anything about company policies and procedures.</p>
             
             <button 
               onClick={handleCreate}
@@ -187,8 +187,17 @@ function ChatActiveArea({
     <>
       <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 relative z-10 scroll-smooth">
         {messages.length === 0 && (
-          <div className="text-center text-muted-foreground mt-10">
-            Ask me anything about your work, objectives, or policies.
+          <div className="text-center text-muted-foreground mt-10 space-y-2">
+            <p className="font-semibold text-foreground/80">💬 Ask Me — Policy & Procedure Assistant</p>
+            <p className="text-sm">Ask about leave policies, HR procedures, compliance rules, or any company guidelines.</p>
+            <div className="flex flex-wrap justify-center gap-2 mt-4">
+              {["What is the leave policy?","How do I apply for training?","What are the attendance rules?","Who is responsible for compliance?"].map(hint => (
+                <button key={hint} onClick={() => setInput(hint)}
+                  className="text-xs px-3 py-1.5 rounded-full border border-border bg-white/5 hover:bg-white/10 text-muted-foreground hover:text-foreground transition-colors">
+                  {hint}
+                </button>
+              ))}
+            </div>
           </div>
         )}
         

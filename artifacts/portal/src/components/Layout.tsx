@@ -26,7 +26,7 @@ const NAV = [
   { label: "HR KPIs",      emoji: "📊", href: "/hr-kpis",      role: "manage" },
   { label: "My KPIs",      emoji: "🎯", href: "/my-kpis",      role: null },
   { label: "Policies",     emoji: "📋", href: "/policies",     role: null },
-  { label: "AI Oracle",    emoji: "🔮", href: "/chat",         role: null },
+  { label: "Ask Me",       emoji: "💬", href: "/chat",         role: null },
   { label: "Daily Spin",   emoji: "🎰", href: "/spin",         role: null },
   { label: "Loot Shop",    emoji: "🛒", href: "/shop",         role: null },
   { label: "Users",        emoji: "👥", href: "/users",        role: "manage" },

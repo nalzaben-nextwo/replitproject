@@ -1,49 +1,61 @@
 import { Router, type IRouter } from "express";
-import { db, conversations, messages, documentsTable } from "@workspace/db";
+import { db, conversations, messages } from "@workspace/db";
 import { CreateConversationBody, SendMessageBody } from "@workspace/api-zod";
-import { eq, and, or, ilike, type SQL } from "drizzle-orm";
+import { eq, and } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
 import "../types";
 
-async function findRelevantDocuments(query: string, departmentId?: number | null): Promise<string> {
+/** Search the policies table for content relevant to the user's question. */
+async function findRelevantPolicies(query: string, departmentId?: number | null): Promise<string> {
   try {
     const keywords = query
       .toLowerCase()
       .split(/\s+/)
-      .filter(w => w.length > 3 && !["what", "when", "where", "which", "that", "this", "with", "from", "have", "will", "does", "about", "tell", "show", "find", "help"].includes(w))
+      .filter(w => w.length > 2 && !["what","when","where","which","that","this","with","from","have","will","does","about","tell","show","find","help","the","and","for","are","our","can","how","who","why"].includes(w))
       .slice(0, 6);
 
     if (keywords.length === 0) return "";
 
-    const conditions: SQL[] = keywords.map(kw =>
-      or(
-        ilike(documentsTable.title, `%${kw}%`),
-        ilike(documentsTable.content, `%${kw}%`)
-      ) as SQL
-    );
+    // Build a LIKE query across title and content columns for each keyword
+    const likeConditions = keywords.map(kw =>
+      `(LOWER(p.title) LIKE '%${kw.replace(/'/g, "''")}%' OR LOWER(p.content::text) LIKE '%${kw.replace(/'/g, "''")}%')`
+    ).join(" OR ");
 
-    const statusCondition = eq(documentsTable.status, "APPROVED");
+    // Filter by department if not SUPER_ADMIN
+    let deptFilter = "";
+    if (departmentId) {
+      const deptRows = (await db.execute(sql`SELECT name FROM departments WHERE id = ${departmentId}`)) as { rows: { name: string }[] };
+      const deptName = deptRows.rows[0]?.name;
+      if (deptName) {
+        deptFilter = `AND LOWER(p.category) = LOWER('${deptName.replace(/'/g, "''")}')`;
+      }
+    }
 
-    const docs = await db.select({
-      id: documentsTable.id,
-      title: documentsTable.title,
-      type: documentsTable.type,
-      content: documentsTable.content,
-      fileName: documentsTable.fileName,
-    })
-    .from(documentsTable)
-    .where(and(statusCondition, or(...conditions)))
-    .limit(5);
+    const rawResult = await db.execute(sql.raw(`
+      SELECT p.id, p.title, p.category, p.version, p.effective_date, p.owner,
+             LEFT(p.content::text, 800) AS content_preview
+      FROM policies p
+      WHERE (${likeConditions}) ${deptFilter}
+      ORDER BY p.updated_at DESC
+      LIMIT 5
+    `)) as { rows: { id: number; title: string; category: string; version: string; effective_date: string; owner: string; content_preview: string }[] };
 
-    if (docs.length === 0) return "";
+    const policies = rawResult.rows;
+    if (!policies || policies.length === 0) return "";
 
-    const docContext = docs.map(d =>
-      `[${d.type}] "${d.title}"${d.fileName ? ` (file: ${d.fileName})` : ""}: ${(d.content || "").slice(0, 600)}`
-    ).join("\n\n");
+    const policyContext = policies.map(p => {
+      const meta = [p.category && `Dept: ${p.category}`, p.effective_date && `Effective: ${p.effective_date}`, p.owner && `Owner: ${p.owner}`]
+        .filter(Boolean).join(" | ");
+      // Strip JSON brackets for readability
+      const preview = (p.content_preview ?? "").replace(/^\[|\]$/g, "").replace(/"title":"/g, "\n").replace(/"content":"/g, ": ").replace(/","[a-z]/g, ", ").slice(0, 700);
+      return `📋 Policy: "${p.title}" [${meta}]\n${preview}`;
+    }).join("\n\n---\n\n");
 
-    return `\n\nRelevant company documents found:\n${docContext}`;
-  } catch {
+    return `\n\n--- RELEVANT POLICIES & PROCEDURES FOUND ---\n\n${policyContext}\n\n---`;
+  } catch (err) {
+    console.error("Policy search error:", err);
     return "";
   }
 }
@@ -205,11 +217,19 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
       content: m.content,
     }));
 
-    const docContext = await findRelevantDocuments(body.content, req.user!.departmentId);
+    const policyContext = await findRelevantPolicies(body.content, req.user!.departmentId);
 
     chatMessages.unshift({
       role: "system",
-      content: `You are a helpful AI assistant for an internal company portal called Nextwo Portal. You help employees with questions about policies, procedures, guides, KPIs, OKRs, and general work-related queries. Be professional, concise, and helpful. When referencing company documents, cite the document title and type clearly.${docContext}`,
+      content: `You are "Ask Me", an expert policy and procedure assistant for Nextwo — a company portal. Your sole purpose is to help employees and managers understand, find, and interpret company policies and procedures.
+
+When answering:
+- Always refer to specific policies by name when they are available in context
+- Quote relevant sections directly when helpful
+- If a policy is not found in context, say so clearly and suggest checking with the HR manager
+- Be concise, professional, and structured (use bullet points or numbered lists where appropriate)
+- Focus exclusively on policy and procedure topics; politely redirect off-topic questions back to policy-related help
+- When you cite a policy, mention its department category, version, and effective date if available${policyContext}`,
     });
 
     res.setHeader("Content-Type", "text/event-stream");

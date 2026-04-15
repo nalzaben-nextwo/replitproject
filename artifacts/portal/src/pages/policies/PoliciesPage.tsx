@@ -1,6 +1,6 @@
-import React, { useState, useCallback, useEffect } from "react";
+import React, { useState, useCallback, useEffect, useRef } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
-import { Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp, AlertTriangle } from "lucide-react";
+import { Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp, AlertTriangle, Upload, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -191,20 +191,21 @@ interface PolicyFormData {
   effective_date: string; owner: string; content: Section[];
 }
 
-function PolicyModal({ policy, onClose, onSaved, deptName, isAdmin }: {
+function PolicyModal({ policy, onClose, onSaved, deptName, isAdmin, initial }: {
   policy?: Policy; onClose: () => void; onSaved: () => void;
   deptName: string | null; isAdmin: boolean;
+  initial?: Partial<Policy>;
 }) {
   const isNew = !policy;
-  const defaultCategory = policy?.category ?? (deptName ?? "General");
+  const defaultCategory = policy?.category ?? initial?.category ?? (deptName ?? "General");
   const [form, setForm] = useState<PolicyFormData>({
-    title:          policy?.title ?? "",
-    doc_id:         policy?.doc_id ?? "",
+    title:          policy?.title ?? initial?.title ?? "",
+    doc_id:         policy?.doc_id ?? initial?.doc_id ?? "",
     category:       defaultCategory,
-    version:        policy?.version ?? "1.0",
-    effective_date: policy?.effective_date ?? "",
-    owner:          policy?.owner ?? "",
-    content:        policy?.content ?? [],
+    version:        policy?.version ?? initial?.version ?? "1.0",
+    effective_date: policy?.effective_date ?? initial?.effective_date ?? "",
+    owner:          policy?.owner ?? initial?.owner ?? "",
+    content:        policy?.content ?? initial?.content ?? [],
   });
   const [busy,  setBusy]  = useState(false);
   const [error, setError] = useState("");
@@ -348,6 +349,12 @@ export function PoliciesPage() {
   const [editing,   setEditing]   = useState<Policy | null | "new">(null);
   const [deleting,  setDeleting]  = useState<Policy | null>(null);
   const [deptName,  setDeptName]  = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [importPreview, setImportPreview] = useState<{
+    filename: string; text: string; sections: Array<{ title: string; content: string }>;
+  } | null>(null);
+  const [importInitial, setImportInitial] = useState<Partial<Policy> | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Resolve the user's department name once
   useEffect(() => {
@@ -382,6 +389,48 @@ export function PoliciesPage() {
     await load();
   }
 
+  async function handleFileImport(file: File) {
+    setImporting(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`${API}/api/policies/import`, {
+        method: "POST", credentials: "include", body: fd,
+      });
+      if (!res.ok) {
+        const d = await res.json();
+        alert(d.message ?? "Import failed");
+        return;
+      }
+      const data = await res.json();
+      setImportPreview(data);
+    } catch {
+      alert("Failed to import file. Please try again.");
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function acceptImport() {
+    if (!importPreview) return;
+    const filename = importPreview.filename.replace(/\.[^.]+$/, "");
+    const importedSections: Section[] = importPreview.sections
+      .filter(s => s.title || s.content)
+      .map(s => ({ title: s.title, content: s.content }));
+    setImportPreview(null);
+    setImportInitial({
+      title: filename,
+      doc_id: "",
+      category: deptName ?? "General",
+      version: "1.0",
+      effective_date: "",
+      owner: "",
+      content: importedSections,
+    });
+    setEditing("new");
+  }
+
   const categories = Array.from(new Set(policies.map(p => p.category))).sort();
   const activePolicy = policies.find(p => p.id === active) ?? null;
 
@@ -404,9 +453,26 @@ export function PoliciesPage() {
           )}
         </div>
         {canManage && (
-          <button onClick={() => setEditing("new")} className="roblox-btn roblox-btn-blue flex items-center gap-2">
-            <Plus size={15} /> Add Policy
-          </button>
+          <div className="flex items-center gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,.pdf,.docx,.xlsx,.xls"
+              className="hidden"
+              onChange={e => { const f = e.target.files?.[0]; if (f) handleFileImport(f); }}
+            />
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              disabled={importing}
+              className="roblox-btn roblox-btn-ghost flex items-center gap-2"
+            >
+              {importing ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+              {importing ? "Importing…" : "Import"}
+            </button>
+            <button onClick={() => { setImportInitial(null); setEditing("new"); }} className="roblox-btn roblox-btn-blue flex items-center gap-2">
+              <Plus size={15} /> Add Policy
+            </button>
+          </div>
         )}
       </div>
 
@@ -508,8 +574,9 @@ export function PoliciesPage() {
       {editing !== null && (
         <PolicyModal
           policy={editing === "new" ? undefined : editing}
-          onClose={() => setEditing(null)}
-          onSaved={async () => { setEditing(null); await load(); }}
+          initial={editing === "new" ? (importInitial ?? undefined) : undefined}
+          onClose={() => { setEditing(null); setImportInitial(null); }}
+          onSaved={async () => { setEditing(null); setImportInitial(null); await load(); }}
           deptName={deptName}
           isAdmin={isAdmin}
         />
@@ -520,6 +587,44 @@ export function PoliciesPage() {
           onClose={() => setDeleting(null)}
           onConfirm={() => doDelete(deleting)}
         />
+      )}
+
+      {/* Import Preview Modal */}
+      {importPreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setImportPreview(null)} />
+          <div className="roblox-card w-full max-w-2xl z-10 flex flex-col max-h-[85vh] overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+              <div>
+                <h2 className="font-black text-base flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-primary" /> Import Preview
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">{importPreview.filename} — {importPreview.sections.length} section{importPreview.sections.length !== 1 ? "s" : ""} detected</p>
+              </div>
+              <button onClick={() => setImportPreview(null)} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
+            </div>
+            <div className="overflow-y-auto flex-1 p-5 space-y-3">
+              <p className="text-xs text-muted-foreground font-bold uppercase tracking-wider">Detected Sections</p>
+              {importPreview.sections.slice(0, 15).map((s, i) => (
+                <div key={i} className="roblox-card p-3 space-y-1">
+                  <p className="text-xs font-black text-foreground">{s.title || <span className="text-muted-foreground italic">Untitled Section</span>}</p>
+                  {s.content && (
+                    <p className="text-xs text-muted-foreground line-clamp-3 leading-relaxed">{s.content.slice(0, 200)}{s.content.length > 200 ? "…" : ""}</p>
+                  )}
+                </div>
+              ))}
+              {importPreview.sections.length > 15 && (
+                <p className="text-xs text-muted-foreground text-center">…and {importPreview.sections.length - 15} more sections</p>
+              )}
+            </div>
+            <div className="flex gap-3 px-5 py-4 border-t border-border flex-shrink-0">
+              <button onClick={() => setImportPreview(null)} className="roblox-btn roblox-btn-ghost flex-1">Cancel</button>
+              <button onClick={acceptImport} className="roblox-btn roblox-btn-blue flex-1 flex items-center justify-center gap-2">
+                <Upload size={14} /> Use This Content
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

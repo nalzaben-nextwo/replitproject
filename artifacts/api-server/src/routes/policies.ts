@@ -2,7 +2,11 @@ import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import multer from "multer";
+import * as XLSX from "xlsx";
 import "../types";
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 const router: IRouter = Router();
 
@@ -149,5 +153,99 @@ router.delete("/policies/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
     res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to delete policy" }); }
 });
+
+// ─── POST /policies/import — extract text from uploaded file ──────────────────
+router.post("/policies/import", requireAuth, upload.single("file"), async (req, res) => {
+  try {
+    const file = req.file;
+    if (!file) return void res.status(400).json({ message: "No file uploaded" });
+
+    const ext = (file.originalname.split(".").pop() ?? "").toLowerCase();
+    const mime = file.mimetype.toLowerCase();
+    let text = "";
+
+    if (ext === "txt" || mime === "text/plain") {
+      text = file.buffer.toString("utf-8");
+
+    } else if (ext === "xlsx" || ext === "xls" || mime.includes("spreadsheet") || mime.includes("excel")) {
+      const wb = XLSX.read(file.buffer, { type: "buffer" });
+      const lines: string[] = [];
+      for (const sheetName of wb.SheetNames) {
+        const ws = wb.Sheets[sheetName];
+        const csv = XLSX.utils.sheet_to_csv(ws);
+        if (csv.trim()) lines.push(`=== ${sheetName} ===\n${csv}`);
+      }
+      text = lines.join("\n\n");
+
+    } else if (ext === "docx" || mime.includes("wordprocessingml") || mime.includes("word")) {
+      const mammoth = (await import("mammoth")).default;
+      const result = await mammoth.extractRawText({ buffer: file.buffer });
+      text = result.value;
+
+    } else if (ext === "pdf" || mime === "application/pdf") {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const pdfMod = await import("pdf-parse") as any;
+      const pdfParse = pdfMod.default ?? pdfMod;
+      const data = await pdfParse(file.buffer);
+      text = data.text;
+
+    } else {
+      return void res.status(400).json({ message: `Unsupported file type: .${ext}` });
+    }
+
+    // Parse extracted text into structured sections
+    const sections = parseTextIntoSections(text.trim());
+    res.json({ text: text.trim(), sections, filename: file.originalname });
+  } catch (err) {
+    console.error("Policy import error:", err);
+    res.status(500).json({ message: "Failed to extract content from file" });
+  }
+});
+
+/** Convert raw extracted text into policy sections by detecting headings. */
+function parseTextIntoSections(text: string): Array<{ title: string; content: string }> {
+  if (!text) return [];
+  const lines = text.split(/\r?\n/);
+  const sections: Array<{ title: string; content: string }> = [];
+  let currentTitle = "";
+  let currentBody: string[] = [];
+
+  function flush() {
+    const body = currentBody.join("\n").trim();
+    if (currentTitle || body) {
+      sections.push({ title: currentTitle || "Section", content: body });
+    }
+    currentBody = [];
+    currentTitle = "";
+  }
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      if (currentBody.length > 0) currentBody.push("");
+      continue;
+    }
+    // Detect headings: ALL CAPS line, numbered "1. Title", or short line ending with ":"
+    const isHeading =
+      /^\d+[\.\)]\s+\S/.test(trimmed) ||                           // numbered
+      /^[A-Z][A-Z\s\-\/&]{4,}$/.test(trimmed) ||                   // ALL CAPS
+      (trimmed.length < 80 && trimmed.endsWith(":") && !trimmed.includes(".")) || // ends with colon
+      /^#{1,4}\s/.test(trimmed);                                    // markdown heading
+
+    if (isHeading) {
+      flush();
+      currentTitle = trimmed.replace(/^#{1,4}\s/, "").replace(/:$/, "").trim();
+    } else {
+      currentBody.push(trimmed);
+    }
+  }
+  flush();
+
+  // If nothing was detected as heading, create one big section
+  if (sections.length === 0) {
+    return [{ title: "Content", content: text.trim() }];
+  }
+  return sections.filter(s => s.title || s.content);
+}
 
 export default router;
