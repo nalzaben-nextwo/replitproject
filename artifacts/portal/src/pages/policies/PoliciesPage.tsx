@@ -457,7 +457,7 @@ export function PoliciesPage() {
             <input
               ref={fileInputRef}
               type="file"
-              accept=".txt,.pdf,.docx,.xlsx,.xls"
+              accept=".txt,.pdf,.docx,.xlsx"
               className="hidden"
               onChange={e => { const f = e.target.files?.[0]; if (f) handleFileImport(f); }}
             />

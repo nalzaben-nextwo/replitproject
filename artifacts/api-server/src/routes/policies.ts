@@ -3,7 +3,6 @@ import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import multer from "multer";
-import * as XLSX from "xlsx";
 import "../types";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
@@ -167,15 +166,29 @@ router.post("/policies/import", requireAuth, upload.single("file"), async (req, 
     if (ext === "txt" || mime === "text/plain") {
       text = file.buffer.toString("utf-8");
 
-    } else if (ext === "xlsx" || ext === "xls" || mime.includes("spreadsheet") || mime.includes("excel")) {
-      const wb = XLSX.read(file.buffer, { type: "buffer" });
+    } else if (ext === "xlsx" || mime.includes("spreadsheet") || mime.includes("excel")) {
+      const ExcelJS = await import("exceljs");
+      const wb = new ExcelJS.Workbook();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-expect-error exceljs Buffer type predates Node generic Buffer
+      await wb.xlsx.load(file.buffer);
       const lines: string[] = [];
-      for (const sheetName of wb.SheetNames) {
-        const ws = wb.Sheets[sheetName];
-        const csv = XLSX.utils.sheet_to_csv(ws);
-        if (csv.trim()) lines.push(`=== ${sheetName} ===\n${csv}`);
-      }
+      wb.eachSheet((ws) => {
+        const csvRows: string[] = [];
+        ws.eachRow((row) => {
+          const vals = (row.values as unknown[]).slice(1).map((v) => {
+            if (v === null || v === undefined) return "";
+            if (typeof v === "object" && "text" in (v as object)) return String((v as { text: string }).text);
+            return String(v);
+          });
+          csvRows.push(vals.join(","));
+        });
+        if (csvRows.length) lines.push(`=== ${ws.name} ===\n${csvRows.join("\n")}`);
+      });
       text = lines.join("\n\n");
+
+    } else if (ext === "xls") {
+      return void res.status(400).json({ message: "Legacy .xls format is not supported. Please save your file as .xlsx and try again." });
 
     } else if (ext === "docx" || mime.includes("wordprocessingml") || mime.includes("word")) {
       const mammoth = (await import("mammoth")).default;

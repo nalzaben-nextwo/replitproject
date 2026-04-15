@@ -21,7 +21,5 @@
       "picomatch@~4": "4.0.4"
     }
   },
-  "dependencies": {
-    "xlsx": "^0.18.5"
-  }
+  "dependencies": {}
 }
