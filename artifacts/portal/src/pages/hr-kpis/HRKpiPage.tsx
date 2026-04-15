@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Loader2, Save, ChevronDown, ChevronUp, Info } from "lucide-react";
+import { Loader2, Save, ChevronDown, ChevronUp, Info, FileUp } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { HRKpiImportModal } from "./HRKpiImportModal";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -402,6 +403,7 @@ export function HRKpiPage() {
   const [timesheet, setTimesheet] = useState<TimesheetRow[]>([]);
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupSaved, setSetupSaved] = useState(false);
+  const [showImport, setShowImport] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -444,6 +446,15 @@ export function HRKpiPage() {
     await load();
   }
 
+  async function handleImport(data: Record<number, Record<string, unknown>>) {
+    await Promise.all(
+      Object.entries(data).map(([kpiIdStr, kpiData]) =>
+        saveKpi(Number(kpiIdStr), quarter, kpiData)
+      )
+    );
+    setTab("kpis");
+  }
+
   async function saveSetup() {
     setSetupBusy(true);
     try {
@@ -465,6 +476,14 @@ export function HRKpiPage() {
 
   return (
     <div className="space-y-5 pb-12">
+      {showImport && (
+        <HRKpiImportModal
+          quarter={quarter}
+          year={year}
+          onClose={() => setShowImport(false)}
+          onApply={handleImport}
+        />
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -481,6 +500,12 @@ export function HRKpiPage() {
               quarter === q ? "bg-primary/20 text-primary border-primary/40" : "bg-card text-muted-foreground border-border hover:border-primary/30"
             )}>Q{q}</button>
           ))}
+          <button
+            onClick={() => setShowImport(true)}
+            className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold border transition-all bg-card text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
+          >
+            <FileUp className="w-3.5 h-3.5" /> Import Excel
+          </button>
         </div>
       </div>
 

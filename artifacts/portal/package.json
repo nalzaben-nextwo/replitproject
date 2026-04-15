@@ -77,6 +77,7 @@
   },
   "dependencies": {
     "@types/canvas-confetti": "^1.9.0",
-    "canvas-confetti": "^1.9.4"
+    "canvas-confetti": "^1.9.4",
+    "xlsx": "^0.18.5"
   }
 }
