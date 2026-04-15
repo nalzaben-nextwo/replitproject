@@ -18,29 +18,33 @@ async function findRelevantPolicies(query: string, departmentId?: number | null)
 
     if (keywords.length === 0) return "";
 
-    // Build a LIKE query across title and content columns for each keyword
-    const likeConditions = keywords.map(kw =>
-      `(LOWER(p.title) LIKE '%${kw.replace(/'/g, "''")}%' OR LOWER(p.content::text) LIKE '%${kw.replace(/'/g, "''")}%')`
-    ).join(" OR ");
+    // Build parameterized LIKE conditions for each keyword using sql template literals
+    const likeConditions = sql.join(
+      keywords.flatMap(kw => [
+        sql`LOWER(p.title) LIKE ${"%" + kw + "%"}`,
+        sql`LOWER(p.content::text) LIKE ${"%" + kw + "%"}`,
+      ]),
+      sql` OR `
+    );
 
     // Filter by department if not SUPER_ADMIN
-    let deptFilter = "";
+    let deptFilterSql = sql``;
     if (departmentId) {
       const deptRows = (await db.execute(sql`SELECT name FROM departments WHERE id = ${departmentId}`)) as { rows: { name: string }[] };
       const deptName = deptRows.rows[0]?.name;
       if (deptName) {
-        deptFilter = `AND LOWER(p.category) = LOWER('${deptName.replace(/'/g, "''")}')`;
+        deptFilterSql = sql`AND LOWER(p.category) = LOWER(${deptName})`;
       }
     }
 
-    const rawResult = await db.execute(sql.raw(`
+    const rawResult = await db.execute(sql`
       SELECT p.id, p.title, p.category, p.version, p.effective_date, p.owner,
              LEFT(p.content::text, 800) AS content_preview
       FROM policies p
-      WHERE (${likeConditions}) ${deptFilter}
+      WHERE (${likeConditions}) ${deptFilterSql}
       ORDER BY p.updated_at DESC
       LIMIT 5
-    `)) as { rows: { id: number; title: string; category: string; version: string; effective_date: string; owner: string; content_preview: string }[] };
+    `) as { rows: { id: number; title: string; category: string; version: string; effective_date: string; owner: string; content_preview: string }[] };
 
     const policies = rawResult.rows;
     if (!policies || policies.length === 0) return "";
