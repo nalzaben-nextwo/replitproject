@@ -1,0 +1,70 @@
+Please do a full audit of this app and give me a detailed report. Check every file, every feature, and the database. I need to know exactly what works, what is broken, and what is missing.
+
+Report must cover:
+
+1. FILE STRUCTURE
+List all files in the project with a one-line description of what each file does.
+
+2. DATABASE AUDIT
+- What database is being used (PostgreSQL, SQLite, etc.)?
+- List every table and its columns
+- Show current data stored in each table for 2026
+- Are there any missing tables that the app needs?
+
+3. KPI CALCULATION LOGIC — check each one:
+HR1 (Existing Employee Retention):
+- What is the exact formula used in code?
+- Is the score capped at max 100%?
+- Is the YTD average calculated correctly (only using quarters up to current view)?
+
+HR2 (New Employee Retention Post-Probation):
+- Is it correctly set to N/A for Q1?
+- Does it activate for Q2+?
+
+HR3 (Resignation Notification SLA):
+- What is the exact formula?
+- Is YTD only averaging up to the viewed quarter?
+
+HR4 (Leadership Retention):
+- What is the exact formula?
+- Is the current Q1 value 100% (3/3)?
+
+HR5 (Timesheet Submission):
+- What is the exact formula?
+- What are the current Due values for Cloud Solutions Jan/Feb/Mar?
+- Should be Due=1 per month, not 10/10/11
+
+HR6 (Employee Engagement Survey):
+- Is it correctly N/A for Q1?
+- Is it set to activate Q2 and Q4?
+
+HR7 (HR Process Doc & Audit):
+- What is the exact formula?
+- What is the current doc count for Q1?
+
+4. OVERALL SCORE CALCULATION
+- Show the exact formula used to calculate the overall weighted score
+- Does it correctly exclude N/A KPIs from the denominator?
+- Is the YTD overall score correct?
+
+5. EXCEL IMPORT / MONTHLY UPLOAD
+- What does the current import logic do exactly?
+- Which fields does it auto-fill?
+- What is the bug causing Due=10/10/11 in HR5?
+- Does it correctly classify terminations vs resignations vs probation?
+
+6. DASHBOARD
+- List every number shown on the dashboard
+- Flag any number that seems wrong or impossible (like scores over 100%)
+
+7. BUGS LIST
+List every bug you find with:
+- Bug description
+- Which file and line number
+- Severity (critical / medium / low)
+- Suggested fix
+
+8. MISSING FEATURES
+What features are planned or referenced in the code but not yet built?
+
+Give me the full report as a structured summary I can share with my team.
