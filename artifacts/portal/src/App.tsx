@@ -20,6 +20,7 @@ import { SpinPage } from "@/pages/spin/SpinPage";
 import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
 import { PoliciesPage } from "@/pages/policies/PoliciesPage";
 import { EmployeeKpisPage } from "@/pages/employee-kpis/EmployeeKpisPage";
+import { WarRoomPage } from "@/pages/war-room/WarRoomPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -73,6 +74,9 @@ function Router() {
       </Route>
       <Route path="/spin">
         <Layout><ProtectedRoute component={SpinPage} /></Layout>
+      </Route>
+      <Route path="/war-room">
+        <Layout><ProtectedRoute component={WarRoomPage} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>
