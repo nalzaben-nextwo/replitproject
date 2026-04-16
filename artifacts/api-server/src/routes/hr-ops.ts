@@ -67,13 +67,13 @@ function calculateKpiScore(
     }
 
     // ── KPI 3: Resignation Notification SLA ──
-    // If 0 resignations → full score (1.0). Else notified/total, capped 1.5.
+    // If 0 resignations → full score (1.0). Else notified/total, capped 1.0.
     case 3: {
       const total = Number(data["total_resignations"] ?? 0);
       if (data["total_resignations"] === undefined) return null;
       if (total === 0) return 1.0;
       const notified = Number(data["notified_within_2h"] ?? 0);
-      return Math.min(notified / total, 1.5);
+      return Math.min(notified / total, 1.0);
     }
 
     // ── KPI 4: Leadership Retention ──
@@ -83,7 +83,7 @@ function calculateKpiScore(
       if (retained === undefined || retained === null || retained === "") return null;
       const count = setup.leadership_count || 3;
       if (count === 0) return 1.0;
-      return Math.min(Number(retained) / count, 1.5);
+      return Math.min(Number(retained) / count, 1.0);
     }
 
     // ── KPI 5: Timesheet Submission to Finance ──
@@ -157,7 +157,9 @@ function calculateKpiScore(
 }
 
 // ─── Shared scorecard builder ──────────────────────────────────────────────────
-async function buildScorecard(year: number) {
+// viewQuarter: when provided, bounds `ytd` and `ytdTotal` to Q1..viewQuarter only.
+// This prevents future-quarter data from leaking into a prior quarter's YTD display.
+async function buildScorecard(year: number, viewQuarter?: number) {
   const [setupRows, quarterlyRows, timesheetRows] = await Promise.all([
     db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`),
     db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`),
@@ -176,21 +178,28 @@ async function buildScorecard(year: number) {
       quarterScores[q] = calculateKpiScore(kpi.id, q, data, setup, timesheet);
     }
 
-    // Per-quarter cumulative YTD: average of Q1..Qn with scores capped at 1.0.
-    // ytdByQuarter[n] = average of all non-null scores in Q1 through Qn.
+    // Per-quarter cumulative YTD: average of Q1..Qn with scores explicitly capped at 1.0.
+    // BUG-2 fix: filter strictly q <= maxQ so future quarters never appear in earlier YTDs.
+    // BUG-3 fix: Math.min(s, 1.0) applied before accumulation ensures raw scores > 1.0
+    //            (which are impossible after BUG-1 fix but defensive here) never inflate YTD.
     const ytdByQuarter: Record<number, number | null> = {};
     for (const maxQ of [1, 2, 3, 4]) {
       const scores = ([1, 2, 3, 4] as const)
         .filter(q => q <= maxQ)
         .map(q => quarterScores[q])
         .filter((s): s is number => s !== null)
-        .map(s => Math.min(s, 1.0));
+        .map(s => Math.min(s, 1.0));   // cap each quarter's score at 1.0 before YTD average
       ytdByQuarter[maxQ] = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
     }
 
-    // ytd = cumulative through the last quarter that has actual data
-    const lastDataQ = ([4, 3, 2, 1] as const).find(q => quarterScores[q] !== null) ?? 0;
-    const ytd = lastDataQ > 0 ? ytdByQuarter[lastDataQ] : null;
+    // BUG-2 fix: ytd is bounded to viewQuarter when provided.
+    // Without viewQuarter we fall back to the last quarter that actually has data,
+    // but only quarters up to viewQuarter are ever considered.
+    const lastDataQ = ([4, 3, 2, 1] as const)
+      .filter(q => viewQuarter === undefined || q <= viewQuarter)
+      .find(q => quarterScores[q] !== null) ?? 0;
+    const ytdQ = viewQuarter ?? lastDataQ;
+    const ytd  = ytdQ > 0 ? (ytdByQuarter[ytdQ] ?? null) : null;
 
     return { ...kpi, q1: quarterScores[1], q2: quarterScores[2], q3: quarterScores[3], q4: quarterScores[4], ytd, ytdByQuarter };
   });
@@ -213,18 +222,25 @@ async function buildScorecard(year: number) {
     weightedTotals[`q${q}`] = activeWeight > 0 ? weightedSum / activeWeight : null;
   }
 
-  // ytdTotal = average of non-null quarterly weighted totals (quarters with any data)
-  const validWt  = Object.values(weightedTotals).filter(s => s !== null) as number[];
+  // BUG-2 fix: ytdTotal is bounded to viewQuarter — only averages Q1..viewQuarter.
+  // Without viewQuarter, averages all quarters that have data.
+  const maxQForYtd = viewQuarter ?? 4;
+  const validWt  = ([1, 2, 3, 4] as const)
+    .filter(q => q <= maxQForYtd)
+    .map(q => weightedTotals[`q${q}`])
+    .filter((s): s is number => s !== null);
   const ytdTotal = validWt.length > 0 ? validWt.reduce((a, b) => a + b, 0) / validWt.length : null;
 
   return { year, setup, kpiScores, weightedTotals, ytdTotal, kpiDefs: KPI_DEFS };
 }
 
-// ─── GET /hr-ops/scorecard?year=2026 ─────────────────────────────────────────
+// ─── GET /hr-ops/scorecard?year=2026&quarter=1 ───────────────────────────────
+// Optional ?quarter= bounds ytd and ytdTotal to Q1..quarter (BUG-2 fix).
 router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
-    const year = Number(req.query.year) || 2026;
-    const data = await buildScorecard(year);
+    const year        = Number(req.query.year) || 2026;
+    const viewQuarter = req.query.quarter ? Number(req.query.quarter) : undefined;
+    const data        = await buildScorecard(year, viewQuarter);
     res.json(data);
   } catch (err) {
     console.error(err);
@@ -235,11 +251,12 @@ router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
 // ─── GET /hr-ops/kpi-snapshot?year=2026&quarter=1 ────────────────────────────
 // Lightweight endpoint for dashboard widgets — returns the current quarter's
 // KPI scores without the full quarterly breakdown.
+// buildScorecard is called with viewQuarter so ytd/ytdTotal are already correctly bounded.
 router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const year    = Number(req.query.year)    || 2026;
     const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
-    const data    = await buildScorecard(year);
+    const data    = await buildScorecard(year, quarter);   // viewQuarter bounds YTD
 
     const qKey = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
     const kpis = data.kpiScores.map(k => ({
@@ -252,15 +269,8 @@ router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
     }));
 
     const weightedTotal = (data.weightedTotals as any)[qKey] as number | null;
-
-    // ytdTotal = average of weighted totals for Q1..quarter (only quarters with data)
-    const ytdTotal = (() => {
-      const vals = ([1, 2, 3, 4] as const)
-        .filter(q => q <= quarter)
-        .map(q => (data.weightedTotals as any)[`q${q}`] as number | null)
-        .filter((v): v is number => v !== null);
-      return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-    })();
+    // ytdTotal comes directly from buildScorecard — already bounded to viewQuarter
+    const ytdTotal = data.ytdTotal;
 
     res.json({ year, quarter, kpis, weightedTotal, ytdTotal, setup: data.setup });
   } catch (err) {
@@ -410,23 +420,29 @@ router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER
     const totalNewHires   = monthData.reduce((s, m) => s + Number(m.new_hires ?? 0), 0);
 
     await Promise.all([
-      // Update setup cohort_size
+      // BUG-4 fix: Update setup cohort_size ONLY — never overwrite leadership_names or clients.
+      // Previously this reset them to [] on every import run.
       db.execute(sql`
         INSERT INTO hr_ops_setup (year, cohort_size, leadership_count, leadership_names, clients, updated_at)
         VALUES (${Number(year)}, ${cohortStart}, 3, '[]'::jsonb, '[]'::jsonb, NOW())
         ON CONFLICT (year) DO UPDATE SET
-          cohort_size = ${cohortStart},
+          cohort_size = EXCLUDED.cohort_size,
           updated_at  = NOW()
       `),
-      // Write HR1 quarterly data
+      // BUG-4 fix: Write HR1 quarterly data via jsonb MERGE, not full replacement.
+      // This preserves manually-entered fields (e.g. exclusions) already in the DB.
+      // Only voluntary_resignations is updated from the monthly aggregate.
+      // On first insert (no existing row) exclusions defaults to 0 — correct starting point.
       db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
-        VALUES (${Number(year)}, ${q}, 1, ${JSON.stringify({ voluntary_resignations: totalVoluntary, exclusions: 0 })}::jsonb, NOW())
+        VALUES (${Number(year)}, ${q}, 1,
+          jsonb_build_object('voluntary_resignations', ${totalVoluntary}, 'exclusions', 0),
+          NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
-          data       = EXCLUDED.data,
+          data       = hr_ops_quarterly.data || jsonb_build_object('voluntary_resignations', ${totalVoluntary}),
           updated_at = NOW()
       `),
-      // Write HR3 quarterly data (preserve notified_within_2h if already set)
+      // Write HR3 quarterly data — preserve notified_within_2h if already set (unchanged).
       db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${Number(year)}, ${q}, 3,
@@ -492,14 +508,18 @@ router.post("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
     const results = [];
     for (const e of entries) {
       const year = e.year ?? 2026;
+      // BUG-5 fix: timesheets_due defaults to 1 (not 0) on first INSERT.
+      // On CONFLICT (row already exists) timesheets_due is intentionally NOT updated —
+      // only submitted_by_3rd and submitted_without_errors change.
+      // This prevents any import pathway from ever overwriting a manually set Due value.
+      const due = Math.max(e.timesheets_due || 1, 1);
       const r = await db.execute(sql`
         INSERT INTO hr_ops_timesheet (year, month, client, timesheets_due, submitted_by_3rd, submitted_without_errors, updated_at)
-        VALUES (${year}, ${e.month}, ${e.client}, ${e.timesheets_due || 0}, ${e.submitted_by_3rd || 0}, ${e.submitted_without_errors || 0}, NOW())
+        VALUES (${year}, ${e.month}, ${e.client}, ${due}, ${e.submitted_by_3rd || 0}, ${e.submitted_without_errors || 0}, NOW())
         ON CONFLICT (year, month, client) DO UPDATE SET
-          timesheets_due          = EXCLUDED.timesheets_due,
-          submitted_by_3rd        = EXCLUDED.submitted_by_3rd,
+          submitted_by_3rd         = EXCLUDED.submitted_by_3rd,
           submitted_without_errors = EXCLUDED.submitted_without_errors,
-          updated_at              = NOW()
+          updated_at               = NOW()
         RETURNING *
       `);
       results.push(rows(r)[0]);
