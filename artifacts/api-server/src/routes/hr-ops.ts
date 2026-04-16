@@ -310,11 +310,12 @@ router.get("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), 
 router.post("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const { year = 2026, cohort_size, leadership_count, leadership_names, clients } = req.body as Record<string, unknown>;
+    const yr     = Number(year);
     const lnames = JSON.stringify(leadership_names ?? []);
     const cls    = JSON.stringify(clients ?? []);
     const r = await db.execute(sql`
       INSERT INTO hr_ops_setup (year, cohort_size, leadership_count, leadership_names, clients, updated_at)
-      VALUES (${Number(year)}, ${Number(cohort_size) || 0}, ${Number(leadership_count) || 3}, ${lnames}::jsonb, ${cls}::jsonb, NOW())
+      VALUES (${yr}, ${Number(cohort_size) || 0}, ${Number(leadership_count) || 3}, ${lnames}::jsonb, ${cls}::jsonb, NOW())
       ON CONFLICT (year) DO UPDATE SET
         cohort_size      = EXCLUDED.cohort_size,
         leadership_count = EXCLUDED.leadership_count,
@@ -323,7 +324,24 @@ router.post("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"),
         updated_at       = NOW()
       RETURNING *
     `);
-    res.json(rows(r)[0]);
+    const saved = rows(r)[0] as any;
+
+    // Auto-provision skeleton timesheet rows for all clients × 12 months.
+    // ON CONFLICT DO NOTHING — existing on-time/no-errors data is never overwritten.
+    const clientList = (clients as string[] | undefined) ?? [];
+    if (clientList.length > 0) {
+      for (const client of clientList) {
+        for (let month = 1; month <= 12; month++) {
+          await db.execute(sql`
+            INSERT INTO hr_ops_timesheet (year, month, client, timesheets_due, submitted_by_3rd, submitted_without_errors, updated_at)
+            VALUES (${yr}, ${month}, ${client}, 1, 0, 0, NOW())
+            ON CONFLICT (year, month, client) DO NOTHING
+          `);
+        }
+      }
+    }
+
+    res.json(saved);
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 

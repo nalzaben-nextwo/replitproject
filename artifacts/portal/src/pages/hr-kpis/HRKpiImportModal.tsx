@@ -20,10 +20,17 @@ interface MonthlyRecord {
   file_name: string;
 }
 
+interface TimesheetUpdate {
+  client: string;
+  submitted_by_3rd: number;     // 1 = submitted on time, 0 = late
+  submitted_without_errors: number; // 1 = no errors, 0 = had errors
+}
+
 interface AnalysisResult {
   record: MonthlyRecord;
   detectedMonth: number | null;   // 1–12 auto-detected
   insights: { field: string; value: string; source: string }[];
+  timesheetUpdates: TimesheetUpdate[]; // per-client submission data from Excel
   notes: string[];
   warnings: string[];
 }
@@ -232,6 +239,57 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
     }
   }
 
+  // ── Step 4: Turnover-Clients sheet → per-client timesheet submission data ──
+  // Looks for a sheet whose name contains "client" but NOT "month".
+  // Tries to detect client name, on-time, and no-errors columns.
+  // Values accepted: 1/0, Yes/No, Y/N, TRUE/FALSE, ✓/✗, or any number > 0.
+  const timesheetUpdates: TimesheetUpdate[] = [];
+
+  const clientsSheet = wb.SheetNames.find(s => /client/i.test(s) && !/month/i.test(s));
+  if (clientsSheet) {
+    const csRows = sheetRows(clientsSheet);
+    const hIdx = csRows.findIndex(r =>
+      r.some(c => /client|company|account/i.test(String(c ?? "")))
+    );
+    if (hIdx >= 0) {
+      const header     = csRows[hIdx];
+      const clientCol  = findCol(header, "client", "company", "account");
+      const onTimeCol  = findCol(header, "on time", "submitted by 3rd", "submitted_by", "3rd", "on-time");
+      const accurateCol = findCol(header, "no error", "without error", "accurate", "no_error", "error free");
+
+      function toBinary(val: unknown): number {
+        const s = String(val ?? "").trim().toLowerCase();
+        if (["yes","y","true","1","✓","x"].includes(s)) return 1;
+        const n = Number(val);
+        return !isNaN(n) && n > 0 ? 1 : 0;
+      }
+
+      for (const row of csRows.slice(hIdx + 1)) {
+        if (clientCol < 0) break;
+        const clientName = String(row[clientCol] ?? "").trim();
+        if (!clientName || /total|sum|average/i.test(clientName)) continue;
+        timesheetUpdates.push({
+          client:                  clientName,
+          submitted_by_3rd:        onTimeCol  >= 0 ? toBinary(row[onTimeCol])   : 0,
+          submitted_without_errors: accurateCol >= 0 ? toBinary(row[accurateCol]) : 0,
+        });
+      }
+
+      if (timesheetUpdates.length > 0) {
+        insights.push({ field: "Clients Detected (HR5)", value: `${timesheetUpdates.length} clients`, source: clientsSheet });
+        timesheetUpdates.forEach(t => {
+          insights.push({
+            field: `  └ ${t.client}`,
+            value: `On-Time: ${t.submitted_by_3rd ? "✓" : "✗"} · No Errors: ${t.submitted_without_errors ? "✓" : "✗"}`,
+            source: clientsSheet,
+          });
+        });
+      } else {
+        warnings.push(`Found a "${clientsSheet}" sheet but could not extract client timesheet data — check column headers include "Client", "On Time", and "No Errors".`);
+      }
+    }
+  }
+
   if (!detectedMonth) {
     warnings.push(
       "Could not detect which month this report covers. " +
@@ -242,7 +300,7 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
 
   notes.push(`"Notified Within 2 Hours" (HR3) is not in this report — enter manually in the KPI form after calculating the quarter.`);
 
-  return { record, detectedMonth, insights, notes, warnings };
+  return { record, detectedMonth, insights, timesheetUpdates, notes, warnings };
 }
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
@@ -294,6 +352,7 @@ export function HRKpiImportModal({ year, onClose, onSaved }: Props) {
     if (!result || !month) return;
     setSaving(true);
     try {
+      // 1. Save monthly HC data
       const body = { ...result.record, year, month, file_name: fileName };
       const res = await fetch(`${API}/api/hr-ops/monthly`, {
         method: "POST",
@@ -306,6 +365,25 @@ export function HRKpiImportModal({ year, onClose, onSaved }: Props) {
         setError(d.message ?? "Failed to save");
         return;
       }
+
+      // 2. Save per-client timesheet data if parsed from Excel
+      if (result.timesheetUpdates.length > 0) {
+        const tsEntries = result.timesheetUpdates.map(t => ({
+          year,
+          month,
+          client:                  t.client,
+          timesheets_due:          1,
+          submitted_by_3rd:        t.submitted_by_3rd,
+          submitted_without_errors: t.submitted_without_errors,
+        }));
+        await fetch(`${API}/api/hr-ops/timesheet`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(tsEntries),
+        });
+      }
+
       setSaved(true);
       setTimeout(() => { onSaved(month); }, 1200);
     } finally {
