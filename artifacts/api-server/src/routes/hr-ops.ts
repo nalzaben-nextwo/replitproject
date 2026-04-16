@@ -34,7 +34,8 @@ function calculateKpiScore(
   quarter: number,
   data: Record<string, unknown>,
   setup: { cohort_size: number; leadership_count: number },
-  timesheetRows: Array<{ month: number; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>
+  timesheetRows: Array<{ month: number; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>,
+  hasEntry: boolean = true
 ): number | null {
 
   switch (kpiId) {
@@ -42,7 +43,9 @@ function calculateKpiScore(
     // ── KPI 1: Existing Employee Retention ──
     // Score = actual retention rate (retained / adjusted cohort), capped at [0, 1.0].
     // Status "On Target" when score >= targetRate (Q1=0.97, Q2=0.95, Q3=0.92, Q4=0.90).
+    // Requires an explicit quarterly entry — without one, no data exists for this quarter.
     case 1: {
+      if (!hasEntry) return null;
       const cohort = setup.cohort_size;
       if (!cohort) return null;
       const exclusions  = Number(data["exclusions"] ?? 0);
@@ -105,8 +108,10 @@ function calculateKpiScore(
     // ── KPI 6: Employee Engagement Survey ──
     // Semi-annual: Q2 (H1 survey), Q4 (H2 survey). Q1/Q3 = N/A unless overridden.
     // score = deployed*0.4 + min(response_rate/0.70, 1.0)*0.4 + action_plan*0.2
+    // Requires an explicit quarterly entry — without one the survey hasn't been conducted yet.
     case 6: {
       if (quarter !== 2 && quarter !== 4) return null;
+      if (!hasEntry) return null;
       if (data["na"]) return null;
       const deployed     = data["deployed"]     ? 1 : 0;
       const actionPlan   = data["action_plan"]  ? 1 : 0;
@@ -160,22 +165,32 @@ function calculateKpiScore(
 // viewQuarter: when provided, bounds `ytd` and `ytdTotal` to Q1..viewQuarter only.
 // This prevents future-quarter data from leaking into a prior quarter's YTD display.
 async function buildScorecard(year: number, viewQuarter?: number) {
-  const [setupRows, quarterlyRows, timesheetRows] = await Promise.all([
+  const [setupRows, quarterlyRows, timesheetRows, monthlyRows] = await Promise.all([
     db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`),
     db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`),
     db.execute(sql`SELECT * FROM hr_ops_timesheet WHERE year = ${year} ORDER BY month`),
+    db.execute(sql`SELECT DISTINCT month FROM hr_ops_monthly WHERE year = ${year}`),
   ]);
 
   const setup = (rows(setupRows)[0] as any) ?? { cohort_size: 0, leadership_count: 3, leadership_names: [], clients: [] };
   const quarterly = rows(quarterlyRows) as Array<{ kpi_id: number; quarter: number; data: Record<string, unknown> }>;
   const timesheet = rows(timesheetRows) as Array<{ month: number; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>;
+  const uploadedMonths = (rows(monthlyRows) as Array<{ month: number }>).map(r => Number(r.month));
+
+  // A quarter "has data" when at least one monthly report is uploaded for its months,
+  // or at least one KPI row has been explicitly saved in hr_ops_quarterly for it.
+  const quarterHasData = (q: number): boolean => {
+    const qMonths = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
+    return qMonths.some(m => uploadedMonths.includes(m)) || quarterly.some(d => d.quarter === q);
+  };
 
   const kpiScores = KPI_DEFS.map(kpi => {
     const quarterScores: Record<number, number | null> = {};
     for (const q of [1, 2, 3, 4]) {
-      const entry = quarterly.find(d => d.kpi_id === kpi.id && d.quarter === q);
-      const data  = (entry?.data as Record<string, unknown>) ?? {};
-      quarterScores[q] = calculateKpiScore(kpi.id, q, data, setup, timesheet);
+      const entry    = quarterly.find(d => d.kpi_id === kpi.id && d.quarter === q);
+      const hasEntry = entry !== undefined;
+      const data     = (entry?.data as Record<string, unknown>) ?? {};
+      quarterScores[q] = calculateKpiScore(kpi.id, q, data, setup, timesheet, hasEntry);
     }
 
     // Per-quarter cumulative YTD: average of Q1..Qn with scores explicitly capped at 1.0.
@@ -231,7 +246,9 @@ async function buildScorecard(year: number, viewQuarter?: number) {
     .filter((s): s is number => s !== null);
   const ytdTotal = validWt.length > 0 ? validWt.reduce((a, b) => a + b, 0) / validWt.length : null;
 
-  return { year, setup, kpiScores, weightedTotals, ytdTotal, kpiDefs: KPI_DEFS };
+  const hasData = { q1: quarterHasData(1), q2: quarterHasData(2), q3: quarterHasData(3), q4: quarterHasData(4) };
+
+  return { year, setup, kpiScores, weightedTotals, ytdTotal, kpiDefs: KPI_DEFS, hasData };
 }
 
 // ─── GET /hr-ops/scorecard?year=2026&quarter=1 ───────────────────────────────
@@ -271,8 +288,9 @@ router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
     const weightedTotal = (data.weightedTotals as any)[qKey] as number | null;
     // ytdTotal comes directly from buildScorecard — already bounded to viewQuarter
     const ytdTotal = data.ytdTotal;
+    const hasData  = (data.hasData as any)[qKey] as boolean;
 
-    res.json({ year, quarter, kpis, weightedTotal, ytdTotal, setup: data.setup });
+    res.json({ year, quarter, kpis, weightedTotal, ytdTotal, setup: data.setup, hasData });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to get KPI snapshot" });

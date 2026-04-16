@@ -22,6 +22,7 @@ interface KpiSnapshot {
   weightedTotal: number | null;
   ytdTotal: number | null;
   setup: { cohort_size: number; leadership_count: number };
+  hasData: boolean;
 }
 
 const KPI_META: Record<number, { emoji: string; color: string; desc: string; code: string }> = {
@@ -68,7 +69,7 @@ function ScoreGauge({ pct, color, size = 80 }: { pct: number | null; color: stri
   );
 }
 
-function KpiCard({ kpi }: { kpi: KpiSnapshotItem }) {
+function KpiCard({ kpi, showYtd = true }: { kpi: KpiSnapshotItem; showYtd?: boolean }) {
   const meta = KPI_META[kpi.id] ?? { emoji: "📊", color: "#94a3b8", desc: kpi.name, code: `HR${kpi.id}` };
   const pct = scorePct(kpi.score);
   const tier = healthTier(pct);
@@ -104,7 +105,7 @@ function KpiCard({ kpi }: { kpi: KpiSnapshotItem }) {
           <span className="text-muted-foreground font-bold">Target</span>
           <span className="text-foreground font-bold truncate max-w-[130px] text-right">{kpi.target}</span>
         </div>
-        {ytdPct !== null && (
+        {showYtd && ytdPct !== null && (
           <div className="flex items-center justify-between text-[10px]">
             <span className="text-muted-foreground font-bold">YTD Avg</span>
             <span className="font-bold" style={{ color: healthTier(ytdPct).color }}>{ytdPct}%</span>
@@ -259,6 +260,24 @@ export function HRDashboardHome() {
         <SummaryBadge label="KPI Weight" value="7 KPIs" icon={<AlertTriangle className="w-4 h-4" />} color="#f97316" />
       </div>
 
+      {/* No-data banner when no monthly report uploaded for this quarter */}
+      {!isLoading && data && !data.hasData && (
+        <div className="roblox-card px-6 py-5 border-dashed" style={{ borderColor: "#f59e0b55", background: "#f59e0b08" }}>
+          <div className="flex items-start gap-4">
+            <div className="text-2xl flex-shrink-0">📂</div>
+            <div>
+              <p className="font-black text-sm text-foreground">No data uploaded for Q{quarter} {year}</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Upload the {["January–March", "April–June", "July–September", "October–December"][quarter - 1]} HC Monthly Reports to calculate Q{quarter} scores.
+              </p>
+              <Link href="/hr-kpis">
+                <button className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3">Upload Monthly Report →</button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* KPI grid */}
       {isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
@@ -271,7 +290,7 @@ export function HRDashboardHome() {
             target: "—",
             score: null,
             ytd: null,
-          }))).map(kpi => <KpiCard key={kpi.id} kpi={kpi} />)}
+          }))).map(kpi => <KpiCard key={kpi.id} kpi={kpi} showYtd={data?.hasData ?? true} />)}
         </div>
       )}
 
