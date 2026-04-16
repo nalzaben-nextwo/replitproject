@@ -25,8 +25,9 @@ function rows(r: unknown): unknown[] {
 }
 
 // ─── Score Calculation ────────────────────────────────────────────────────────
-// Returns normalized score: 1.0 = exactly on target, >1.0 = above, <1.0 = below
-// Capped at 1.5. null = no data / N/A.
+// Returns actual-rate score in [0, 1.0]. null = no data / N/A.
+// HR1/HR2: actual retention rate capped at 1.0 (compare to targetRate for status).
+// All other KPIs: natural rate (notified/total, retained/count, etc.).
 
 function calculateKpiScore(
   kpiId: number,
@@ -39,8 +40,8 @@ function calculateKpiScore(
   switch (kpiId) {
 
     // ── KPI 1: Existing Employee Retention ──
-    // Formula: (cohort - exclusions - voluntary_resignations) / (cohort - exclusions)
-    // Quarter-specific targets: Q1=97%, Q2=95%, Q3=92%, Q4=90%
+    // Score = actual retention rate (retained / adjusted cohort), capped at [0, 1.0].
+    // Status "On Target" when score >= targetRate (Q1=0.97, Q2=0.95, Q3=0.92, Q4=0.90).
     case 1: {
       const cohort = setup.cohort_size;
       if (!cohort) return null;
@@ -49,13 +50,12 @@ function calculateKpiScore(
       const adjusted    = cohort - exclusions;
       if (adjusted <= 0) return null;
       const actualRate  = (adjusted - voluntary) / adjusted;
-      const target      = RETENTION_TARGETS_1[quarter] ?? 0.90;
-      return Math.min(actualRate / target, 1.5);
+      return Math.min(Math.max(actualRate, 0), 1.0);
     }
 
     // ── KPI 2: New Employee Retention (Post-Probation) ──
-    // N/A for Q1. Formula: (passed - left) / passed
-    // Quarter targets: Q2=95%, Q3=92%, Q4=90%
+    // Score = actual retention rate (retained / passed), capped at [0, 1.0].
+    // N/A for Q1.
     case 2: {
       if (quarter === 1) return null;
       if (data["na"]) return null;
@@ -63,8 +63,7 @@ function calculateKpiScore(
       if (passed === 0) return null;
       const left        = Number(data["left_after_probation"] ?? 0);
       const actualRate  = (passed - left) / passed;
-      const target      = RETENTION_TARGETS_2[quarter] ?? 0.90;
-      return Math.min(actualRate / target, 1.5);
+      return Math.min(Math.max(actualRate, 0), 1.0);
     }
 
     // ── KPI 3: Resignation Notification SLA ──
@@ -176,21 +175,45 @@ async function buildScorecard(year: number) {
       const data  = (entry?.data as Record<string, unknown>) ?? {};
       quarterScores[q] = calculateKpiScore(kpi.id, q, data, setup, timesheet);
     }
-    const valid = Object.values(quarterScores).filter(s => s !== null) as number[];
-    const ytd   = valid.length > 0 ? valid.reduce((a, b) => a + b, 0) / valid.length : null;
-    return { ...kpi, q1: quarterScores[1], q2: quarterScores[2], q3: quarterScores[3], q4: quarterScores[4], ytd };
+
+    // Per-quarter cumulative YTD: average of Q1..Qn with scores capped at 1.0.
+    // ytdByQuarter[n] = average of all non-null scores in Q1 through Qn.
+    const ytdByQuarter: Record<number, number | null> = {};
+    for (const maxQ of [1, 2, 3, 4]) {
+      const scores = ([1, 2, 3, 4] as const)
+        .filter(q => q <= maxQ)
+        .map(q => quarterScores[q])
+        .filter((s): s is number => s !== null)
+        .map(s => Math.min(s, 1.0));
+      ytdByQuarter[maxQ] = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+    }
+
+    // ytd = cumulative through the last quarter that has actual data
+    const lastDataQ = ([4, 3, 2, 1] as const).find(q => quarterScores[q] !== null) ?? 0;
+    const ytd = lastDataQ > 0 ? ytdByQuarter[lastDataQ] : null;
+
+    return { ...kpi, q1: quarterScores[1], q2: quarterScores[2], q3: quarterScores[3], q4: quarterScores[4], ytd, ytdByQuarter };
   });
 
-  // Weighted total per quarter
+  // Weighted total per quarter — normalized by the sum of active (non-null) KPI weights.
+  // This ensures N/A KPIs don't drag the overall score down.
   const weightedTotals: Record<string, number | null> = {};
   for (const q of [1, 2, 3, 4]) {
     const hasAnyData = kpiScores.some(k => (k as any)[`q${q}`] !== null);
     if (!hasAnyData) { weightedTotals[`q${q}`] = null; continue; }
-    weightedTotals[`q${q}`] = kpiScores.reduce((s, k) => {
-      const score = (k as any)[`q${q}`] ?? 0;
-      return s + score * k.weight;
-    }, 0);
+    let weightedSum = 0;
+    let activeWeight = 0;
+    for (const k of kpiScores) {
+      const score = (k as any)[`q${q}`] as number | null;
+      if (score !== null) {
+        weightedSum  += Math.min(score, 1.0) * k.weight;
+        activeWeight += k.weight;
+      }
+    }
+    weightedTotals[`q${q}`] = activeWeight > 0 ? weightedSum / activeWeight : null;
   }
+
+  // ytdTotal = average of non-null quarterly weighted totals (quarters with any data)
   const validWt  = Object.values(weightedTotals).filter(s => s !== null) as number[];
   const ytdTotal = validWt.length > 0 ? validWt.reduce((a, b) => a + b, 0) / validWt.length : null;
 
@@ -225,12 +248,21 @@ router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
       weight:         k.weight,
       target:         k.target,
       score:          (k as any)[qKey] as number | null,
-      ytd:            k.ytd,
+      ytd:            ((k as any).ytdByQuarter as Record<number, number | null>)[quarter] ?? null,
     }));
 
     const weightedTotal = (data.weightedTotals as any)[qKey] as number | null;
 
-    res.json({ year, quarter, kpis, weightedTotal, ytdTotal: data.ytdTotal, setup: data.setup });
+    // ytdTotal = average of weighted totals for Q1..quarter (only quarters with data)
+    const ytdTotal = (() => {
+      const vals = ([1, 2, 3, 4] as const)
+        .filter(q => q <= quarter)
+        .map(q => (data.weightedTotals as any)[`q${q}`] as number | null)
+        .filter((v): v is number => v !== null);
+      return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    })();
+
+    res.json({ year, quarter, kpis, weightedTotal, ytdTotal, setup: data.setup });
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to get KPI snapshot" });
