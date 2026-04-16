@@ -285,10 +285,16 @@ export async function runMigrations(): Promise<void> {
       new_hires              INTEGER NOT NULL DEFAULT 0,
       resignations           INTEGER NOT NULL DEFAULT 0,
       terminations           INTEGER NOT NULL DEFAULT 0,
+      approved_exclusions    INTEGER NOT NULL DEFAULT 0,
       file_name              TEXT    NOT NULL DEFAULT '',
       updated_at             TIMESTAMP NOT NULL DEFAULT NOW(),
       UNIQUE(year, month)
     )
+  `);
+  // Add approved_exclusions to existing tables that predate this column
+  await db.execute(sql`
+    ALTER TABLE hr_ops_monthly
+      ADD COLUMN IF NOT EXISTS approved_exclusions INTEGER NOT NULL DEFAULT 0
   `);
 
   // Employee KPIs — personal KPI tracker per employee

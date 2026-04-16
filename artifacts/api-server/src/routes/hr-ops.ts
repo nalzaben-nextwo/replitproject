@@ -349,20 +349,21 @@ router.get("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
 router.post("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const { year = 2026, month, cohort_start, cohort_end, voluntary_resignations,
-            probation_leavers, total_departures, new_hires, resignations, terminations, file_name } =
+            probation_leavers, total_departures, new_hires, resignations, terminations,
+            approved_exclusions, file_name } =
       req.body as Record<string, unknown>;
     if (!month) return void res.status(400).json({ message: "month required" });
     const r = await db.execute(sql`
       INSERT INTO hr_ops_monthly
         (year, month, cohort_start, cohort_end, voluntary_resignations, probation_leavers,
-         total_departures, new_hires, resignations, terminations, file_name, updated_at)
+         total_departures, new_hires, resignations, terminations, approved_exclusions, file_name, updated_at)
       VALUES
         (${Number(year)}, ${Number(month)},
          ${Number(cohort_start) || 0}, ${Number(cohort_end) || 0},
          ${Number(voluntary_resignations) || 0}, ${Number(probation_leavers) || 0},
          ${Number(total_departures) || 0}, ${Number(new_hires) || 0},
          ${Number(resignations) || 0}, ${Number(terminations) || 0},
-         ${String(file_name ?? "")}, NOW())
+         ${Number(approved_exclusions) || 0}, ${String(file_name ?? "")}, NOW())
       ON CONFLICT (year, month) DO UPDATE SET
         cohort_start           = EXCLUDED.cohort_start,
         cohort_end             = EXCLUDED.cohort_end,
@@ -372,6 +373,7 @@ router.post("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
         new_hires              = EXCLUDED.new_hires,
         resignations           = EXCLUDED.resignations,
         terminations           = EXCLUDED.terminations,
+        approved_exclusions    = EXCLUDED.approved_exclusions,
         file_name              = EXCLUDED.file_name,
         updated_at             = NOW()
       RETURNING *
@@ -408,9 +410,11 @@ router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER
     const monthData = rows(mr) as Array<Record<string, number | string>>;
     if (monthData.length === 0) return void res.status(404).json({ message: "No monthly data for this quarter" });
 
-    // HR1: sum voluntary_resignations across months; cohort = first month's cohort_start
-    const totalVoluntary  = monthData.reduce((s, m) => s + Number(m.voluntary_resignations ?? 0), 0);
-    const cohortStart     = Number(monthData[0].cohort_start ?? 0);
+    // HR1: sum voluntary_resignations and approved_exclusions across months
+    // cohort = first month's cohort_start
+    const totalVoluntary    = monthData.reduce((s, m) => s + Number(m.voluntary_resignations ?? 0), 0);
+    const totalExclusions   = monthData.reduce((s, m) => s + Number(m.approved_exclusions   ?? 0), 0);
+    const cohortStart       = Number(monthData[0].cohort_start ?? 0);
 
     // HR3: sum resignations across months
     const totalResignations = monthData.reduce((s, m) => s + Number(m.resignations ?? 0), 0);
@@ -430,16 +434,18 @@ router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER
           updated_at  = NOW()
       `),
       // BUG-4 fix: Write HR1 quarterly data via jsonb MERGE, not full replacement.
-      // This preserves manually-entered fields (e.g. exclusions) already in the DB.
-      // Only voluntary_resignations is updated from the monthly aggregate.
-      // On first insert (no existing row) exclusions defaults to 0 — correct starting point.
+      // Both voluntary_resignations and exclusions come from the monthly aggregate sum.
+      // The jsonb merge (||) means any other manually-entered fields are preserved.
+      // On first insert, both values are set from the monthly data.
       db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${Number(year)}, ${q}, 1,
-          jsonb_build_object('voluntary_resignations', ${totalVoluntary}, 'exclusions', 0),
+          jsonb_build_object('voluntary_resignations', ${totalVoluntary}, 'exclusions', ${totalExclusions}),
           NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
-          data       = hr_ops_quarterly.data || jsonb_build_object('voluntary_resignations', ${totalVoluntary}),
+          data       = hr_ops_quarterly.data
+                       || jsonb_build_object('voluntary_resignations', ${totalVoluntary})
+                       || jsonb_build_object('exclusions', ${totalExclusions}),
           updated_at = NOW()
       `),
       // Write HR3 quarterly data — preserve notified_within_2h if already set (unchanged).

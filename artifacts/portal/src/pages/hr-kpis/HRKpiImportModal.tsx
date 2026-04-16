@@ -16,6 +16,7 @@ interface MonthlyRecord {
   new_hires: number;
   resignations: number;
   terminations: number;
+  approved_exclusions: number;
   file_name: string;
 }
 
@@ -49,7 +50,7 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
     month: 0,
     cohort_start: 0, cohort_end: 0,
     voluntary_resignations: 0, probation_leavers: 0, total_departures: 0,
-    new_hires: 0, resignations: 0, terminations: 0,
+    new_hires: 0, resignations: 0, terminations: 0, approved_exclusions: 0,
     file_name: fileName,
   };
 
@@ -102,44 +103,109 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
         detectedMonth = monthIndex(mName);
         record.month  = detectedMonth;
 
-        record.cohort_start           = Number(activeRow[startCol]  ?? 0) || 0;
-        record.cohort_end             = Number(activeRow[endCol]    ?? 0) || 0;
-        record.voluntary_resignations = Number(activeRow[afterCol]  ?? 0) || 0;
-        record.probation_leavers      = Number(activeRow[probCol]   ?? 0) || 0;
-        record.total_departures       = Number(activeRow[totalCol]  ?? 0) || 0;
+        // Cohort / headcount data from the Turnover sheet (these are correct aggregates)
+        record.cohort_start      = Number(activeRow[startCol] ?? 0) || 0;
+        record.cohort_end        = Number(activeRow[endCol]   ?? 0) || 0;
+        record.probation_leavers = Number(activeRow[probCol]  ?? 0) || 0;
+        record.total_departures  = Number(activeRow[totalCol] ?? 0) || 0;
+        // Note: voluntary_resignations and approved_exclusions are set by Step 2 (Termination
+        // sheet, per-row classification). Do NOT derive voluntary_resignations from the
+        // aggregate "left after probation" column here — that column counts ALL post-probation
+        // leavers regardless of reason, which overstates the true voluntary resignation count.
 
-        insights.push({ field: "Detected Month",         value: MONTH_FULL[detectedMonth] ?? String(detectedMonth), source: monthlySheet });
-        insights.push({ field: "Cohort (Start of Month)", value: String(record.cohort_start), source: monthlySheet });
-        insights.push({ field: "Voluntary Resignations (after probation)", value: String(record.voluntary_resignations), source: monthlySheet });
-        insights.push({ field: "Probation Leavers",       value: String(record.probation_leavers), source: monthlySheet + " (context)" });
-        insights.push({ field: "Total Departures",        value: String(record.total_departures),  source: monthlySheet + " (context)" });
+        insights.push({ field: "Detected Month",          value: MONTH_FULL[detectedMonth] ?? String(detectedMonth), source: monthlySheet });
+        insights.push({ field: "Cohort (Start of Month)", value: String(record.cohort_start),    source: monthlySheet });
+        insights.push({ field: "Probation Leavers",        value: String(record.probation_leavers), source: monthlySheet });
+        insights.push({ field: "Total Departures",         value: String(record.total_departures),  source: monthlySheet });
       }
     }
   }
 
-  // ── Step 2: "Termination" sheet → count resignations vs terminations ──
+  // ── Step 2: "Termination" sheet → per-row classification ──────────────────
+  //
+  // Classification rules (applied to every data row in the sheet):
+  //
+  // approved_exclusions — employees excluded from HR1 retention denominator:
+  //   • Probation = "Yes"  (any type — resignation or termination during probation)
+  //   • OR  type = Termination  AND  Reason = "Poor Performance"
+  //   • OR  type = Termination  AND  Reason = "Misconduct"
+  //
+  // voluntary_resignations — true voluntary leavers counted against HR1:
+  //   • type = Resignation
+  //   • AND  Probation = "No"
+  //   • AND  Reason NOT "Client Deactivation"
+  //
+  // hr3_total_resignations — all resignations for HR3 SLA tracking:
+  //   • type = Resignation  (any probation, any reason)
+  //
+  // terminations — head-count of all termination type rows
   const termSheet = wb.SheetNames.find(s => /terminat/i.test(s));
   if (termSheet) {
-    const rows = sheetRows(termSheet);
-    const hIdx = rows.findIndex(r =>
+    const termRows = sheetRows(termSheet);
+    const hIdx = termRows.findIndex(r =>
       r.some(c => /resignation.*termination|termination.*type|^type$/i.test(String(c ?? "")))
     );
     if (hIdx >= 0) {
-      const header  = rows[hIdx];
-      const typeCol = findCol(header, "resignation/termination", "type");
+      const header       = termRows[hIdx];
+      const typeCol      = findCol(header, "resignation/termination", "type");
+      const probationCol = findCol(header, "probation");
+      const reasonCol    = findCol(header, "reason");
 
-      let res = 0, term = 0;
-      for (const row of rows.slice(hIdx + 1)) {
-        const typeVal = String(row[typeCol] ?? "").trim();
+      let approvedExclusions   = 0;
+      let voluntaryResign      = 0;
+      let hr3Resignations      = 0;
+      let termCount            = 0;
+
+      for (const row of termRows.slice(hIdx + 1)) {
+        const typeVal   = String(row[typeCol]      ?? "").trim();
         if (!typeVal) continue;
-        if (/resign/i.test(typeVal))   res++;
-        else if (/terminat/i.test(typeVal)) term++;
+
+        const probVal   = probationCol >= 0 ? String(row[probationCol] ?? "").trim() : "";
+        const reasonVal = reasonCol    >= 0 ? String(row[reasonCol]    ?? "").trim() : "";
+
+        const isResignation       = /resign/i.test(typeVal);
+        const isTermination       = /terminat/i.test(typeVal);
+        const isProbation         = /^yes$/i.test(probVal);
+        const isPoorPerformance   = /poor.*perf/i.test(reasonVal);
+        const isMisconduct        = /misconduct/i.test(reasonVal);
+        const isClientDeactivation = /client.*deactivat/i.test(reasonVal);
+
+        // approved_exclusions
+        if (
+          isProbation ||
+          (isTermination && (isPoorPerformance || isMisconduct))
+        ) {
+          approvedExclusions++;
+        }
+
+        // voluntary_resignations (HR1 numerator impact)
+        if (isResignation && !isProbation && !isClientDeactivation) {
+          voluntaryResign++;
+        }
+
+        // HR3 total (all resignations)
+        if (isResignation) hr3Resignations++;
+
+        // termination head-count
+        if (isTermination) termCount++;
       }
-      record.resignations  = res;
-      record.terminations  = term;
-      if (res + term > 0) {
-        insights.push({ field: "Resignations",  value: String(res),  source: termSheet });
-        insights.push({ field: "Terminations",  value: String(term), source: termSheet + " (context)" });
+
+      record.approved_exclusions  = approvedExclusions;
+      record.voluntary_resignations = voluntaryResign;
+      record.resignations           = hr3Resignations;
+      record.terminations           = termCount;
+
+      if (hr3Resignations + termCount > 0) {
+        insights.push({ field: "Approved Exclusions (HR1)",     value: String(approvedExclusions), source: termSheet });
+        insights.push({ field: "Voluntary Resignations (HR1)",  value: String(voluntaryResign),    source: termSheet });
+        insights.push({ field: "Total Resignations (HR3 SLA)",  value: String(hr3Resignations),    source: termSheet });
+        insights.push({ field: "Terminations",                  value: String(termCount),          source: termSheet });
+        if (probationCol < 0) {
+          warnings.push(`No "Probation" column found in the ${termSheet} sheet — approved_exclusions may be incomplete.`);
+        }
+        if (reasonCol < 0) {
+          warnings.push(`No "Reason" column found in the ${termSheet} sheet — exclusions for Poor Performance / Misconduct cannot be detected.`);
+        }
       }
     }
   }
