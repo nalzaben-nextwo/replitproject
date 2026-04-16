@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Upload, X, CheckCircle, AlertCircle, FileSpreadsheet, Loader2, Info, Calendar, ChevronDown } from "lucide-react";
+import { Upload, X, CheckCircle, AlertCircle, FileSpreadsheet, Loader2, Info, ChevronDown } from "lucide-react";
 import { cn } from "@/lib/utils";
-import * as XLSX from "xlsx";
+import readXlsxFile, { readSheetNames } from "read-excel-file";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -22,22 +22,23 @@ interface MonthlyRecord {
 
 interface TimesheetUpdate {
   client: string;
-  submitted_by_3rd: number;     // 1 = submitted on time, 0 = late
-  submitted_without_errors: number; // 1 = no errors, 0 = had errors
+  submitted_by_3rd: number;
+  submitted_without_errors: number;
 }
 
 interface AnalysisResult {
   record: MonthlyRecord;
-  detectedMonth: number | null;   // 1–12 auto-detected
+  detectedMonth: number | null;
   insights: { field: string; value: string; source: string }[];
-  timesheetUpdates: TimesheetUpdate[]; // per-client submission data from Excel
+  timesheetUpdates: TimesheetUpdate[];
   notes: string[];
   warnings: string[];
 }
 
+type SheetData = Record<string, unknown[][]>;
+
 // ─── Month helpers ────────────────────────────────────────────────────────────
 const MONTH_NAMES_LOWER = ["","january","february","march","april","may","june","july","august","september","october","november","december"];
-const MONTH_LABELS       = ["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 const MONTH_FULL         = ["","January","February","March","April","May","June","July","August","September","October","November","December"];
 
 function monthIndex(name: string): number {
@@ -48,7 +49,7 @@ function monthIndex(name: string): number {
 }
 
 // ─── Core analyser ────────────────────────────────────────────────────────────
-function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
+function analyseWorkbook(sheetNames: string[], sheetData: SheetData, fileName: string): AnalysisResult {
   const insights: AnalysisResult["insights"] = [];
   const notes: string[] = [];
   const warnings: string[] = [];
@@ -62,8 +63,7 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
   };
 
   function sheetRows(name: string): unknown[][] {
-    const ws = wb.Sheets[name];
-    return ws ? (XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" }) as unknown[][]) : [];
+    return sheetData[name] ?? [];
   }
 
   function findCol(header: unknown[], ...keywords: string[]): number {
@@ -73,7 +73,7 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
   }
 
   // ── Step 1: "Turnover-month for clients" → detect active month + HR1 data ──
-  const monthlySheet = wb.SheetNames.find(s => /turnover.*month|month.*client/i.test(s));
+  const monthlySheet = sheetNames.find(s => /turnover.*month|month.*client/i.test(s));
   let detectedMonth: number | null = null;
 
   if (monthlySheet) {
@@ -84,11 +84,8 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
       const startCol  = findCol(header, "start of month", "employees start");
       const endCol    = findCol(header, "end of month", "employees end");
       const probCol   = findCol(header, "left (probation)", "left probation");
-      const afterCol  = findCol(header, "left (after probation)", "after probation");
       const totalCol  = findCol(header, "total employees left", "total left");
 
-      // Find the MOST RECENT month with actual departure data
-      // Fallback: first month with any headcount data
       let bestRow: unknown[] | null = null;
       let fallbackRow: unknown[] | null = null;
 
@@ -101,7 +98,7 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
         const total = Number(row[totalCol]  ?? 0) || 0;
 
         if (start > 0 && !fallbackRow) fallbackRow = row;
-        if (start > 0 && total > 0) bestRow = row; // last one with full data wins
+        if (start > 0 && total > 0) bestRow = row;
       }
 
       const activeRow = bestRow ?? fallbackRow;
@@ -110,15 +107,10 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
         detectedMonth = monthIndex(mName);
         record.month  = detectedMonth;
 
-        // Cohort / headcount data from the Turnover sheet (these are correct aggregates)
         record.cohort_start      = Number(activeRow[startCol] ?? 0) || 0;
         record.cohort_end        = Number(activeRow[endCol]   ?? 0) || 0;
         record.probation_leavers = Number(activeRow[probCol]  ?? 0) || 0;
         record.total_departures  = Number(activeRow[totalCol] ?? 0) || 0;
-        // Note: voluntary_resignations and approved_exclusions are set by Step 2 (Termination
-        // sheet, per-row classification). Do NOT derive voluntary_resignations from the
-        // aggregate "left after probation" column here — that column counts ALL post-probation
-        // leavers regardless of reason, which overstates the true voluntary resignation count.
 
         insights.push({ field: "Detected Month",          value: MONTH_FULL[detectedMonth] ?? String(detectedMonth), source: monthlySheet });
         insights.push({ field: "Cohort (Start of Month)", value: String(record.cohort_start),    source: monthlySheet });
@@ -129,24 +121,7 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
   }
 
   // ── Step 2: "Termination" sheet → per-row classification ──────────────────
-  //
-  // Classification rules (applied to every data row in the sheet):
-  //
-  // approved_exclusions — employees excluded from HR1 retention denominator:
-  //   • Probation = "Yes"  (any type — resignation or termination during probation)
-  //   • OR  type = Termination  AND  Reason = "Poor Performance"
-  //   • OR  type = Termination  AND  Reason = "Misconduct"
-  //
-  // voluntary_resignations — true voluntary leavers counted against HR1:
-  //   • type = Resignation
-  //   • AND  Probation = "No"
-  //   • AND  Reason NOT "Client Deactivation"
-  //
-  // hr3_total_resignations — all resignations for HR3 SLA tracking:
-  //   • type = Resignation  (any probation, any reason)
-  //
-  // terminations — head-count of all termination type rows
-  const termSheet = wb.SheetNames.find(s => /terminat/i.test(s));
+  const termSheet = sheetNames.find(s => /terminat/i.test(s));
   if (termSheet) {
     const termRows = sheetRows(termSheet);
     const hIdx = termRows.findIndex(r =>
@@ -177,7 +152,6 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
         const isMisconduct        = /misconduct/i.test(reasonVal);
         const isClientDeactivation = /client.*deactivat/i.test(reasonVal);
 
-        // approved_exclusions
         if (
           isProbation ||
           (isTermination && (isPoorPerformance || isMisconduct))
@@ -185,15 +159,11 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
           approvedExclusions++;
         }
 
-        // voluntary_resignations (HR1 numerator impact)
         if (isResignation && !isProbation && !isClientDeactivation) {
           voluntaryResign++;
         }
 
-        // HR3 total (all resignations)
         if (isResignation) hr3Resignations++;
-
-        // termination head-count
         if (isTermination) termCount++;
       }
 
@@ -218,7 +188,7 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
   }
 
   // ── Step 3: "New Hires" sheet ──
-  const newHiresSheet = wb.SheetNames.find(s => /new.*hire/i.test(s));
+  const newHiresSheet = sheetNames.find(s => /new.*hire/i.test(s));
   if (newHiresSheet && detectedMonth) {
     const rows = sheetRows(newHiresSheet);
     const hIdx = rows.findIndex(r => r.some(c => /new hire/i.test(String(c ?? ""))));
@@ -240,12 +210,9 @@ function analyseWorkbook(wb: XLSX.WorkBook, fileName: string): AnalysisResult {
   }
 
   // ── Step 4: Turnover-Clients sheet → per-client timesheet submission data ──
-  // Looks for a sheet whose name contains "client" but NOT "month".
-  // Tries to detect client name, on-time, and no-errors columns.
-  // Values accepted: 1/0, Yes/No, Y/N, TRUE/FALSE, ✓/✗, or any number > 0.
   const timesheetUpdates: TimesheetUpdate[] = [];
 
-  const clientsSheet = wb.SheetNames.find(s => /client/i.test(s) && !/month/i.test(s));
+  const clientsSheet = sheetNames.find(s => /client/i.test(s) && !/month/i.test(s));
   if (clientsSheet) {
     const csRows = sheetRows(clientsSheet);
     const hIdx = csRows.findIndex(r =>
@@ -318,7 +285,6 @@ export function HRKpiImportModal({ year, onClose, onSaved }: Props) {
   const [error,     setError]     = useState<string | null>(null);
   const [saving,    setSaving]    = useState(false);
   const [saved,     setSaved]     = useState(false);
-  // Selected month — initially from auto-detection, user can override
   const [month,     setMonth]     = useState<number>(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -329,9 +295,15 @@ export function HRKpiImportModal({ year, onClose, onSaved }: Props) {
     setFileName(file.name);
     setAnalysing(true);
     try {
-      const buf = await file.arrayBuffer();
-      const wb  = XLSX.read(buf, { type: "array" });
-      const res = analyseWorkbook(wb, file.name);
+      const sheetNames = await readSheetNames(file);
+      const sheetData: SheetData = {};
+      for (const name of sheetNames) {
+        const rows = await readXlsxFile(file, { sheet: name });
+        sheetData[name] = rows.map(row =>
+          row.map(cell => (cell === null ? "" : cell))
+        );
+      }
+      const res = analyseWorkbook(sheetNames, sheetData, file.name);
       setResult(res);
       if (res.detectedMonth) setMonth(res.detectedMonth);
     } catch (err: unknown) {
@@ -352,7 +324,6 @@ export function HRKpiImportModal({ year, onClose, onSaved }: Props) {
     if (!result || !month) return;
     setSaving(true);
     try {
-      // 1. Save monthly HC data
       const body = { ...result.record, year, month, file_name: fileName };
       const res = await fetch(`${API}/api/hr-ops/monthly`, {
         method: "POST",
@@ -366,7 +337,6 @@ export function HRKpiImportModal({ year, onClose, onSaved }: Props) {
         return;
       }
 
-      // 2. Save per-client timesheet data if parsed from Excel
       if (result.timesheetUpdates.length > 0) {
         const tsEntries = result.timesheetUpdates.map(t => ({
           year,
@@ -453,7 +423,7 @@ export function HRKpiImportModal({ year, onClose, onSaved }: Props) {
             </div>
           )}
 
-          {/* Month selector (shown after file is loaded) */}
+          {/* Month selector */}
           {result && (
             <div className="space-y-1.5">
               <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">

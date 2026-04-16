@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from "react";
-import { Upload, X, CheckCircle, AlertCircle, FileSpreadsheet, Loader2, Info, Plus } from "lucide-react";
+import { X, CheckCircle, AlertCircle, FileSpreadsheet, Loader2, Info, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
-import * as XLSX from "xlsx";
+import readXlsxFile, { readSheetNames } from "read-excel-file";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -28,6 +28,8 @@ interface AnalysisResult {
   warnings: string[];
   skipped: number;
 }
+
+type SheetData = Record<string, unknown[][]>;
 
 // ─── Column detection helpers ─────────────────────────────────────────────────
 function findCol(header: unknown[], ...keywords: string[]): number {
@@ -84,14 +86,13 @@ function parseStatusText(raw: string): string {
 }
 
 // ─── Core analyser ────────────────────────────────────────────────────────────
-function analyseWorkbook(wb: XLSX.WorkBook): AnalysisResult {
+function analyseWorkbook(sheetNames: string[], sheetData: SheetData): AnalysisResult {
   const warnings: string[] = [];
   let skipped = 0;
   const allKpis: ParsedKpi[] = [];
 
-  for (const sheetName of wb.SheetNames) {
-    const ws = wb.Sheets[sheetName];
-    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" }) as unknown[][];
+  for (const sheetName of sheetNames) {
+    const rows = sheetData[sheetName] ?? [];
     if (rows.length < 2) continue;
 
     // Find header row — must have at least 2 recognized KPI-related keywords
@@ -227,9 +228,15 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
     setFileName(file.name);
     setAnalysing(true);
     try {
-      const buf = await file.arrayBuffer();
-      const wb  = XLSX.read(buf, { type: "array" });
-      setResult(analyseWorkbook(wb));
+      const sheetNames = await readSheetNames(file);
+      const sheetData: SheetData = {};
+      for (const name of sheetNames) {
+        const rows = await readXlsxFile(file, { sheet: name });
+        sheetData[name] = rows.map(row =>
+          row.map(cell => (cell === null ? "" : cell))
+        );
+      }
+      setResult(analyseWorkbook(sheetNames, sheetData));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to read file");
     } finally {
