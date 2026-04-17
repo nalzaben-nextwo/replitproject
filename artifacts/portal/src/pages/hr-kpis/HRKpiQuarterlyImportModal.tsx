@@ -312,13 +312,15 @@ function FldNum({ label, val, onChange }: {
 interface Props { year: number; onClose: () => void; onSaved: (quarter: number) => void; }
 
 export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
-  const [dragging,  setDragging]  = useState(false);
-  const [analysing, setAnalysing] = useState(false);
-  const [parsed,    setParsed]    = useState<ParsedData | null>(null);
-  const [fileName,  setFileName]  = useState("");
-  const [error,     setError]     = useState<string | null>(null);
-  const [saving,    setSaving]    = useState(false);
-  const [saved,     setSaved]     = useState(false);
+  const [dragging,    setDragging]    = useState(false);
+  const [analysing,   setAnalysing]   = useState(false);
+  const [parsed,      setParsed]      = useState<ParsedData | null>(null);
+  const [fileName,    setFileName]    = useState("");
+  const [parseError,  setParseError]  = useState<string | null>(null);
+  const [parseOk,     setParseOk]     = useState<string | null>(null);
+  const [saveError,   setSaveError]   = useState<string | null>(null);
+  const [saving,      setSaving]      = useState(false);
+  const [saved,       setSaved]       = useState(false);
   const [quarter,   setQuarter]   = useState<1|2|3|4>(1);
   const [cohortEdit, setCohortEdit] = useState<string>("");
   const [qVals, setQVals]         = useState<QuarterValues>({
@@ -330,7 +332,8 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const handleFile = useCallback(async (file: File) => {
-    setError(null); setParsed(null); setSaved(false); setFileName(file.name);
+    setParseError(null); setParseOk(null); setSaveError(null);
+    setParsed(null); setSaved(false); setFileName(file.name);
     setAnalysing(true);
     try {
       const sheetNames = await readSheetNames(file);
@@ -345,10 +348,11 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
       setQuarter(q);
       setQVals(result.quarters[q]);
       setCohortEdit(result.cohort_size != null ? String(result.cohort_size) : "");
+      setParseOk(`Successfully parsed Q${q} ${year} — review values below`);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to read file");
+      setParseError(err instanceof Error ? err.message : "Failed to read file");
     } finally { setAnalysing(false); }
-  }, []);
+  }, [year]);
 
   function changeQuarter(q: 1|2|3|4) {
     setQuarter(q);
@@ -367,7 +371,7 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
 
   async function save() {
     if (!parsed) return;
-    setSaving(true); setError(null);
+    setSaving(true); setSaveError(null);
     try {
       const body = {
         year,
@@ -389,7 +393,7 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (!res.ok) { const d = await res.json(); setError(d.message ?? "Failed to save"); return; }
+      if (!res.ok) { const d = await res.json(); setSaveError(d.message ?? "Failed to save"); return; }
       setSaved(true);
       setTimeout(() => onSaved(quarter), 1200);
     } finally { setSaving(false); }
@@ -437,7 +441,7 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
                 <Loader2 className="w-9 h-9 text-primary animate-spin" />
                 <p className="text-sm font-bold text-foreground">Reading {fileName}…</p>
               </div>
-            ) : fileName && !error ? (
+            ) : fileName && !parseError ? (
               <div className="flex flex-col items-center gap-2">
                 <FileSpreadsheet className="w-8 h-8 text-emerald-400" />
                 <p className="text-sm font-bold text-foreground">{fileName}</p>
@@ -456,10 +460,17 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
               onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = ""; }} />
           </div>
 
-          {error && (
+          {parseError && (
             <div className="flex items-start gap-2 text-destructive bg-destructive/10 border border-destructive/30 rounded-xl px-4 py-3">
               <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-              <p className="text-sm font-medium">{error}</p>
+              <p className="text-sm font-medium">{parseError}</p>
+            </div>
+          )}
+
+          {parseOk && !parseError && (
+            <div className="flex items-center gap-2 text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-3">
+              <CheckCircle className="w-4 h-4 flex-shrink-0" />
+              <p className="text-sm font-black">{parseOk}</p>
             </div>
           )}
 
@@ -674,26 +685,34 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
                 </p>
               </div>
 
-              {saved && (
-                <div className="flex items-center gap-2 text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 rounded-xl px-4 py-3">
-                  <CheckCircle className="w-4 h-4" />
-                  <p className="text-sm font-black">Q{quarter} {year} saved — scorecard updated.</p>
-                </div>
-              )}
             </>
           )}
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-border flex-shrink-0">
-          <button onClick={onClose} className="roblox-btn text-sm">{saved ? "Close" : "Cancel"}</button>
-          {!saved && parsed && (
-            <button onClick={save} disabled={saving || analysing}
-              className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed">
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-              {saving ? "Saving…" : `Save Q${quarter} ${year}`}
-            </button>
+        <div className="border-t border-border flex-shrink-0">
+          {saveError && (
+            <div className="flex items-start gap-2 text-destructive bg-destructive/10 px-6 py-3 border-b border-destructive/20">
+              <AlertCircle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+              <p className="text-sm font-medium">{saveError}</p>
+            </div>
           )}
+          {saved && (
+            <div className="flex items-center gap-2 text-emerald-400 bg-emerald-500/10 px-6 py-3 border-b border-emerald-500/20">
+              <CheckCircle className="w-4 h-4 flex-shrink-0" />
+              <p className="text-sm font-black">Q{quarter} {year} saved — scorecard updated.</p>
+            </div>
+          )}
+          <div className="flex items-center justify-end gap-3 px-6 py-4">
+            <button onClick={onClose} className="roblox-btn text-sm">{saved ? "Close" : "Cancel"}</button>
+            {!saved && parsed && (
+              <button onClick={save} disabled={saving || analysing}
+                className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed">
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                {saving ? "Saving…" : `Save Q${quarter} ${year}`}
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

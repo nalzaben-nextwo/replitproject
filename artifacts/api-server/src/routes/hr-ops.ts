@@ -585,12 +585,12 @@ router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", 
       tasks.push(db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${yr}, ${q}, 1,
-          jsonb_build_object('voluntary_resignations', ${vr}, 'exclusions', ${ex}),
+          jsonb_build_object('voluntary_resignations', ${vr}::numeric, 'exclusions', ${ex}::numeric),
           NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
           data = hr_ops_quarterly.data
-                 || jsonb_build_object('voluntary_resignations', ${vr})
-                 || jsonb_build_object('exclusions', ${ex}),
+                 || jsonb_build_object('voluntary_resignations', ${vr}::numeric)
+                 || jsonb_build_object('exclusions', ${ex}::numeric),
           updated_at = NOW()
       `));
     }
@@ -602,12 +602,12 @@ router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", 
       tasks.push(db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${yr}, ${q}, 2,
-          jsonb_build_object('passed_probation', ${pp}, 'left_after_probation', ${la}),
+          jsonb_build_object('passed_probation', ${pp}::numeric, 'left_after_probation', ${la}::numeric),
           NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
           data = hr_ops_quarterly.data
-                 || jsonb_build_object('passed_probation', ${pp})
-                 || jsonb_build_object('left_after_probation', ${la}),
+                 || jsonb_build_object('passed_probation', ${pp}::numeric)
+                 || jsonb_build_object('left_after_probation', ${la}::numeric),
           updated_at = NOW()
       `));
     }
@@ -619,12 +619,12 @@ router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", 
       tasks.push(db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${yr}, ${q}, 3,
-          jsonb_build_object('total_resignations', ${tr}, 'notified_within_2h', ${nw}),
+          jsonb_build_object('total_resignations', ${tr}::numeric, 'notified_within_2h', ${nw}::numeric),
           NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
           data = hr_ops_quarterly.data
-                 || jsonb_build_object('total_resignations', ${tr})
-                 || jsonb_build_object('notified_within_2h', ${nw}),
+                 || jsonb_build_object('total_resignations', ${tr}::numeric)
+                 || jsonb_build_object('notified_within_2h', ${nw}::numeric),
           updated_at = NOW()
       `));
     }
@@ -635,11 +635,11 @@ router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", 
       tasks.push(db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${yr}, ${q}, 4,
-          jsonb_build_object('leaders_retained', ${lr}),
+          jsonb_build_object('leaders_retained', ${lr}::numeric),
           NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
           data = hr_ops_quarterly.data
-                 || jsonb_build_object('leaders_retained', ${lr}),
+                 || jsonb_build_object('leaders_retained', ${lr}::numeric),
           updated_at = NOW()
       `));
     }
@@ -650,11 +650,11 @@ router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", 
       tasks.push(db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${yr}, ${q}, 7,
-          jsonb_build_object('documented_processes', ${dp}),
+          jsonb_build_object('documented_processes', ${dp}::numeric),
           NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
           data = hr_ops_quarterly.data
-                 || jsonb_build_object('documented_processes', ${dp}),
+                 || jsonb_build_object('documented_processes', ${dp}::numeric),
           updated_at = NOW()
       `));
     }
