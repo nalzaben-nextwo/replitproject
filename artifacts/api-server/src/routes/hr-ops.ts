@@ -543,6 +543,106 @@ router.delete("/hr-ops/timesheet-client", requireAuth, requireRole("SUPER_ADMIN"
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
+// ─── Quarterly Import from KPI Tracker Excel ──────────────────────────────────
+// Accepts all structured KPI data for one quarter at once.
+// Unlike the monthly-upload path this also updates timesheets_due.
+router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year = 2026, quarter, cohort_size, hr1, hr7, timesheets } =
+      req.body as {
+        year?: number; quarter: number; cohort_size?: number;
+        hr1?: { voluntary_resignations: number; exclusions: number };
+        hr7?: { documented_processes: number };
+        timesheets?: Array<{ client: string; month: number; due: number; on_time: number; no_errors: number }>;
+      };
+    if (!quarter) return void res.status(400).json({ message: "quarter required" });
+
+    const yr = Number(year);
+    const q  = Number(quarter);
+    const qMonths = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
+
+    const tasks: Promise<unknown>[] = [];
+
+    // Update cohort_size without touching leadership_names / clients
+    if (cohort_size != null) {
+      const cs = Number(cohort_size);
+      tasks.push(db.execute(sql`
+        INSERT INTO hr_ops_setup (year, cohort_size, leadership_count, leadership_names, clients, updated_at)
+        VALUES (${yr}, ${cs}, 3, '[]'::jsonb, '[]'::jsonb, NOW())
+        ON CONFLICT (year) DO UPDATE SET
+          cohort_size = EXCLUDED.cohort_size,
+          updated_at  = NOW()
+      `));
+    }
+
+    // Upsert HR1 quarterly data
+    if (hr1) {
+      const vr = Number(hr1.voluntary_resignations ?? 0);
+      const ex = Number(hr1.exclusions ?? 0);
+      tasks.push(db.execute(sql`
+        INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
+        VALUES (${yr}, ${q}, 1,
+          jsonb_build_object('voluntary_resignations', ${vr}, 'exclusions', ${ex}),
+          NOW())
+        ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
+          data = hr_ops_quarterly.data
+                 || jsonb_build_object('voluntary_resignations', ${vr})
+                 || jsonb_build_object('exclusions', ${ex}),
+          updated_at = NOW()
+      `));
+    }
+
+    // Upsert HR7 quarterly data
+    if (hr7) {
+      const dp = Number(hr7.documented_processes ?? 0);
+      tasks.push(db.execute(sql`
+        INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
+        VALUES (${yr}, ${q}, 7,
+          jsonb_build_object('documented_processes', ${dp}),
+          NOW())
+        ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
+          data = hr_ops_quarterly.data
+                 || jsonb_build_object('documented_processes', ${dp}),
+          updated_at = NOW()
+      `));
+    }
+
+    // Sentinel monthly records — mark the quarter as having data so scorecards render.
+    // ON CONFLICT DO NOTHING so we never clobber real monthly data.
+    const cs0 = cohort_size != null ? Number(cohort_size) : 0;
+    for (const m of qMonths) {
+      tasks.push(db.execute(sql`
+        INSERT INTO hr_ops_monthly
+          (year, month, cohort_start, cohort_end, voluntary_resignations, probation_leavers,
+           total_departures, new_hires, resignations, terminations, approved_exclusions, file_name, updated_at)
+        VALUES (${yr}, ${m}, ${cs0}, 0, 0, 0, 0, 0, 0, 0, 0, 'KPI Tracker Import', NOW())
+        ON CONFLICT (year, month) DO NOTHING
+      `));
+    }
+
+    await Promise.all(tasks);
+
+    // Timesheets — full upsert including timesheets_due (unlike the monthly import path)
+    if (Array.isArray(timesheets)) {
+      for (const t of timesheets) {
+        await db.execute(sql`
+          INSERT INTO hr_ops_timesheet
+            (year, month, client, timesheets_due, submitted_by_3rd, submitted_without_errors, updated_at)
+          VALUES (${yr}, ${Number(t.month)}, ${String(t.client)}, ${Number(t.due)},
+                  ${Number(t.on_time)}, ${Number(t.no_errors)}, NOW())
+          ON CONFLICT (year, month, client) DO UPDATE SET
+            timesheets_due           = EXCLUDED.timesheets_due,
+            submitted_by_3rd         = EXCLUDED.submitted_by_3rd,
+            submitted_without_errors = EXCLUDED.submitted_without_errors,
+            updated_at               = NOW()
+        `);
+      }
+    }
+
+    res.json({ ok: true, year: yr, quarter: q });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed quarterly import" }); }
+});
+
 router.post("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const entries = req.body as Array<{ year?: number; month: number; client: string; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>;

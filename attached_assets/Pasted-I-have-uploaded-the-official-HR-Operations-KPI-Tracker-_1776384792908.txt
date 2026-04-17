@@ -1,0 +1,80 @@
+I have uploaded the official HR Operations KPI Tracker Excel. Please update the entire app to match its exact data and structure. Here is everything extracted from the Excel:
+
+=== SETUP — UPDATE THESE VALUES ===
+- Opening Cohort Size: 178 (non-affiliate client employees only — NOT 273 which includes all staff)
+- Leadership Count: 3
+- Leadership Names: Linda Hdeib (HR Manager), Anas Flaifel (HR Business Manager), Khaled Bin Eshaq (Business Development Manager)
+- Active Clients for HR5 Timesheets: ELM, TCC, Cloud Solutions (CS), Tahaluf
+
+=== HR1 — EXISTING EMPLOYEE RETENTION ===
+Cohort is CUMULATIVE from Jan 1. Values per quarter:
+- Q1: Voluntary Resignations = 6, Approved Exclusions = 4
+  → Adjusted cohort = 178-4 = 174, Score = 168/174 = 96.55%
+- Q2: Voluntary Resignations = 0, Approved Exclusions = 0 → Score = 100%
+- Q3: Voluntary Resignations = 0, Approved Exclusions = 0 → Score = 100%
+- Q4: Voluntary Resignations = 0, Approved Exclusions = 0 → Score = 100%
+
+=== HR5 — TIMESHEET SUBMISSION TO FINANCE ===
+4 clients with monthly data. Formula: (OnTime/Due)×0.7 + (NoErrors/Due)×0.3
+
+January totals (all clients combined):
+- Due = 22 (ELM=10, TCC=4, CS=1, Tahaluf=7)
+- Submitted on time = 8 (ELM=4, TCC=4, CS=0, Tahaluf=0)
+- No errors = 21 (ELM=10, TCC=4, CS=1, Tahaluf=6)
+- Monthly score = (8/22)×0.7 + (21/22)×0.3 = 54.09%
+
+February totals:
+- Due = 22 (ELM=10, TCC=4, CS=1, Tahaluf=7)
+- Submitted on time = 5 (ELM=1, TCC=4, CS=0, Tahaluf=0)
+- No errors = 21 (ELM=9, TCC=4, CS=1, Tahaluf=7)
+- Monthly score = (5/22)×0.7 + (21/22)×0.3 = 44.55%
+
+March totals:
+- Due = 21 (ELM=10, TCC=4, CS=1, Tahaluf=6)
+- Submitted on time = 11 (ELM=0, TCC=4, CS=1, Tahaluf=6)
+- No errors = 21 (ELM=10, TCC=4, CS=1, Tahaluf=6)
+- Monthly score = (11/21)×0.7 + (21/21)×0.3 = 66.67%
+
+Q1 HR5 = average of 3 months = (54.09 + 44.55 + 66.67) / 3 = 55.10%
+
+Per-client timesheet rows to save in the database:
+ELM: Jan(Due=10,OnTime=4,NoErr=10), Feb(Due=10,OnTime=1,NoErr=9), Mar(Due=10,OnTime=0,NoErr=10)
+TCC: Jan(Due=4,OnTime=4,NoErr=4), Feb(Due=4,OnTime=4,NoErr=4), Mar(Due=4,OnTime=4,NoErr=4)
+CS: Jan(Due=1,OnTime=0,NoErr=1), Feb(Due=1,OnTime=0,NoErr=1), Mar(Due=1,OnTime=1,NoErr=1)
+Tahaluf: Jan(Due=7,OnTime=0,NoErr=6), Feb(Due=7,OnTime=0,NoErr=7), Mar(Due=6,OnTime=6,NoErr=6)
+
+=== HR7 — HR PROCESS DOC & AUDIT COMPLIANCE ===
+- Q1: 2 documents completed (target = 5 by end Q1)
+- Q1 Score = 2/5 = 40%
+(Previous value of 3 docs / 60% was wrong — correct is 2 docs / 40%)
+
+=== QUARTERLY IMPORT FEATURE — THIS IS THE MAIN REQUEST ===
+Currently the app only imports monthly HC reports one month at a time. 
+
+Please build a QUARTERLY IMPORT feature that works like this:
+
+1. User uploads this KPI Tracker Excel file (the one I just uploaded — with sheets: Data Entry, Scorecard, KPI1, KPI5, Engine)
+
+2. The app reads ALL data for a quarter at once from these sheets:
+   - Data Entry sheet: reads HR1 (rows 9-10), HR2 (rows 14-15), HR3 (rows 19-20), HR4 (row 24), HR7 (rows 50-54) per quarter column (Q1=col C, Q2=col D, Q3=col E, Q4=col F)
+   - KPI5 sheet: reads all monthly timesheet rows for all 4 clients (ELM, TCC, CS, Tahaluf) — columns B-F, rows grouped by month
+   - Engine sheet: reads the calculated scores from rows 4-10 as a verification check
+
+3. After reading, show a review screen with all extracted values per quarter
+
+4. User selects which quarter to import (Q1 / Q2 / Q3 / Q4)
+
+5. On confirm → saves all values to the correct quarter in the database and recalculates KPI scores
+
+This replaces the need to upload 3 separate monthly files. One Excel upload = entire quarter updated.
+
+=== AFTER ALL UPDATES, EXPECTED Q1 DASHBOARD ===
+- Cohort Size shown: 178
+- HR1: 96.6% (At Risk — below 97% target)
+- HR2: N/A
+- HR3: N/A (no data in Excel for this)
+- HR4: N/A (no data in Excel for this)
+- HR5: 55.1% (Critical)
+- HR6: N/A
+- HR7: 40% (Critical)
+- Overall Q1: ~73.6%

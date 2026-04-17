@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { Loader2, Save, ChevronDown, ChevronUp, Info, FileUp, Trash2, CheckCircle, Calculator } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HRKpiImportModal } from "./HRKpiImportModal";
+import { HRKpiQuarterlyImportModal } from "./HRKpiQuarterlyImportModal";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -426,7 +427,8 @@ export function HRKpiPage() {
   const [monthly,   setMonthly]   = useState<MonthlyRow[]>([]);
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupSaved, setSetupSaved] = useState(false);
-  const [showImport, setShowImport] = useState(false);
+  const [showImport,          setShowImport]          = useState(false);
+  const [showQuarterlyImport, setShowQuarterlyImport] = useState(false);
   const [calcBusy,  setCalcBusy]  = useState<number | null>(null);
   const [calcMsg,   setCalcMsg]   = useState<{ q: number; ok: boolean; text: string } | null>(null);
 
@@ -498,13 +500,16 @@ export function HRKpiPage() {
 
   async function handleImportSaved(savedMonth: number) {
     setShowImport(false);
-    await load(); // refresh monthly list first
-    // Auto-calculate the quarter this month belongs to so KPI Data Entry + Setup update immediately
+    await load();
     const q = Math.ceil(savedMonth / 3);
     const ok = await runCalculateQuarter(q, true);
-    if (ok) {
-      await load(); // reload everything (quarterly + setup) after calculation
-    }
+    if (ok) { await load(); }
+  }
+
+  async function handleQuarterlyImportSaved(savedQuarter: number) {
+    setShowQuarterlyImport(false);
+    setQuarter(savedQuarter as 1|2|3|4);
+    await load();
   }
 
   async function calculateQuarter(q: number) {
@@ -554,6 +559,13 @@ export function HRKpiPage() {
           onSaved={handleImportSaved}
         />
       )}
+      {showQuarterlyImport && (
+        <HRKpiQuarterlyImportModal
+          year={year}
+          onClose={() => setShowQuarterlyImport(false)}
+          onSaved={handleQuarterlyImportSaved}
+        />
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -571,10 +583,16 @@ export function HRKpiPage() {
             )}>Q{q}</button>
           ))}
           <button
+            onClick={() => setShowQuarterlyImport(true)}
+            className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold border transition-all bg-primary/10 text-primary border-primary/40 hover:bg-primary/20"
+          >
+            <FileUp className="w-3.5 h-3.5" /> Import KPI Tracker
+          </button>
+          <button
             onClick={() => setShowImport(true)}
             className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold border transition-all bg-card text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
           >
-            <FileUp className="w-3.5 h-3.5" /> Import Excel
+            <FileUp className="w-3.5 h-3.5" /> Monthly HC Report
           </button>
         </div>
       </div>
@@ -584,7 +602,7 @@ export function HRKpiPage() {
         <Info className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-blue-300/80 leading-relaxed">
           {tab === "monthly"
-            ? <>Upload monthly HC reports one at a time — each upload <strong>automatically updates</strong> KPI Data Entry (HR1 & HR3) and Setup (cohort size) for that quarter. Upload all 3 months, then use <strong>Recalculate</strong> to re-aggregate if needed.</>
+            ? <><strong>Import KPI Tracker</strong> uploads the whole quarter at once (HR1, HR5, HR7 + cohort). <strong>Monthly HC Report</strong> imports a single month and auto-calculates HR1 & HR3 from individual Termination/New Hire sheets.</>
             : tab === "kpis"
               ? <>Enter or review KPI data for <strong>Q{quarter} {year}</strong>. HR1 and HR3 are auto-filled from monthly uploads. Scores recalculate automatically after saving.</>
               : tab === "setup"
