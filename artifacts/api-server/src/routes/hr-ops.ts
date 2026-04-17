@@ -548,10 +548,13 @@ router.delete("/hr-ops/timesheet-client", requireAuth, requireRole("SUPER_ADMIN"
 // Unlike the monthly-upload path this also updates timesheets_due.
 router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
-    const { year = 2026, quarter, cohort_size, hr1, hr7, timesheets } =
+    const { year = 2026, quarter, cohort_size, hr1, hr2, hr3, hr4, hr7, timesheets } =
       req.body as {
         year?: number; quarter: number; cohort_size?: number;
         hr1?: { voluntary_resignations: number; exclusions: number };
+        hr2?: { passed_probation: number; left_after_probation: number };
+        hr3?: { total_resignations: number; notified_within_2h: number };
+        hr4?: { leaders_retained: number };
         hr7?: { documented_processes: number };
         timesheets?: Array<{ client: string; month: number; due: number; on_time: number; no_errors: number }>;
       };
@@ -588,6 +591,55 @@ router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", 
           data = hr_ops_quarterly.data
                  || jsonb_build_object('voluntary_resignations', ${vr})
                  || jsonb_build_object('exclusions', ${ex}),
+          updated_at = NOW()
+      `));
+    }
+
+    // Upsert HR2 quarterly data
+    if (hr2) {
+      const pp = Number(hr2.passed_probation ?? 0);
+      const la = Number(hr2.left_after_probation ?? 0);
+      tasks.push(db.execute(sql`
+        INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
+        VALUES (${yr}, ${q}, 2,
+          jsonb_build_object('passed_probation', ${pp}, 'left_after_probation', ${la}),
+          NOW())
+        ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
+          data = hr_ops_quarterly.data
+                 || jsonb_build_object('passed_probation', ${pp})
+                 || jsonb_build_object('left_after_probation', ${la}),
+          updated_at = NOW()
+      `));
+    }
+
+    // Upsert HR3 quarterly data
+    if (hr3) {
+      const tr = Number(hr3.total_resignations ?? 0);
+      const nw = Number(hr3.notified_within_2h ?? 0);
+      tasks.push(db.execute(sql`
+        INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
+        VALUES (${yr}, ${q}, 3,
+          jsonb_build_object('total_resignations', ${tr}, 'notified_within_2h', ${nw}),
+          NOW())
+        ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
+          data = hr_ops_quarterly.data
+                 || jsonb_build_object('total_resignations', ${tr})
+                 || jsonb_build_object('notified_within_2h', ${nw}),
+          updated_at = NOW()
+      `));
+    }
+
+    // Upsert HR4 quarterly data
+    if (hr4) {
+      const lr = Number(hr4.leaders_retained);
+      tasks.push(db.execute(sql`
+        INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
+        VALUES (${yr}, ${q}, 4,
+          jsonb_build_object('leaders_retained', ${lr}),
+          NOW())
+        ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
+          data = hr_ops_quarterly.data
+                 || jsonb_build_object('leaders_retained', ${lr}),
           updated_at = NOW()
       `));
     }

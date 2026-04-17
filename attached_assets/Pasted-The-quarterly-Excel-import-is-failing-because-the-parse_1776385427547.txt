@@ -1,0 +1,85 @@
+The quarterly Excel import is failing because the parser expects column headers that don't exist. Fix the parser to read the EXACT structure of this Excel file. Here is the precise layout:
+
+=== FILE: Nextwo_2026_HR_Operations_KPI_Tracker Excel ===
+
+--- SHEET: "Data Entry" ---
+Use ROW POSITIONS, not label searching. All values are in columns C-F (index 2-5) for Q1-Q4.
+
+Row 4 (index 4), col 2 = Cohort Size (value: 178)
+Row 5 (index 5), col 2 = Leadership Count (value: 3)
+
+HR1 data:
+Row 9 (index 9):  Voluntary Resignations → Q1=col2, Q2=col3, Q3=col4, Q4=col5
+Row 10 (index 10): Approved Exclusions   → Q1=col2, Q2=col3, Q3=col4, Q4=col5
+
+HR2 data:
+Row 14 (index 14): Passed Probation      → Q1=col2, Q2=col3, Q3=col4, Q4=col5
+Row 15 (index 15): Left After Probation  → Q1=col2, Q2=col3, Q3=col4, Q4=col5
+
+HR3 data:
+Row 19 (index 19): Total Resignations    → Q1=col2, Q2=col3, Q3=col4, Q4=col5
+Row 20 (index 20): Notified within 2hr   → Q1=col2, Q2=col3, Q3=col4, Q4=col5
+
+HR4 data:
+Row 24 (index 24): Leaders Retained      → Q1=col2, Q2=col3, Q3=col4, Q4=col5
+
+HR7 data:
+Row 50 (index 50): Docs Completed        → Q1=col2, Q2=col3, Q3=col4, Q4=col5
+
+For each value: if cell is NaN/blank → treat as null (not 0). If cell is a number → use it.
+
+--- SHEET: "KPI5" ---
+This sheet has a multi-row-per-month structure. DO NOT look for column headers like "Due", "On Time".
+
+Row 1 (index 1) = header: Col0="Month", Col1="Row Type", Col2="ELM", Col3="TCC", Col4="CS", Col5="Tahaluf"
+
+Starting from row 2 (index 2), each month has EXACTLY 4 rows:
+- Row offset 0: Col1="Timesheets Due"      → Due values per client
+- Row offset 1: Col1="Submitted by 3rd"   → On Time values per client  
+- Row offset 2: Col1="Submission Rate"    → SKIP this row (calculated, not needed)
+- Row offset 3: Col1="Submitted w/o Errors" → No Errors values per client
+
+The month name is in Col0 of the FIRST row only. The next 3 rows have blank Col0.
+Months appear in order: January(rows 2-5), February(rows 6-9), March(rows 10-13), April(rows 14-17)...
+
+Parse algorithm:
+1. Read row index 1 to get client names from columns 2-5
+2. Loop through rows starting at index 2, stepping by 4
+3. Month = Col0 of current row (it will have the month name)
+4. Due row = current row, cols 2-5
+5. OnTime row = current row + 1, cols 2-5
+6. NoErrors row = current row + 3, cols 2-5
+7. Skip rows where Due is NaN for all clients (future months)
+
+For Q1 import, only process January, February, March (rows 2-13).
+
+Expected parsed output for Q1:
+January:
+  ELM: Due=10, OnTime=4, NoErrors=10
+  TCC: Due=4, OnTime=4, NoErrors=4
+  CS:  Due=1, OnTime=0, NoErrors=1
+  Tahaluf: Due=7, OnTime=0, NoErrors=6
+
+February:
+  ELM: Due=10, OnTime=1, NoErrors=9
+  TCC: Due=4, OnTime=4, NoErrors=4
+  CS:  Due=1, OnTime=0, NoErrors=1
+  Tahaluf: Due=7, OnTime=0, NoErrors=7
+
+March:
+  ELM: Due=10, OnTime=0, NoErrors=10
+  TCC: Due=4, OnTime=4, NoErrors=4
+  CS:  Due=1, OnTime=1, NoErrors=1
+  Tahaluf: Due=6, OnTime=6, NoErrors=6
+
+--- QUARTER DETECTION ---
+To detect which quarter the file contains, check which columns in the Data Entry sheet have non-null values:
+- If col2 (Q1) has data → Q1
+- If col3 (Q2) has data → Q2
+- etc.
+Or let the user select the quarter manually after upload.
+
+--- ALSO HANDLE "Submission Rate" = #DIV/0! ---
+When reading Excel cells, if value is "#DIV/0!" or any error string → treat as null, do not crash.
+
+After fixing the parser, re-run the quarterly import with the uploaded KPI Tracker Excel file and show me the extracted values before saving.
