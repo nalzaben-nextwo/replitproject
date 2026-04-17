@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
-import { Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp, Target, TrendingUp, AlertTriangle, Users, Upload } from "lucide-react";
+import { Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp, Target, TrendingUp, AlertTriangle, Users, Upload, Pencil, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EmployeeKpiImportModal } from "./EmployeeKpiImportModal";
 
@@ -576,12 +576,33 @@ function KpiTable({ kpis, canEdit, onEdit, onDelete }: {
 }
 
 // ─── Manager / Admin Team View ────────────────────────────────────────────────
-function TeamView({ kpis, canEdit, period, year, periodNum, onEdit, onDelete, onAddForEmployee }: {
-  kpis: EmployeeKpi[]; canEdit: boolean; period: string; year: number; periodNum: number;
+function TeamView({ kpis, canEdit, isAdmin, period, year, periodNum, onEdit, onDelete, onAddForEmployee, onNameChanged }: {
+  kpis: EmployeeKpi[]; canEdit: boolean; isAdmin: boolean; period: string; year: number; periodNum: number;
   onEdit: (k: EmployeeKpi) => void; onDelete: (k: EmployeeKpi) => void;
   onAddForEmployee?: (userId: number, userName: string) => void;
+  onNameChanged?: () => void;
 }) {
-  const [expanded, setExpanded] = useState<number | null>(null);
+  const [expanded,    setExpanded]    = useState<number | null>(null);
+  const [renamingId,  setRenamingId]  = useState<number | null>(null);
+  const [renameVal,   setRenameVal]   = useState("");
+  const [renameBusy,  setRenameBusy]  = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+
+  async function submitRename(userId: number) {
+    const name = renameVal.trim();
+    if (!name) { setRenameError("Name cannot be empty"); return; }
+    setRenameBusy(true); setRenameError(null);
+    try {
+      const res = await fetch(`${API}/api/users/${userId}`, {
+        method: "PATCH", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: name }),
+      });
+      if (!res.ok) { const d = await res.json(); setRenameError(d.message ?? "Failed to rename"); return; }
+      setRenamingId(null);
+      onNameChanged?.();
+    } finally { setRenameBusy(false); }
+  }
 
   // Group by user
   const userMap = new Map<number, { name: string; avatar: string; email: string; kpis: EmployeeKpi[] }>();
@@ -649,7 +670,7 @@ function TeamView({ kpis, canEdit, period, year, periodNum, onEdit, onDelete, on
         return (
           <div key={u.id} className="roblox-card overflow-hidden">
             <button
-              className="w-full flex items-center justify-between px-5 py-4 text-left hover:bg-white/[0.02] transition-colors"
+              className="group w-full flex items-center justify-between px-5 py-4 text-left hover:bg-white/[0.02] transition-colors"
               onClick={() => setExpanded(isOpen ? null : u.id)}
             >
               <div className="flex items-center gap-3">
@@ -657,7 +678,46 @@ function TeamView({ kpis, canEdit, period, year, periodNum, onEdit, onDelete, on
                   {u.avatar}
                 </div>
                 <div>
-                  <div className="font-black text-sm text-foreground">{u.name}</div>
+                  {renamingId === u.id ? (
+                    <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+                      <input
+                        autoFocus
+                        className="rpg-input text-sm py-0.5 px-2 h-7 w-40"
+                        value={renameVal}
+                        onChange={e => { setRenameVal(e.target.value); setRenameError(null); }}
+                        onKeyDown={e => {
+                          if (e.key === "Enter") submitRename(u.id);
+                          if (e.key === "Escape") setRenamingId(null);
+                        }}
+                      />
+                      <button
+                        disabled={renameBusy}
+                        onClick={() => submitRename(u.id)}
+                        className="w-6 h-6 rounded-md bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 flex items-center justify-center disabled:opacity-40"
+                      >
+                        {renameBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3 h-3" />}
+                      </button>
+                      <button
+                        onClick={() => { setRenamingId(null); setRenameError(null); }}
+                        className="w-6 h-6 rounded-md bg-white/5 text-muted-foreground hover:bg-white/10 flex items-center justify-center"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                      {renameError && <span className="text-[10px] text-destructive">{renameError}</span>}
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5">
+                      <div className="font-black text-sm text-foreground">{u.name}</div>
+                      {isAdmin && (
+                        <button
+                          onClick={e => { e.stopPropagation(); setRenamingId(u.id); setRenameVal(u.name); setRenameError(null); }}
+                          className="w-5 h-5 rounded flex items-center justify-center text-muted-foreground/40 hover:text-muted-foreground hover:bg-white/[0.06] transition-colors opacity-0 group-hover:opacity-100"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="text-[10px] text-muted-foreground">{u.email}</div>
                 </div>
                 <div className="flex gap-1.5 ml-3">
@@ -897,6 +957,7 @@ export function EmployeeKpisPage() {
         <TeamView
           kpis={kpis}
           canEdit={isAdmin}
+          isAdmin={isAdmin}
           period={period} year={year} periodNum={periodNum}
           onEdit={setEditing}
           onDelete={setDeleting}
@@ -904,6 +965,7 @@ export function EmployeeKpisPage() {
             setForEmployee({ userId, userName });
             setEditing("new");
           } : undefined}
+          onNameChanged={load}
         />
       ) : (
         <div className="space-y-4">
