@@ -1,5 +1,5 @@
-import React, { useCallback, useRef, useState } from "react";
-import { X, CheckCircle, AlertCircle, FileSpreadsheet, Loader2, Info, Plus } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { X, CheckCircle, AlertCircle, FileSpreadsheet, Loader2, Info, Plus, User } from "lucide-react";
 import { cn } from "@/lib/utils";
 import readXlsxFile, { readSheetNames } from "read-excel-file";
 
@@ -27,6 +27,7 @@ interface AnalysisResult {
   kpis: ParsedKpi[];
   warnings: string[];
   skipped: number;
+  detectedName: string | null;
 }
 
 type SheetData = Record<string, unknown[][]>;
@@ -36,6 +37,29 @@ function findCol(header: unknown[], ...keywords: string[]): number {
   return header.findIndex(c =>
     keywords.some(kw => String(c ?? "").toLowerCase().includes(kw.toLowerCase()))
   );
+}
+
+/** Scan the first ~15 rows of a sheet looking for an employee name label. */
+function detectEmployeeName(rows: unknown[][]): string | null {
+  const labelRe = /^(employee\s*name|employee|staff\s*name|staff|name)\s*:?\s*$/i;
+  for (let i = 0; i < Math.min(rows.length, 15); i++) {
+    const row = rows[i];
+    for (let c = 0; c < row.length; c++) {
+      const cell = String(row[c] ?? "").trim();
+      // Label in this cell, value in the next cell
+      if (labelRe.test(cell)) {
+        const val = String(row[c + 1] ?? "").trim();
+        if (val && val.length > 1 && val.length < 80) return val;
+      }
+      // "Employee Name: John Doe" all in one cell
+      const inlineMatch = cell.match(/^(?:employee\s*name|employee|staff\s*name|name)\s*:\s*(.+)$/i);
+      if (inlineMatch?.[1]) {
+        const val = inlineMatch[1].trim();
+        if (val.length > 1 && val.length < 80) return val;
+      }
+    }
+  }
+  return null;
 }
 
 function guessCategory(raw: string): string {
@@ -91,6 +115,10 @@ function analyseWorkbook(sheetNames: string[], sheetData: SheetData): AnalysisRe
   let skipped = 0;
   const allKpis: ParsedKpi[] = [];
 
+  // Detect employee name from the first sheet's header section
+  const firstSheet = sheetNames[0] ? (sheetData[sheetNames[0]] ?? []) : [];
+  const detectedName = detectEmployeeName(firstSheet);
+
   for (const sheetName of sheetNames) {
     const rows = sheetData[sheetName] ?? [];
     if (rows.length < 2) continue;
@@ -107,8 +135,9 @@ function analyseWorkbook(sheetNames: string[], sheetData: SheetData): AnalysisRe
 
     const header = rows[headerIdx];
 
-    // Map columns
-    const titleCol    = findCol(header, "title", "kpi name", "kpi", "indicator", "name", "description", "objective", "metric", "goal");
+    // Map columns — prefer explicit "description" / "kpi name" over bare "name"
+    const descCol     = findCol(header, "kpi description", "kpi name", "description", "kpi title", "title", "indicator", "objective", "metric", "goal");
+    const codeCol     = findCol(header, "kpi code", "kpi no", "code", "no.", "sr no", "sn");
     const targetCol   = findCol(header, "target", "goal", "expected", "benchmark");
     const actualCol   = findCol(header, "actual", "achievement", "achieved", "result", "score", "attain", "obtained");
     const weightCol   = findCol(header, "weight", "wt", "importance", "percentage");
@@ -117,9 +146,31 @@ function analyseWorkbook(sheetNames: string[], sheetData: SheetData): AnalysisRe
     const statusCol   = findCol(header, "status", "state", "flag");
     const notesCol    = findCol(header, "notes", "comment", "remark", "observation", "feedback");
 
+    // Decide which column to use as the KPI title: prefer descCol, fall back to codeCol
+    let titleCol = descCol;
+    if (titleCol < 0) titleCol = findCol(header, "name");
+    if (titleCol < 0) { titleCol = codeCol; }
     if (titleCol < 0) {
       warnings.push(`Sheet "${sheetName}": could not find a KPI title/name column — skipped.`);
       continue;
+    }
+
+    // If the primary column looks like it contains only numeric codes, try to
+    // find a better description column.
+    const sampleValues = rows.slice(headerIdx + 1, headerIdx + 6)
+      .map(r => String(r[titleCol] ?? "").trim())
+      .filter(Boolean);
+    const allNumeric = sampleValues.length > 0 && sampleValues.every(v => /^[\d.]+$/.test(v));
+    if (allNumeric && codeCol >= 0 && descCol >= 0 && descCol !== titleCol) {
+      // descCol already has a meaningful name column
+    } else if (allNumeric && descCol < 0) {
+      // look for any column with longer text values
+      const altCol = header.findIndex((_, ci) => {
+        if (ci === titleCol) return false;
+        const vals = rows.slice(headerIdx + 1, headerIdx + 4).map(r => String(r[ci] ?? "").trim()).filter(Boolean);
+        return vals.length > 0 && vals.some(v => v.length > 5 && !/^[\d.%]+$/.test(v));
+      });
+      if (altCol >= 0) titleCol = altCol;
     }
 
     // Parse data rows
@@ -179,7 +230,7 @@ function analyseWorkbook(sheetNames: string[], sheetData: SheetData): AnalysisRe
     warnings.push("No KPI rows found. Make sure your file has a header row with columns like: KPI Title, Target, Actual, Weight, Category.");
   }
 
-  return { kpis: allKpis, warnings, skipped };
+  return { kpis: allKpis, warnings, skipped, detectedName };
 }
 
 // ─── Status badge ─────────────────────────────────────────────────────────────
@@ -201,6 +252,9 @@ function StatusBadge({ status }: { status: string }) {
   );
 }
 
+// ─── User type for picker ─────────────────────────────────────────────────────
+interface UserEntry { id: number; username: string; email: string; }
+
 // ─── Modal ────────────────────────────────────────────────────────────────────
 interface Props {
   period: string;
@@ -212,15 +266,39 @@ interface Props {
 }
 
 export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onClose, onApplied }: Props) {
-  const [dragging,  setDragging]  = useState(false);
-  const [analysing, setAnalysing] = useState(false);
-  const [result,    setResult]    = useState<AnalysisResult | null>(null);
-  const [fileName,  setFileName]  = useState("");
-  const [error,     setError]     = useState<string | null>(null);
-  const [applying,  setApplying]  = useState(false);
-  const [applied,   setApplied]   = useState(false);
-  const [applyLog,  setApplyLog]  = useState<{ ok: number; fail: number } | null>(null);
+  const [dragging,       setDragging]       = useState(false);
+  const [analysing,      setAnalysing]      = useState(false);
+  const [result,         setResult]         = useState<AnalysisResult | null>(null);
+  const [fileName,       setFileName]       = useState("");
+  const [error,          setError]          = useState<string | null>(null);
+  const [applying,       setApplying]       = useState(false);
+  const [applied,        setApplied]        = useState(false);
+  const [applyLog,       setApplyLog]       = useState<{ ok: number; fail: number } | null>(null);
+  const [users,          setUsers]          = useState<UserEntry[]>([]);
+  const [selectedUserId, setSelectedUserId] = useState<number | undefined>(forUserId);
+  const [userSearch,     setUserSearch]     = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+
+  // Fetch users list for the employee picker
+  useEffect(() => {
+    fetch(`${API}/api/users`, { credentials: "include" })
+      .then(r => r.ok ? r.json() : [])
+      .then((data: UserEntry[]) => {
+        setUsers(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {});
+  }, []);
+
+  // When a file is analysed, if we detect a name and no forUserId, auto-select
+  useEffect(() => {
+    if (!result?.detectedName || forUserId) return;
+    const name = result.detectedName.toLowerCase();
+    const match = users.find(u =>
+      u.username.toLowerCase().includes(name) ||
+      name.includes(u.username.toLowerCase().split(" ")[0] ?? "")
+    );
+    if (match && !selectedUserId) setSelectedUserId(match.id);
+  }, [result, users, forUserId, selectedUserId]);
 
   const handleFile = useCallback(async (file: File) => {
     setError(null);
@@ -271,7 +349,7 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
             year,
             period_number: periodNum,
           };
-          if (forUserId) body.user_id = forUserId;
+          if (selectedUserId) body.user_id = selectedUserId;
           const res = await fetch(`${API}/api/employee-kpis`, {
             method: "POST",
             credentials: "include",
@@ -287,6 +365,13 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
     setApplying(false);
     if (ok > 0) setTimeout(onApplied, 1600);
   }
+
+  const filteredUsers = users.filter(u =>
+    !userSearch ||
+    u.username.toLowerCase().includes(userSearch.toLowerCase()) ||
+    u.email.toLowerCase().includes(userSearch.toLowerCase())
+  );
+  const selectedUser = users.find(u => u.id === selectedUserId);
 
   const periodLabel = period === "quarterly" ? `Q${periodNum}` : period === "monthly"
     ? ["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][periodNum] ?? `Month ${periodNum}`
@@ -354,6 +439,65 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
               <p className="text-sm font-medium">{error}</p>
             </div>
           )}
+
+          {/* Employee selector — always visible so admin can pick/change */}
+          <div className="roblox-card px-4 py-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <User className="w-4 h-4 text-primary flex-shrink-0" />
+              <p className="text-xs font-black text-foreground uppercase tracking-wider">Import For Employee</p>
+              {result?.detectedName && (
+                <span className="text-[10px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full font-bold">
+                  detected: {result.detectedName}
+                </span>
+              )}
+            </div>
+            {selectedUser && !userSearch ? (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-primary text-[10px] font-black flex-shrink-0">
+                    {selectedUser.username.charAt(0).toUpperCase()}
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-foreground">{selectedUser.username}</div>
+                    <div className="text-[10px] text-muted-foreground">{selectedUser.email}</div>
+                  </div>
+                </div>
+                {!forUserId && (
+                  <button onClick={() => { setSelectedUserId(undefined); setUserSearch(""); }}
+                    className="text-[10px] text-muted-foreground hover:text-foreground underline">
+                    Change
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder="Search employee by name or email…"
+                  value={userSearch}
+                  onChange={e => setUserSearch(e.target.value)}
+                  className="w-full bg-white/[0.05] border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50"
+                />
+                {userSearch && filteredUsers.length > 0 && (
+                  <div className="absolute z-10 top-full mt-1 left-0 right-0 bg-card border border-border rounded-xl shadow-xl max-h-40 overflow-y-auto">
+                    {filteredUsers.slice(0, 8).map(u => (
+                      <button key={u.id}
+                        onClick={() => { setSelectedUserId(u.id); setUserSearch(""); }}
+                        className="w-full text-left px-3 py-2 hover:bg-white/[0.05] flex items-center gap-2 text-xs border-b border-border/40 last:border-0">
+                        <div className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center text-primary text-[9px] font-black flex-shrink-0">
+                          {u.username.charAt(0).toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="font-bold text-foreground">{u.username}</div>
+                          <div className="text-muted-foreground text-[10px]">{u.email}</div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
 
           {/* Warnings */}
           {result && result.warnings.length > 0 && (
@@ -449,17 +593,22 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
             {applied ? "Close" : "Cancel"}
           </button>
           {!applied && (
-            <button
-              onClick={apply}
-              disabled={!result || result.kpis.length === 0 || applying || analysing}
-              className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {applying ? (
-                <><Loader2 className="w-4 h-4 animate-spin" /> Creating KPIs…</>
-              ) : (
-                <><Plus className="w-4 h-4" /> Create {result?.kpis.length ?? 0} KPI{(result?.kpis.length ?? 0) !== 1 ? "s" : ""}</>
+            <div className="flex flex-col items-end gap-1">
+              {!selectedUserId && result && result.kpis.length > 0 && (
+                <p className="text-[10px] text-amber-400">Select an employee above to enable import</p>
               )}
-            </button>
+              <button
+                onClick={apply}
+                disabled={!result || result.kpis.length === 0 || applying || analysing || !selectedUserId}
+                className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {applying ? (
+                  <><Loader2 className="w-4 h-4 animate-spin" /> Creating KPIs…</>
+                ) : (
+                  <><Plus className="w-4 h-4" /> Create {result?.kpis.length ?? 0} KPI{(result?.kpis.length ?? 0) !== 1 ? "s" : ""}</>
+                )}
+              </button>
+            </div>
           )}
         </div>
       </div>

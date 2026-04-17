@@ -471,10 +471,14 @@ function KpiDashboard({ kpis, onAdd }: { kpis: EmployeeKpi[]; onAdd?: () => void
 }
 
 // ─── Employee KPI Table ───────────────────────────────────────────────────────
-function KpiTable({ kpis, canEdit, onEdit, onDelete }: {
+function KpiTable({ kpis, canEdit, onEdit, onDelete, onDeleteAll }: {
   kpis: EmployeeKpi[]; canEdit: boolean;
   onEdit: (k: EmployeeKpi) => void; onDelete: (k: EmployeeKpi) => void;
+  onDeleteAll?: () => Promise<void>;
 }) {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
   if (!kpis.length) return (
     <div className="py-8 text-center text-sm text-muted-foreground font-bold">
       No KPIs entered for this period.
@@ -516,6 +520,30 @@ function KpiTable({ kpis, canEdit, onEdit, onDelete }: {
 
       {/* KPI rows */}
       <div className="roblox-card overflow-hidden">
+        {/* Delete-all confirm strip */}
+        {confirmClear && (
+          <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-destructive/10 border-b border-destructive/30">
+            <p className="text-xs font-bold text-destructive">
+              Delete all {kpis.length} KPI{kpis.length !== 1 ? "s" : ""} for this period? This cannot be undone.
+            </p>
+            <div className="flex gap-2 flex-shrink-0">
+              <button onClick={() => setConfirmClear(false)}
+                className="roblox-btn text-xs py-1 px-2">Cancel</button>
+              <button
+                disabled={clearing}
+                onClick={async () => {
+                  setClearing(true);
+                  await onDeleteAll?.();
+                  setClearing(false);
+                  setConfirmClear(false);
+                }}
+                className="roblox-btn roblox-btn-red text-xs py-1 px-2 flex items-center gap-1 disabled:opacity-40">
+                {clearing ? <Loader2 className="w-3 h-3 animate-spin" /> : <Trash2 className="w-3 h-3" />}
+                {clearing ? "Deleting…" : "Delete All"}
+              </button>
+            </div>
+          </div>
+        )}
         <table className="w-full text-xs">
           <thead>
             <tr className="border-b border-border bg-white/[0.02]">
@@ -526,7 +554,16 @@ function KpiTable({ kpis, canEdit, onEdit, onDelete }: {
               <th className="text-center px-3 py-3 text-muted-foreground font-bold">Achievement</th>
               <th className="text-center px-3 py-3 text-muted-foreground font-bold">Weight</th>
               <th className="text-center px-3 py-3 text-muted-foreground font-bold">Status</th>
-              {canEdit && <th className="px-3 py-3" />}
+              {canEdit && (
+                <th className="px-3 py-3 text-right">
+                  {onDeleteAll && !confirmClear && (
+                    <button onClick={() => setConfirmClear(true)}
+                      className="text-[9px] font-black text-destructive/60 hover:text-destructive flex items-center gap-1 ml-auto transition-colors">
+                      <Trash2 className="w-3 h-3" /> Clear All
+                    </button>
+                  )}
+                </th>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -755,7 +792,21 @@ function TeamView({ kpis, canEdit, isAdmin, period, year, periodNum, onEdit, onD
             </button>
             {isOpen && (
               <div className="border-t border-border px-5 py-4">
-                <KpiTable kpis={u.kpis} canEdit={canEdit} onEdit={onEdit} onDelete={onDelete} />
+                <KpiTable
+                  kpis={u.kpis}
+                  canEdit={canEdit}
+                  onEdit={onEdit}
+                  onDelete={onDelete}
+                  onDeleteAll={canEdit ? async () => {
+                    await fetch(`${API}/api/employee-kpis/bulk`, {
+                      method: "DELETE",
+                      credentials: "include",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ user_id: u.id, period, year, period_number: periodNum }),
+                    });
+                    onNameChanged?.();
+                  } : undefined}
+                />
               </div>
             )}
           </div>

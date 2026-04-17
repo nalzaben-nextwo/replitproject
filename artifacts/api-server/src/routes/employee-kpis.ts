@@ -157,6 +157,39 @@ router.patch("/employee-kpis/:id", requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to update KPI" }); }
 });
 
+// ─── DELETE /employee-kpis/bulk ───────────────────────────────────────────────
+// Deletes all KPIs for a given user + period in one shot (admin / manager only).
+router.delete("/employee-kpis/bulk", requireAuth, async (req, res) => {
+  try {
+    const me = req.user!;
+    if (me.role === "EMPLOYEE") return void res.status(403).json({ message: "Insufficient permissions" });
+
+    const { user_id, period, year, period_number } = req.body as {
+      user_id: number; period: string; year: number; period_number: number;
+    };
+    if (!user_id || !period || !year || !period_number) {
+      return void res.status(400).json({ message: "user_id, period, year, period_number are required" });
+    }
+
+    // Managers can only bulk-delete for members of their own department
+    if (me.role !== "SUPER_ADMIN") {
+      const dept = await getUserDept(Number(user_id));
+      if (dept === null || dept !== me.departmentId) {
+        return void res.status(403).json({ message: "Insufficient permissions" });
+      }
+    }
+
+    const r = await db.execute(sql`
+      DELETE FROM employee_kpis
+      WHERE user_id = ${Number(user_id)}
+        AND period = ${period}
+        AND year = ${Number(year)}
+        AND period_number = ${Number(period_number)}
+    `);
+    res.json({ ok: true, deleted: (r as { rowCount?: number }).rowCount ?? 0 });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to bulk delete KPIs" }); }
+});
+
 // ─── DELETE /employee-kpis/:id ─────────────────────────────────────────────────
 router.delete("/employee-kpis/:id", requireAuth, async (req, res) => {
   try {
