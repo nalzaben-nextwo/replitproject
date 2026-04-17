@@ -91,16 +91,10 @@ router.post("/employee-kpis", requireAuth, async (req, res) => {
       period_number = 1, notes = "", status = "ON_TRACK"
     } = req.body as Record<string, unknown>;
 
-    // Determine the owner: employee → always self; manager/admin → can specify user_id
+    // Determine the owner: employee/manager → always self; admin → can specify user_id
     let ownerId = me.id;
-    if (user_id && (me.role === "SUPER_ADMIN" || me.role === "MANAGER")) {
+    if (user_id && me.role === "SUPER_ADMIN") {
       ownerId = Number(user_id);
-      // Managers can only add for their own dept
-      if (me.role === "MANAGER") {
-        const myDept   = await getUserDept(me.id);
-        const theirDept = await getUserDept(ownerId);
-        if (myDept !== theirDept) return void res.status(403).json({ message: "Not your department" });
-      }
     }
 
     if (!title) return void res.status(400).json({ message: "title is required" });
@@ -131,14 +125,10 @@ router.patch("/employee-kpis/:id", requireAuth, async (req, res) => {
     )[0];
     if (!existing) return void res.status(404).json({ message: "Not found" });
 
-    // Permission check — employees are read-only
+    // Permission check — only the owner (employee/manager editing their own) or SUPER_ADMIN can edit
     if (me.role === "EMPLOYEE") return void res.status(403).json({ message: "Employees cannot edit KPIs" });
-    if (me.role !== "SUPER_ADMIN") {
-      if (me.role === "MANAGER") {
-        const myDept    = await getUserDept(me.id);
-        const ownerDept = await getUserDept(existing.user_id);
-        if (myDept !== ownerDept) return void res.status(403).json({ message: "Not your department" });
-      }
+    if (me.role !== "SUPER_ADMIN" && existing.user_id !== me.id) {
+      return void res.status(403).json({ message: "You can only edit your own KPIs" });
     }
 
     const {
@@ -178,14 +168,10 @@ router.delete("/employee-kpis/:id", requireAuth, async (req, res) => {
     )[0];
     if (!existing) return void res.status(404).json({ message: "Not found" });
 
-    // Employees are read-only — cannot delete
+    // Only the owner (manager deleting their own) or SUPER_ADMIN can delete
     if (me.role === "EMPLOYEE") return void res.status(403).json({ message: "Employees cannot delete KPIs" });
-    if (me.role !== "SUPER_ADMIN") {
-      if (me.role === "MANAGER") {
-        const myDept    = await getUserDept(me.id);
-        const ownerDept = await getUserDept(existing.user_id);
-        if (myDept !== ownerDept) return void res.status(403).json({ message: "Not your department" });
-      }
+    if (me.role !== "SUPER_ADMIN" && existing.user_id !== me.id) {
+      return void res.status(403).json({ message: "You can only delete your own KPIs" });
     }
 
     await db.execute(sql`DELETE FROM employee_kpis WHERE id = ${id}`);

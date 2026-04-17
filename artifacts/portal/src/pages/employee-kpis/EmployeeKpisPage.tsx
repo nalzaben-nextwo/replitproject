@@ -896,14 +896,14 @@ export function EmployeeKpisPage() {
       ) : isTeamTab ? (
         <TeamView
           kpis={kpis}
-          canEdit={canSeeTeam}
+          canEdit={isAdmin}
           period={period} year={year} periodNum={periodNum}
           onEdit={setEditing}
           onDelete={setDeleting}
-          onAddForEmployee={(userId, userName) => {
+          onAddForEmployee={isAdmin ? (userId, userName) => {
             setForEmployee({ userId, userName });
             setEditing("new");
-          }}
+          } : undefined}
         />
       ) : (
         <div className="space-y-4">
