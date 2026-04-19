@@ -41,9 +41,10 @@ function calculateKpiScore(
   switch (kpiId) {
 
     // ── KPI 1: Existing Employee Retention ──
-    // Score = actual retention rate (retained / adjusted cohort), capped at [0, 1.0].
-    // Status "On Target" when score >= targetRate (Q1=0.97, Q2=0.95, Q3=0.92, Q4=0.90).
-    // Requires an explicit quarterly entry — without one, no data exists for this quarter.
+    // Score = actual_retention_rate / quarterly_target_rate (Excel Engine formula).
+    // A score >1.0 means "exceeds target"; capped at 1.1 here to prevent wild distortion.
+    // Display layer should cap at 1.0 (100%). Weighted contribution uses the raw score.
+    // Quarterly targets: Q1=97%, Q2=95%, Q3=92%, Q4=90%.
     case 1: {
       if (!hasEntry) return null;
       const cohort = setup.cohort_size;
@@ -53,7 +54,9 @@ function calculateKpiScore(
       const adjusted    = cohort - exclusions;
       if (adjusted <= 0) return null;
       const actualRate  = (adjusted - voluntary) / adjusted;
-      return Math.min(Math.max(actualRate, 0), 1.0);
+      const target      = RETENTION_TARGETS_1[quarter] ?? 0.90;
+      // raw score: >1.0 means exceeds target; cap at 1.1 to limit distortion
+      return Math.min(Math.max(actualRate / target, 0), 1.1);
     }
 
     // ── KPI 2: New Employee Retention (Post-Probation) ──
@@ -70,10 +73,13 @@ function calculateKpiScore(
     }
 
     // ── KPI 3: Resignation Notification SLA ──
-    // If 0 resignations → full score (1.0). Else notified/total, capped 1.0.
+    // N/A only when no data has been entered at all (hasEntry=false).
+    // 0 resignations = no SLA violations = 100% compliant (matches Excel Engine logic).
+    // Else: notified_within_2h / total_resignations, capped at 1.0.
     case 3: {
-      const total = Number(data["total_resignations"] ?? 0);
-      if (data["total_resignations"] === undefined) return null;
+      if (!hasEntry) return null;
+      const totalRaw = data["total_resignations"];
+      const total    = (totalRaw === undefined || totalRaw === null) ? 0 : Number(totalRaw);
       if (total === 0) return 1.0;
       const notified = Number(data["notified_within_2h"] ?? 0);
       return Math.min(notified / total, 1.0);
@@ -230,7 +236,9 @@ async function buildScorecard(year: number, viewQuarter?: number) {
     for (const k of kpiScores) {
       const score = (k as any)[`q${q}`] as number | null;
       if (score !== null) {
-        weightedSum  += Math.min(score, 1.0) * k.weight;
+        // Allow scores up to 1.1 for the weighted contribution so that HR1 (and HR2)
+        // "exceeds target" performance is rewarded, but cap at 1.1 to prevent distortion.
+        weightedSum  += Math.min(score, 1.1) * k.weight;
         activeWeight += k.weight;
       }
     }

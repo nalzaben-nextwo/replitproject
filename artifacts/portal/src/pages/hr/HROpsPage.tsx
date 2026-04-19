@@ -23,7 +23,7 @@ const CLIENT_COLORS = ["#6366f1","#10b981","#f59e0b","#ef4444","#8b5cf6","#3b82f
 
 function pct(v: number | null, digits = 1): string {
   if (v === null) return "—";
-  return `${(v * 100).toFixed(digits)}%`;
+  return `${(Math.min(v, 1.0) * 100).toFixed(digits)}%`;
 }
 
 function scoreColor(score: number | null): string {

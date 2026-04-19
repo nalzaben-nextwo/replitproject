@@ -269,7 +269,7 @@ function parseKpiTracker(sheetNames: string[], sheetData: SheetData): ParsedData
 // ─── Score helpers ────────────────────────────────────────────────────────────
 function pct(n: number | null): string {
   if (n === null) return "N/A";
-  return `${(n * 100).toFixed(1)}%`;
+  return `${(Math.min(n, 1.0) * 100).toFixed(1)}%`;
 }
 
 function computeHR5(ts: TimesheetEntry[], q: number): number | null {
@@ -282,11 +282,15 @@ function computeHR5(ts: TimesheetEntry[], q: number): number | null {
   return (onT / due) * 0.7 + (noE / due) * 0.3;
 }
 
-function computeHR1(cohort: number, qv: QuarterValues): number | null {
+const HR1_TARGETS: Record<number, number> = { 1: 0.97, 2: 0.95, 3: 0.92, 4: 0.90 };
+
+function computeHR1(cohort: number, qv: QuarterValues, quarter: number): number | null {
   if (!cohort || qv.voluntary_resignations === null) return null;
   const adjusted = cohort - (qv.exclusions ?? 0);
   if (adjusted <= 0) return null;
-  return (adjusted - qv.voluntary_resignations) / adjusted;
+  const actualRate = (adjusted - qv.voluntary_resignations) / adjusted;
+  const target = HR1_TARGETS[quarter] ?? 0.90;
+  return Math.min(Math.max(actualRate / target, 0), 1.1);
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -403,9 +407,7 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
   const qTs        = parsed?.timesheets.filter(t => qMonths.includes(t.month)) ?? [];
   const hr5Preview = parsed ? computeHR5(parsed.timesheets, quarter) : null;
   const cohortNum  = cohortEdit !== "" ? Number(cohortEdit) : (parsed?.cohort_size ?? 0);
-  const hr1Preview = computeHR1(cohortNum, qVals);
-
-  const Q_TARGET: Record<number, number> = { 1: 0.97, 2: 0.95, 3: 0.92, 4: 0.90 };
+  const hr1Preview = computeHR1(cohortNum, qVals, quarter);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -543,9 +545,9 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
                     {hr1Preview !== null && (
                       <p className="text-xs text-muted-foreground mt-2">
                         → Score: <span className={cn("font-bold font-mono",
-                          hr1Preview >= Q_TARGET[quarter] ? "text-emerald-400" : "text-red-400"
+                          hr1Preview >= 1.0 ? "text-emerald-400" : "text-red-400"
                         )}>{pct(hr1Preview)}</span>
-                        <span className="text-muted-foreground/50 ml-1.5">target ≥{(Q_TARGET[quarter]*100).toFixed(0)}%</span>
+                        <span className="text-muted-foreground/50 ml-1.5">vs Q{quarter} target ≥{(HR1_TARGETS[quarter]*100).toFixed(0)}% retention</span>
                       </p>
                     )}
                   </section>

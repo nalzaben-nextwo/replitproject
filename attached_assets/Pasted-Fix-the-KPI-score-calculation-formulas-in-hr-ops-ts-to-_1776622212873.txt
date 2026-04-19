@@ -1,0 +1,64 @@
+Fix the KPI score calculation formulas in hr-ops.ts to match the official Excel KPI Tracker. I analyzed the Excel Engine sheet and found 3 formula errors:
+
+=== FIX 1: HR1 — Wrong formula (most important) ===
+
+CURRENT (wrong):
+  score = (adjusted_cohort - voluntary_resignations) / adjusted_cohort
+  This gives 168/174 = 96.55% — just the raw retention rate
+
+CORRECT (from Excel Engine):
+  actual_rate = (adjusted_cohort - voluntary_resignations) / adjusted_cohort
+  score = actual_rate / quarterly_target_rate
+  This gives 96.55% / 97% = 99.54% — achievement against target
+
+Quarterly targets for HR1:
+  Q1: 97% (0.97)
+  Q2: 95% (0.95)
+  Q3: 92% (0.92)
+  Q4: 90% (0.90)
+
+So the formula is: score = actual_retention_rate / target_for_that_quarter
+Cap display at 100% but allow the raw score to exceed 1.0 (means "exceeds target").
+The displayed score on the card should be capped at 100%, but the weighted contribution to the overall score should use the raw value (up to ~1.1 max to prevent distortion).
+
+=== FIX 2: HR3 — Default to 100% when no resignations ===
+
+CURRENT (wrong):
+  if total_resignations is null → return null (N/A)
+
+CORRECT (from Excel):
+  if total_resignations is null OR total_resignations === 0 → score = 1.0 (100%)
+  Because: no resignations = no SLA violations = fully compliant
+  Only return N/A if the data simply hasn't been entered yet for a required quarter
+
+=== FIX 3: HR5 — Use aggregate totals not monthly average ===
+
+CURRENT (wrong):
+  Calculate score per month → average the 3 monthly scores
+  Jan=(8/22)×0.7+(21/22)×0.3=54.1%, Feb=44.5%, Mar=66.7% → avg=55.1%
+
+CORRECT (from Excel Engine):
+  Sum all Due, OnTime, NoErrors across all months in the quarter first
+  Then calculate ONE score from the totals:
+  Q1: total_due=65 (22+22+21), total_ontime=24 (8+5+11), total_noerr=63 (21+21+21)
+  score = (24/65)×0.7 + (63/65)×0.3 = 36.92%×0.7 + 96.92%×0.3 = 54.92%
+
+The difference: monthly average weights each month equally regardless of volume.
+Aggregate total weights by actual submission volume, which is correct.
+
+=== FIX 4: Overall weighted score ===
+Keep the current approach of excluding N/A KPIs from the denominator.
+This is more statistically correct than the Excel approach (which counts N/A as 0).
+
+Example Q1 with fixed formulas:
+  HR1: 99.54% (weight 0.30) — achievement vs 97% target
+  HR2: N/A — excluded
+  HR3: 100% (weight 0.10) — no resignations = compliant
+  HR4: N/A — excluded (blank data)
+  HR5: 54.92% (weight 0.10) — aggregate Q1 timesheets
+  HR6: N/A — excluded
+  HR7: 40% (weight 0.15) — 2/5 docs
+  Active weight = 0.65
+  Overall = (99.54%×0.30 + 100%×0.10 + 54.92%×0.10 + 40%×0.15) / 0.65 = ~76%
+
+After fixing, run recalculate-quarter for Q1 2026 and show the updated dashboard.

@@ -17,7 +17,7 @@ const BASE = import.meta.env.BASE_URL;
 // ─── Shared helpers ────────────────────────────────────────────────────────────
 function pct(v: number | null, digits = 1): string {
   if (v === null) return "—";
-  return `${(typeof v === "number" && v > 1 ? v : (v as number) * 100).toFixed(digits)}%`;
+  return `${(Math.min(v as number, 1.0) * 100).toFixed(digits)}%`;
 }
 function pctRaw(v: number | null, digits = 1): string {   // input already in 0-100 range
   if (v === null) return "—";
