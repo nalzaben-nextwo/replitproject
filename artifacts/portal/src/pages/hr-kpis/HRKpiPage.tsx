@@ -341,10 +341,15 @@ function KpiAccordion({ kpi, quarter, qData, hasData, onSave, onDelete }: {
 
   async function doDelete() {
     setDelBusy(true);
-    await onDelete(kpi.id, quarter);
-    setData({});
-    setConfirmDel(false);
-    setDelBusy(false);
+    try {
+      await onDelete(kpi.id, quarter);
+      setData({});
+      setConfirmDel(false);
+    } catch (err) {
+      alert(`Failed to clear data: ${(err as Error).message}`);
+    } finally {
+      setDelBusy(false);
+    }
   }
 
   return (
@@ -466,13 +471,18 @@ export function HRKpiPage() {
   }
 
   async function deleteKpi(kpiId: number, qtr: number) {
-    await fetch(`${API}/api/hr-ops/quarterly`, {
+    const res = await fetch(`${API}/api/hr-ops/quarterly`, {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       credentials: "include",
       body: JSON.stringify({ year, quarter: qtr, kpi_id: kpiId }),
     });
-    await load();
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({})) as { message?: string };
+      throw new Error(body.message ?? `Server error ${res.status}`);
+    }
+    // Update state in-place so the accordion stays open and fields reset immediately
+    setQuarterly(prev => prev.filter(r => !(r.kpi_id === kpiId && r.quarter === qtr)));
   }
 
   async function runCalculateQuarter(q: number, silent = false): Promise<boolean> {
