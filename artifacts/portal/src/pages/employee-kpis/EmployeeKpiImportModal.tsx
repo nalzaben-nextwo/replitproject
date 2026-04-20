@@ -524,7 +524,7 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
                     onChange={e => setUserSearch(e.target.value)}
                     className="w-full bg-white/[0.05] border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50"
                   />
-                  {(userSearch || selectedDeptId !== null) && filteredUsers.length > 0 && (
+                  {filteredUsers.length > 0 && (
                     <div className="absolute z-10 top-full mt-1 left-0 right-0 bg-card border border-border rounded-xl shadow-xl max-h-48 overflow-y-auto">
                       {filteredUsers.slice(0, 12).map(u => {
                         const dept = departments.find(d => d.id === u.departmentId);
