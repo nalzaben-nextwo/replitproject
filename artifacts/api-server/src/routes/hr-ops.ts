@@ -51,9 +51,8 @@ function calculateKpiScore(
       if (!cohort) return null;
       const exclusions  = Number(data["exclusions"] ?? 0);
       const voluntary   = Number(data["voluntary_resignations"] ?? 0);
-      const adjusted    = cohort - exclusions;
-      if (adjusted <= 0) return null;
-      const actualRate  = (adjusted - voluntary) / adjusted;
+      // Formula: (cohort - exclusions - voluntary) / cohort * 100
+      const actualRate  = (cohort - exclusions - voluntary) / cohort;
       const target      = RETENTION_TARGETS_1[quarter] ?? 0.90;
       // raw score: >1.0 means exceeds target; cap at 1.1 to limit distortion
       return Math.min(Math.max(actualRate / target, 0), 1.1);
