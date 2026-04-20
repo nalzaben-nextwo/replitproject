@@ -16,10 +16,6 @@ const KPI_DEFS = [
   { id: 7, name: "HR Process Doc & Audit Compliance",       weight: 0.15, target: "Q1:5 docs / Q2-Q4:9 docs + Effective", targetRate: 1.00 },
 ];
 
-// Quarter-specific retention targets (spec values)
-const RETENTION_TARGETS_1: Record<number, number> = { 1: 0.97, 2: 0.95, 3: 0.92, 4: 0.90 };
-const RETENTION_TARGETS_2: Record<number, number> = { 2: 0.95, 3: 0.92, 4: 0.90 };
-
 function rows(r: unknown): unknown[] {
   return (r as { rows?: unknown[] }).rows ?? [];
 }
