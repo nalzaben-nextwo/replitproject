@@ -91,9 +91,12 @@ router.post("/employee-kpis", requireAuth, async (req, res) => {
       period_number = 1, notes = "", status = "ON_TRACK"
     } = req.body as Record<string, unknown>;
 
-    // Determine the owner: employee/manager → always self; admin → can specify user_id
+    // Determine the owner:
+    //   SUPER_ADMIN → can create for any user
+    //   MANAGER     → can create for any user (used when importing KPIs on behalf of an employee)
+    //   employee    → always self
     let ownerId = me.id;
-    if (user_id && me.role === "SUPER_ADMIN") {
+    if (user_id && (me.role === "SUPER_ADMIN" || me.role === "MANAGER")) {
       ownerId = Number(user_id);
     }
 
