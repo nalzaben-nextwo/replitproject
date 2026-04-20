@@ -253,7 +253,8 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 // ─── User type for picker ─────────────────────────────────────────────────────
-interface UserEntry { id: number; username: string; email: string; }
+interface UserEntry { id: number; username: string; email: string; departmentId: number | null; }
+interface DeptEntry  { id: number; name: string; }
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
 interface Props {
@@ -275,18 +276,21 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
   const [applied,        setApplied]        = useState(false);
   const [applyLog,       setApplyLog]       = useState<{ ok: number; fail: number } | null>(null);
   const [users,          setUsers]          = useState<UserEntry[]>([]);
+  const [departments,    setDepartments]    = useState<DeptEntry[]>([]);
+  const [selectedDeptId, setSelectedDeptId] = useState<number | null>(null);
   const [selectedUserId, setSelectedUserId] = useState<number | undefined>(forUserId);
   const [userSearch,     setUserSearch]     = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Fetch users list for the employee picker
+  // Fetch users and departments for the employee picker
   useEffect(() => {
-    fetch(`${API}/api/users`, { credentials: "include" })
-      .then(r => r.ok ? r.json() : [])
-      .then((data: UserEntry[]) => {
-        setUsers(Array.isArray(data) ? data : []);
-      })
-      .catch(() => {});
+    Promise.all([
+      fetch(`${API}/api/users`,       { credentials: "include" }).then(r => r.ok ? r.json() : []),
+      fetch(`${API}/api/departments`, { credentials: "include" }).then(r => r.ok ? r.json() : []),
+    ]).then(([userData, deptData]: [UserEntry[], DeptEntry[]]) => {
+      setUsers(Array.isArray(userData) ? userData : []);
+      setDepartments(Array.isArray(deptData) ? deptData : []);
+    }).catch(() => {});
   }, []);
 
   // When a file is analysed, if we detect a name and no forUserId, auto-select
@@ -366,11 +370,13 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
     if (ok > 0) setTimeout(onApplied, 1600);
   }
 
-  const filteredUsers = users.filter(u =>
-    !userSearch ||
-    u.username.toLowerCase().includes(userSearch.toLowerCase()) ||
-    u.email.toLowerCase().includes(userSearch.toLowerCase())
-  );
+  const filteredUsers = users.filter(u => {
+    const matchesDept = selectedDeptId === null || u.departmentId === selectedDeptId;
+    const matchesSearch = !userSearch ||
+      u.username.toLowerCase().includes(userSearch.toLowerCase()) ||
+      u.email.toLowerCase().includes(userSearch.toLowerCase());
+    return matchesDept && matchesSearch;
+  });
   const selectedUser = users.find(u => u.id === selectedUserId);
 
   const periodLabel = period === "quarterly" ? `Q${periodNum}` : period === "monthly"
@@ -460,41 +466,90 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
                   <div>
                     <div className="text-xs font-bold text-foreground">{selectedUser.username}</div>
                     <div className="text-[10px] text-muted-foreground">{selectedUser.email}</div>
+                    {selectedUser.departmentId && (() => {
+                      const dept = departments.find(d => d.id === selectedUser.departmentId);
+                      return dept ? (
+                        <div className="text-[10px] text-primary/70 font-bold mt-0.5">{dept.name}</div>
+                      ) : null;
+                    })()}
                   </div>
                 </div>
                 {!forUserId && (
-                  <button onClick={() => { setSelectedUserId(undefined); setUserSearch(""); }}
+                  <button onClick={() => { setSelectedUserId(undefined); setUserSearch(""); setSelectedDeptId(null); }}
                     className="text-[10px] text-muted-foreground hover:text-foreground underline">
                     Change
                   </button>
                 )}
               </div>
             ) : (
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder="Search employee by name or email…"
-                  value={userSearch}
-                  onChange={e => setUserSearch(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50"
-                />
-                {userSearch && filteredUsers.length > 0 && (
-                  <div className="absolute z-10 top-full mt-1 left-0 right-0 bg-card border border-border rounded-xl shadow-xl max-h-40 overflow-y-auto">
-                    {filteredUsers.slice(0, 8).map(u => (
-                      <button key={u.id}
-                        onClick={() => { setSelectedUserId(u.id); setUserSearch(""); }}
-                        className="w-full text-left px-3 py-2 hover:bg-white/[0.05] flex items-center gap-2 text-xs border-b border-border/40 last:border-0">
-                        <div className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center text-primary text-[9px] font-black flex-shrink-0">
-                          {u.username.charAt(0).toUpperCase()}
-                        </div>
-                        <div>
-                          <div className="font-bold text-foreground">{u.username}</div>
-                          <div className="text-muted-foreground text-[10px]">{u.email}</div>
-                        </div>
+              <div className="space-y-2">
+                {/* Department filter pills */}
+                {departments.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      onClick={() => setSelectedDeptId(null)}
+                      className={cn(
+                        "text-[10px] font-black px-2.5 py-1 rounded-full border transition-all",
+                        selectedDeptId === null
+                          ? "bg-primary/20 text-primary border-primary/40"
+                          : "bg-white/[0.04] text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
+                      )}
+                    >
+                      All
+                    </button>
+                    {departments.map(dept => (
+                      <button
+                        key={dept.id}
+                        onClick={() => { setSelectedDeptId(dept.id); setUserSearch(""); }}
+                        className={cn(
+                          "text-[10px] font-black px-2.5 py-1 rounded-full border transition-all",
+                          selectedDeptId === dept.id
+                            ? "bg-primary/20 text-primary border-primary/40"
+                            : "bg-white/[0.04] text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
+                        )}
+                      >
+                        {dept.name}
                       </button>
                     ))}
                   </div>
                 )}
+                {/* Search input */}
+                <div className="relative">
+                  <input
+                    type="text"
+                    placeholder={selectedDeptId
+                      ? `Search in ${departments.find(d => d.id === selectedDeptId)?.name ?? "department"}…`
+                      : "Search employee by name or email…"}
+                    value={userSearch}
+                    onChange={e => setUserSearch(e.target.value)}
+                    className="w-full bg-white/[0.05] border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50"
+                  />
+                  {(userSearch || selectedDeptId !== null) && filteredUsers.length > 0 && (
+                    <div className="absolute z-10 top-full mt-1 left-0 right-0 bg-card border border-border rounded-xl shadow-xl max-h-48 overflow-y-auto">
+                      {filteredUsers.slice(0, 12).map(u => {
+                        const dept = departments.find(d => d.id === u.departmentId);
+                        return (
+                          <button key={u.id}
+                            onClick={() => { setSelectedUserId(u.id); setUserSearch(""); }}
+                            className="w-full text-left px-3 py-2 hover:bg-white/[0.05] flex items-center gap-2 text-xs border-b border-border/40 last:border-0">
+                            <div className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center text-primary text-[9px] font-black flex-shrink-0">
+                              {u.username.charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="font-bold text-foreground truncate">{u.username}</div>
+                              <div className="text-muted-foreground text-[10px] truncate">{u.email}</div>
+                            </div>
+                            {dept && (
+                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-primary/10 text-primary/70 border border-primary/20 flex-shrink-0">
+                                {dept.name}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>
