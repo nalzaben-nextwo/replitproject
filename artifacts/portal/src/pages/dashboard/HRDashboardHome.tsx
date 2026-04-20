@@ -37,7 +37,7 @@ const KPI_META: Record<number, { emoji: string; color: string; desc: string; cod
 
 function scorePct(score: number | null) {
   if (score === null) return null;
-  return Math.round(score * 100);
+  return parseFloat((score * 100).toFixed(2));
 }
 
 function healthTier(pct: number | null): { label: string; color: string; bg: string } {

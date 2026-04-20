@@ -52,10 +52,9 @@ function calculateKpiScore(
       const exclusions  = Number(data["exclusions"] ?? 0);
       const voluntary   = Number(data["voluntary_resignations"] ?? 0);
       // Formula: (cohort - exclusions - voluntary) / cohort * 100
+      // Returns the actual retention rate directly (e.g. 0.9438 = 94.38%)
       const actualRate  = (cohort - exclusions - voluntary) / cohort;
-      const target      = RETENTION_TARGETS_1[quarter] ?? 0.90;
-      // raw score: >1.0 means exceeds target; cap at 1.1 to limit distortion
-      return Math.min(Math.max(actualRate / target, 0), 1.1);
+      return Math.min(Math.max(actualRate, 0), 1.1);
     }
 
     // ── KPI 2: New Employee Retention (Post-Probation) ──
