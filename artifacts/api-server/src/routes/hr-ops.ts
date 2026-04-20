@@ -730,4 +730,28 @@ router.post("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
+router.post("/hr-ops/admin-reset-all", requireAuth, requireRole("SUPER_ADMIN"), async (req, res) => {
+  const { confirm } = req.body as { confirm?: string };
+  if (confirm !== "DELETE_ALL_HR_KPI_DATA") {
+    return void res.status(400).json({ message: "Missing confirmation string" });
+  }
+  try {
+    const [q, m, t, s] = await Promise.all([
+      db.execute(sql`DELETE FROM hr_ops_quarterly`),
+      db.execute(sql`DELETE FROM hr_ops_monthly`),
+      db.execute(sql`DELETE FROM hr_ops_timesheet`),
+      db.execute(sql`DELETE FROM hr_ops_setup`),
+    ]);
+    res.json({
+      ok: true,
+      deleted: {
+        quarterly: (q as unknown as { rowCount: number }).rowCount,
+        monthly: (m as unknown as { rowCount: number }).rowCount,
+        timesheet: (t as unknown as { rowCount: number }).rowCount,
+        setup: (s as unknown as { rowCount: number }).rowCount,
+      },
+    });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Reset failed" }); }
+});
+
 export default router;

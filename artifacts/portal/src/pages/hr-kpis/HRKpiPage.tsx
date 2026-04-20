@@ -3,6 +3,7 @@ import { Loader2, Save, ChevronDown, ChevronUp, Info, FileUp, Trash2, CheckCircl
 import { cn } from "@/lib/utils";
 import { HRKpiImportModal } from "./HRKpiImportModal";
 import { HRKpiQuarterlyImportModal } from "./HRKpiQuarterlyImportModal";
+import { useAuth } from "@/hooks/use-auth-context";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -420,11 +421,14 @@ type PageTab = "monthly" | "kpis" | "setup" | "timesheet";
 export function HRKpiPage() {
   const now = new Date();
   const currentQ = Math.ceil((now.getMonth() + 1) / 3);
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
 
   const [year,    setYear]    = useState(now.getFullYear());
   const [quarter, setQuarter] = useState(currentQ);
   const [tab,     setTab]     = useState<PageTab>("monthly");
   const [loading, setLoading] = useState(true);
+  const [adminResetBusy, setAdminResetBusy] = useState(false);
 
   const [setup,     setSetup]     = useState<SetupData>({ cohort_size: 0, leadership_count: 3, leadership_names: [], clients: [] });
   const [quarterly, setQuarterly] = useState<QuarterlyRow[]>([]);
@@ -553,6 +557,31 @@ export function HRKpiPage() {
     } finally { setSetupBusy(false); }
   }
 
+  async function adminResetAll() {
+    if (!window.confirm("⚠️ This will permanently delete ALL HR KPI data (all years, all quarters, all timesheets, and setup). This cannot be undone. Are you sure?")) return;
+    if (!window.confirm("Final confirmation: delete ALL HR KPI data from the database?")) return;
+    setAdminResetBusy(true);
+    try {
+      const res = await fetch(`${API}/api/hr-ops/admin-reset-all`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ confirm: "DELETE_ALL_HR_KPI_DATA" }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        alert(`✅ Cleared: ${data.deleted.quarterly} quarterly, ${data.deleted.monthly} monthly, ${data.deleted.timesheet} timesheet, ${data.deleted.setup} setup rows.`);
+        await load();
+      } else {
+        alert("❌ Reset failed: " + (data.message ?? "Unknown error"));
+      }
+    } catch (err) {
+      alert("❌ Network error during reset");
+    } finally {
+      setAdminResetBusy(false);
+    }
+  }
+
   const pageTabs: { id: PageTab; label: string; emoji: string }[] = [
     { id: "monthly",   label: "Monthly Uploads",  emoji: "📅" },
     { id: "kpis",      label: "KPI Data Entry",   emoji: "📊" },
@@ -604,6 +633,15 @@ export function HRKpiPage() {
           >
             <FileUp className="w-3.5 h-3.5" /> Monthly HC Report
           </button>
+          {isSuperAdmin && (
+            <button
+              onClick={adminResetAll}
+              disabled={adminResetBusy}
+              className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold border transition-all bg-destructive/10 text-destructive border-destructive/40 hover:bg-destructive/20"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> {adminResetBusy ? "Clearing…" : "Clear All Data"}
+            </button>
+          )}
         </div>
       </div>
 
