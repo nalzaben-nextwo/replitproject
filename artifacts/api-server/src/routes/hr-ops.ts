@@ -37,10 +37,9 @@ function calculateKpiScore(
   switch (kpiId) {
 
     // ── KPI 1: Existing Employee Retention ──
-    // Score = actual_retention_rate / quarterly_target_rate (Excel Engine formula).
-    // A score >1.0 means "exceeds target"; capped at 1.1 here to prevent wild distortion.
-    // Display layer should cap at 1.0 (100%). Weighted contribution uses the raw score.
-    // Quarterly targets: Q1=97%, Q2=95%, Q3=92%, Q4=90%.
+    // Returns the actual retention rate directly (e.g. 0.9438 = 94.38%).
+    // Status tier compares this rate to the quarterly target (Q1=0.97, Q2=0.95, Q3=0.92, Q4=0.90),
+    // but the numeric score IS the raw rate. Cap at 1.1 to bound outliers.
     case 1: {
       if (!hasEntry) return null;
       const cohort = setup.cohort_size;
