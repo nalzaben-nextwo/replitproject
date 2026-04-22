@@ -30,3 +30,36 @@ export function requireRole(...roles: string[]) {
     next();
   };
 }
+
+export function requireDepartmentAccess(
+  getDepartmentId: (req: Request) => number | null = (req: Request) => {
+    const v = parseInt(req.params.departmentId, 10);
+    return isNaN(v) ? null : v;
+  }
+) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.user) {
+      res.status(401).json({ error: "Unauthorized" });
+      return;
+    }
+    if (req.user.role === "SUPER_ADMIN") {
+      return next();
+    }
+    if (req.user.role === "MANAGER") {
+      const targetDeptId = getDepartmentId(req);
+      if (targetDeptId === null || targetDeptId === undefined) {
+        return next();
+      }
+      if (req.user.departmentId !== targetDeptId) {
+        res.status(403).json({ error: "access denied" });
+        return;
+      }
+      return next();
+    }
+    if (req.user.role === "EMPLOYEE") {
+      res.status(403).json({ error: "Department access denied" });
+      return;
+    }
+    res.status(403).json({ error: "Forbidden" });
+  };
+}
