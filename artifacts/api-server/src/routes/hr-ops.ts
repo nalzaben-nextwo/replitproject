@@ -273,7 +273,7 @@ async function buildScorecard(year: number, viewQuarter?: number) {
 
 // ─── GET /hr-ops/scorecard?year=2026&quarter=1 ───────────────────────────────
 // Optional ?quarter= bounds ytd and ytdTotal to Q1..quarter (BUG-2 fix).
-router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const year        = Number(req.query.year) || 2026;
     const viewQuarter = req.query.quarter ? Number(req.query.quarter) : undefined;
@@ -289,7 +289,7 @@ router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
 // Lightweight endpoint for dashboard widgets — returns the current quarter's
 // KPI scores without the full quarterly breakdown.
 // buildScorecard is called with viewQuarter so ytd/ytdTotal are already correctly bounded.
-router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const year    = Number(req.query.year)    || 2026;
     const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
@@ -319,7 +319,7 @@ router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
 
 // ─── Setup ────────────────────────────────────────────────────────────────────
 
-router.get("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.get("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`);
@@ -327,7 +327,7 @@ router.get("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), 
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
-router.post("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.post("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year = 2026, cohort_size, leadership_count, leadership_names, clients } = req.body as Record<string, unknown>;
     const yr     = Number(year);
@@ -367,7 +367,7 @@ router.post("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"),
 
 // ─── Quarterly Data ───────────────────────────────────────────────────────────
 
-router.get("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.get("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`);
@@ -375,7 +375,7 @@ router.get("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
-router.post("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.post("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year = 2026, quarter, kpi_id, data } = req.body as Record<string, unknown>;
     if (!quarter || !kpi_id) return void res.status(400).json({ message: "quarter and kpi_id required" });
@@ -394,7 +394,7 @@ router.post("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
 
 // ─── Monthly HC Report Data ──────────────────────────────────────────────────
 
-router.get("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.get("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM hr_ops_monthly WHERE year = ${year} ORDER BY month`);
@@ -402,7 +402,7 @@ router.get("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
-router.post("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.post("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year = 2026, month, cohort_start, cohort_end, voluntary_resignations,
             probation_leavers, total_departures, new_hires, resignations, terminations,
@@ -438,7 +438,7 @@ router.post("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
-router.delete("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.delete("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year, month } = req.body as { year: number; month: number };
     if (!year || !month) return void res.status(400).json({ message: "year and month required" });
@@ -450,7 +450,7 @@ router.delete("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
 // ─── Calculate quarter from accumulated monthly data ──────────────────────────
 // Aggregates hr_ops_monthly rows for the quarter months into hr_ops_quarterly (HR1 & HR3)
 // and updates setup cohort_size from the first month's cohort_start.
-router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year = 2026, quarter } = req.body as Record<string, unknown>;
     if (!quarter) return void res.status(400).json({ message: "quarter required" });
@@ -528,7 +528,7 @@ router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER
 
 // ─── Timesheet (KPI 5) ────────────────────────────────────────────────────────
 
-router.get("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.get("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM hr_ops_timesheet WHERE year = ${year} ORDER BY month, client`);
@@ -536,7 +536,7 @@ router.get("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
-router.delete("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.delete("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year, quarter, kpi_id } = req.body as { year: number; quarter: number; kpi_id: number };
     if (!year || !quarter || !kpi_id) return void res.status(400).json({ message: "year, quarter, kpi_id required" });
@@ -545,7 +545,7 @@ router.delete("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANA
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
-router.delete("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.delete("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year, month, client } = req.body as { year: number; month: number; client: string };
     if (!year || !month || !client) return void res.status(400).json({ message: "year, month, client required" });
@@ -554,7 +554,7 @@ router.delete("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANA
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
-router.delete("/hr-ops/timesheet-client", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.delete("/hr-ops/timesheet-client", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year, client } = req.body as { year: number; client: string };
     if (!year || !client) return void res.status(400).json({ message: "year, client required" });
@@ -566,7 +566,7 @@ router.delete("/hr-ops/timesheet-client", requireAuth, requireRole("SUPER_ADMIN"
 // ─── Quarterly Import from KPI Tracker Excel ──────────────────────────────────
 // Accepts all structured KPI data for one quarter at once.
 // Unlike the monthly-upload path this also updates timesheets_due.
-router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const { year = 2026, quarter, cohort_size, hr1, hr2, hr3, hr4, hr7, timesheets } =
       req.body as {
@@ -715,7 +715,7 @@ router.post("/hr-ops/quarterly-import", requireAuth, requireRole("SUPER_ADMIN", 
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed quarterly import" }); }
 });
 
-router.post("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(), async (req, res) => {
+router.post("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const entries = req.body as Array<{ year?: number; month: number; client: string; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>;
     if (!Array.isArray(entries)) return void res.status(400).json({ message: "Expected array" });
@@ -742,7 +742,7 @@ router.post("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
-router.post("/hr-ops/admin-reset-all", requireAuth, requireRole("SUPER_ADMIN"), requireDepartmentAccess(), async (req, res) => {
+router.post("/hr-ops/admin-reset-all", requireAuth, requireRole("SUPER_ADMIN"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   const { confirm } = req.body as { confirm?: string };
   if (confirm !== "DELETE_ALL_HR_KPI_DATA") {
     return void res.status(400).json({ message: "Missing confirmation string" });
