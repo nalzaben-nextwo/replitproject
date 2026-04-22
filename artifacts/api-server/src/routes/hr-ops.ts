@@ -249,11 +249,8 @@ async function buildScorecard(year: number, viewQuarter?: number) {
     for (const k of kpiScores) {
       const score = (k as any)[`q${q}`] as number | null;
       if (score !== null) {
-        // For HR1/HR2 normalise raw retention rate → performance ratio before weighting.
-        const target = HR_WEIGHTED_TARGETS[k.id]?.[q];
-        const perfScore = target ? score / target : score;
-        // Cap at 1.1 so exceeding target is rewarded but not distorted.
-        weightedSum  += Math.min(perfScore, 1.1) * k.weight;
+        const target = HR_WEIGHTED_TARGETS[k.id]?.[q] ?? 0;
+        weightedSum  += Math.min(normaliseForWeighting(k.id, score, target), 1.1) * k.weight;
         activeWeight += k.weight;
       }
     }
