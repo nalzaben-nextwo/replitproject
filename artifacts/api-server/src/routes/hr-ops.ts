@@ -228,6 +228,14 @@ async function buildScorecard(year: number, viewQuarter?: number) {
     2: {         2: 0.95, 3: 0.92, 4: 0.90 },
   };
 
+  const normaliseForWeighting = (kpiId: number, score: number, quarterlyTarget: number): number => {
+    if (kpiId === 1 || kpiId === 2) {
+      if (!quarterlyTarget || quarterlyTarget === 0) return score;
+      return Math.min(score / quarterlyTarget, 1.1);
+    }
+    return score;
+  };
+
   // Weighted total per quarter — normalized by the sum of active (non-null) KPI weights.
   // This ensures N/A KPIs don't drag the overall score down.
   // HR1 and HR2 scores are raw rates; divide by their quarterly target here so they enter
