@@ -6,6 +6,9 @@ import "../types";
 
 const router: IRouter = Router();
 
+// TODO: verify this ID against the departments table; defaulting to 1 (HR dept).
+const HR_DEPT_ID = 1;
+
 const KPI_DEFS = [
   { id: 1, name: "Existing Employee Retention",             weight: 0.30, target: "Q1≥97% / Q2≥95% / Q3≥92% / Q4≥90%", targetRate: 0.90 },
   { id: 2, name: "New Employee Retention (Post-Probation)", weight: 0.15, target: "Q2≥95% / Q3≥92% / Q4≥90%",           targetRate: 0.90 },
@@ -165,7 +168,19 @@ function calculateKpiScore(
 // ─── Shared scorecard builder ──────────────────────────────────────────────────
 // viewQuarter: when provided, bounds `ytd` and `ytdTotal` to Q1..viewQuarter only.
 // This prevents future-quarter data from leaking into a prior quarter's YTD display.
-async function buildScorecard(year: number, viewQuarter?: number) {
+async function buildScorecardForDepartment(departmentId: number, year: number, viewQuarter?: number) {
+  if (departmentId !== HR_DEPT_ID) {
+    return {
+      year,
+      setup: { cohort_size: 0, leadership_count: 0, leadership_names: [], clients: [] },
+      kpiScores: [],
+      weightedTotals: { q1: null, q2: null, q3: null, q4: null } as Record<string, number | null>,
+      ytdTotal: null as number | null,
+      kpiDefs: KPI_DEFS,
+      hasData: { q1: false, q2: false, q3: false, q4: false },
+    };
+  }
+
   const [setupRows, quarterlyRows, timesheetRows, monthlyRows] = await Promise.all([
     db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`),
     db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`),
@@ -277,7 +292,7 @@ router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
   try {
     const year        = Number(req.query.year) || 2026;
     const viewQuarter = req.query.quarter ? Number(req.query.quarter) : undefined;
-    const data        = await buildScorecard(year, viewQuarter);
+    const data        = await buildScorecardForDepartment(req.user!.departmentId as number, year, viewQuarter);
     res.json(data);
   } catch (err) {
     console.error(err);
@@ -288,12 +303,12 @@ router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
 // ─── GET /hr-ops/kpi-snapshot?year=2026&quarter=1 ────────────────────────────
 // Lightweight endpoint for dashboard widgets — returns the current quarter's
 // KPI scores without the full quarterly breakdown.
-// buildScorecard is called with viewQuarter so ytd/ytdTotal are already correctly bounded.
+// buildScorecardForDepartment is called with viewQuarter so ytd/ytdTotal are already correctly bounded.
 router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireDepartmentAccess(req => req.user?.departmentId ?? null), async (req, res) => {
   try {
     const year    = Number(req.query.year)    || 2026;
     const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
-    const data    = await buildScorecard(year, quarter);   // viewQuarter bounds YTD
+    const data    = await buildScorecardForDepartment(req.user!.departmentId as number, year, quarter);   // viewQuarter bounds YTD
 
     const qKey = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
     const kpis = data.kpiScores.map(k => ({
@@ -306,7 +321,7 @@ router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
     }));
 
     const weightedTotal = (data.weightedTotals as any)[qKey] as number | null;
-    // ytdTotal comes directly from buildScorecard — already bounded to viewQuarter
+    // ytdTotal comes directly from buildScorecardForDepartment — already bounded to viewQuarter
     const ytdTotal = data.ytdTotal;
     const hasData  = (data.hasData as any)[qKey] as boolean;
 
