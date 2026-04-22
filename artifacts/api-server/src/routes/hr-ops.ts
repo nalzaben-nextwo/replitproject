@@ -145,15 +145,15 @@ function calculateKpiScore(
       const ratingScore    = auditRating ? (ratingMap[auditRating] ?? null) : null;
 
       if (quarter === 4 && ratingScore !== null && closureRate !== null) {
-        return Math.min(docScore * 0.4 + ratingScore * 0.3 + closureRate * 0.3, 1.5);
+        return Math.min(docScore * 0.4 + ratingScore * 0.3 + closureRate * 0.3, 1.1);
       }
       // Q1 / Q2 / Q3 (or Q4 without audit data yet) — full formula when findings tracked
       if (closureRate !== null) {
-        return Math.min(docScore * 0.6 + closureRate * 0.4, 1.5);
+        return Math.min(docScore * 0.6 + closureRate * 0.4, 1.1);
       }
       // No findings entered yet — score purely on documentation completion (doc target %)
       // so 3/5 docs = 60%, not penalised for untracken audit data
-      if (documented > 0) return Math.min(docScore, 1.5);
+      if (documented > 0) return Math.min(docScore, 1.1);
       return null;
     }
 
