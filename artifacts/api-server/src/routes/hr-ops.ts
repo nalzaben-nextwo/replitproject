@@ -53,8 +53,10 @@ function calculateKpiScore(
     }
 
     // ── KPI 2: New Employee Retention (Post-Probation) ──
-    // Score = actual retention rate (retained / passed), capped at [0, 1.0].
-    // N/A for Q1.
+    // Returns the actual retention rate directly — (passed - left_after_probation) / passed.
+    // N/A for Q1 (no probation data yet).
+    // Status tier compares this rate to the quarterly target (Q2=0.95, Q3=0.92, Q4=0.90),
+    // but the numeric score IS the raw rate. Cap at 1.1 to bound outliers.
     case 2: {
       if (quarter === 1) return null;
       if (data["na"]) return null;
