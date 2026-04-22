@@ -220,8 +220,18 @@ async function buildScorecard(year: number, viewQuarter?: number) {
     return { ...kpi, q1: quarterScores[1], q2: quarterScores[2], q3: quarterScores[3], q4: quarterScores[4], ytd, ytdByQuarter };
   });
 
+  // Quarterly targets for HR1 and HR2 — used only to normalise their raw-rate scores
+  // into performance-ratio space before weighted aggregation.
+  // Per-tile display is unaffected (it uses kpiScores directly).
+  const HR_WEIGHTED_TARGETS: Record<number, Record<number, number>> = {
+    1: { 1: 0.97, 2: 0.95, 3: 0.92, 4: 0.90 },
+    2: {         2: 0.95, 3: 0.92, 4: 0.90 },
+  };
+
   // Weighted total per quarter — normalized by the sum of active (non-null) KPI weights.
   // This ensures N/A KPIs don't drag the overall score down.
+  // HR1 and HR2 scores are raw rates; divide by their quarterly target here so they enter
+  // the weighted sum on the same "ratio-to-target" scale as all other KPIs.
   const weightedTotals: Record<string, number | null> = {};
   for (const q of [1, 2, 3, 4]) {
     const hasAnyData = kpiScores.some(k => (k as any)[`q${q}`] !== null);
@@ -231,9 +241,11 @@ async function buildScorecard(year: number, viewQuarter?: number) {
     for (const k of kpiScores) {
       const score = (k as any)[`q${q}`] as number | null;
       if (score !== null) {
-        // Allow scores up to 1.1 for the weighted contribution so that HR1 (and HR2)
-        // "exceeds target" performance is rewarded, but cap at 1.1 to prevent distortion.
-        weightedSum  += Math.min(score, 1.1) * k.weight;
+        // For HR1/HR2 normalise raw retention rate → performance ratio before weighting.
+        const target = HR_WEIGHTED_TARGETS[k.id]?.[q];
+        const perfScore = target ? score / target : score;
+        // Cap at 1.1 so exceeding target is rewarded but not distorted.
+        weightedSum  += Math.min(perfScore, 1.1) * k.weight;
         activeWeight += k.weight;
       }
     }
