@@ -64,7 +64,7 @@ function calculateKpiScore(
       if (passed === 0) return null;
       const left        = Number(data["left_after_probation"] ?? 0);
       const actualRate  = (passed - left) / passed;
-      return Math.min(Math.max(actualRate, 0), 1.0);
+      return Math.min(Math.max(actualRate, 0), 1.1);
     }
 
     // ── KPI 3: Resignation Notification SLA ──
