@@ -6,56 +6,12 @@ import {
 } from "@workspace/api-zod";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 import { requireAuth } from "../middlewares/auth";
-import { db } from "@workspace/db";
-import { sql } from "drizzle-orm";
+import { db, objectUploadGrantsTable } from "@workspace/db";
+import { sql, eq } from "drizzle-orm";
 import "../types";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
-
-/**
- * Authorise private-object access by cross-referencing the object path with
- * known document attachments and completion evidence in the DB.
- *
- * Rules (SUPER_ADMIN bypasses this function entirely):
- *  - Document attachment  → caller must share the document's departmentId.
- *  - Completion evidence  → caller is the evidence owner OR shares the
- *                           document's departmentId (manager view).
- *  - Orphaned object      → deny (object not linked to any known record).
- */
-async function canAccessPrivateObject(
-  objectPath: string,
-  userId: number,
-  departmentId: number | null,
-): Promise<boolean> {
-  // 1. Check if this path is a document attachment.
-  const docRows = await db.execute(sql`
-    SELECT department_id FROM documents
-    WHERE file_url = ${objectPath}
-    LIMIT 1
-  `);
-  if (docRows.rows.length > 0) {
-    const row = docRows.rows[0] as { department_id: number };
-    return departmentId !== null && row.department_id === departmentId;
-  }
-
-  // 2. Check if this path is completion evidence.
-  const compRows = await db.execute(sql`
-    SELECT pc.user_id, d.department_id
-    FROM policy_completions pc
-    JOIN documents d ON d.id = pc.document_id
-    WHERE pc.file_url = ${objectPath}
-    LIMIT 1
-  `);
-  if (compRows.rows.length > 0) {
-    const row = compRows.rows[0] as { user_id: number; department_id: number };
-    // Employee who submitted it, or any user in the document's department.
-    return row.user_id === userId || (departmentId !== null && row.department_id === departmentId);
-  }
-
-  // 3. Object exists but is not referenced by any authorised record — deny.
-  return false;
-}
 
 /**
  * POST /storage/uploads/request-url
@@ -63,6 +19,10 @@ async function canAccessPrivateObject(
  * Request a presigned URL for file upload.
  * The client sends JSON metadata (name, size, contentType) — NOT the file.
  * Then uploads the file directly to the returned presigned URL.
+ *
+ * Side effect: records (objectPath, userId, departmentId) in object_upload_grants
+ * so that the download route can verify ownership without trusting client-controlled
+ * file_url strings in other tables.
  */
 router.post("/storage/uploads/request-url", requireAuth, async (req: Request, res: Response) => {
   const parsed = RequestUploadUrlBody.safeParse(req.body);
@@ -73,9 +33,18 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
 
   try {
     const { name, size, contentType } = parsed.data;
+    const currentUser = req.user!;
 
     const uploadURL = await objectStorageService.getObjectEntityUploadURL();
     const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
+
+    // Record the issuing user as the authoritative owner of this object path.
+    // This row is immutable from the client's perspective — only the server writes it.
+    await db.insert(objectUploadGrantsTable).values({
+      objectPath,
+      userId: currentUser.id,
+      departmentId: currentUser.departmentId ?? null,
+    }).onConflictDoNothing();
 
     res.json(
       RequestUploadUrlResponse.parse({
@@ -151,8 +120,10 @@ function isSafeContentType(ct: string): boolean {
  *
  * Serve private object entities.
  * - Requires authentication.
- * - SUPER_ADMIN may access any object; other roles are checked against
- *   the documents / policy_completions tables via canAccessPrivateObject().
+ * - Authorization uses the object_upload_grants table (written only at presign
+ *   time, never directly by clients) to determine who owns the object.
+ *   A non-SUPER_ADMIN user may download an object when they are the uploader
+ *   OR they share the uploader's departmentId.
  * - Dangerous MIME types are forced to application/octet-stream so uploaded
  *   HTML/SVG files cannot execute script under the portal origin.
  */
@@ -164,12 +135,27 @@ router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Resp
     const currentUser = req.user!;
 
     if (currentUser.role !== "SUPER_ADMIN") {
-      const allowed = await canAccessPrivateObject(
-        objectPath,
-        currentUser.id,
-        currentUser.departmentId ?? null,
-      );
-      if (!allowed) {
+      // Look up the server-issued grant for this object path.
+      const [grant] = await db
+        .select()
+        .from(objectUploadGrantsTable)
+        .where(eq(objectUploadGrantsTable.objectPath, objectPath))
+        .limit(1);
+
+      if (!grant) {
+        // No grant record — object was not issued through our upload endpoint.
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      }
+
+      // Allow the original uploader, or any user sharing the uploader's department.
+      const isOwner = grant.userId === currentUser.id;
+      const sameDept =
+        grant.departmentId !== null &&
+        currentUser.departmentId !== null &&
+        grant.departmentId === currentUser.departmentId;
+
+      if (!isOwner && !sameDept) {
         res.status(403).json({ error: "Forbidden" });
         return;
       }

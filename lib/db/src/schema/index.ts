@@ -11,3 +11,4 @@ export * from "./recognitions";
 export * from "./transactions";
 export * from "./shopItems";
 export * from "./kpiTasks";
+export * from "./objectUploadGrants";

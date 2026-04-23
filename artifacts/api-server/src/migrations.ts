@@ -325,5 +325,17 @@ export async function runMigrations(): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_employee_kpis_period ON employee_kpis (year, period, period_number)
   `);
 
+  // Object upload grants — server-controlled mapping of (objectPath → userId, departmentId)
+  // Written only at presign time; used as the immutable trust anchor for private-file download auth.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS object_upload_grants (
+      id SERIAL PRIMARY KEY,
+      object_path TEXT NOT NULL UNIQUE,
+      user_id INTEGER NOT NULL REFERENCES users(id),
+      department_id INTEGER,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    )
+  `);
+
   console.log("Migrations applied.");
 }
