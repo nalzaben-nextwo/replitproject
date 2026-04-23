@@ -6,10 +6,56 @@ import {
 } from "@workspace/api-zod";
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 import { requireAuth } from "../middlewares/auth";
+import { db } from "@workspace/db";
+import { sql } from "drizzle-orm";
 import "../types";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
+
+/**
+ * Authorise private-object access by cross-referencing the object path with
+ * known document attachments and completion evidence in the DB.
+ *
+ * Rules (SUPER_ADMIN bypasses this function entirely):
+ *  - Document attachment  → caller must share the document's departmentId.
+ *  - Completion evidence  → caller is the evidence owner OR shares the
+ *                           document's departmentId (manager view).
+ *  - Orphaned object      → deny (object not linked to any known record).
+ */
+async function canAccessPrivateObject(
+  objectPath: string,
+  userId: number,
+  departmentId: number | null,
+): Promise<boolean> {
+  // 1. Check if this path is a document attachment.
+  const docRows = await db.execute(sql`
+    SELECT department_id FROM documents
+    WHERE file_url = ${objectPath}
+    LIMIT 1
+  `);
+  if (docRows.rows.length > 0) {
+    const row = docRows.rows[0] as { department_id: number };
+    return departmentId !== null && row.department_id === departmentId;
+  }
+
+  // 2. Check if this path is completion evidence.
+  const compRows = await db.execute(sql`
+    SELECT pc.user_id, d.department_id
+    FROM policy_completions pc
+    JOIN documents d ON d.id = pc.document_id
+    WHERE pc.file_url = ${objectPath}
+    LIMIT 1
+  `);
+  if (compRows.rows.length > 0) {
+    const row = compRows.rows[0] as { user_id: number; department_id: number };
+    // Employee who submitted it, or any user in the document's department.
+    return row.user_id === userId || (departmentId !== null && row.department_id === departmentId);
+  }
+
+  // 3. Object exists but is not referenced by any authorised record — deny.
+  return false;
+}
 
 /**
  * POST /storage/uploads/request-url
@@ -103,17 +149,33 @@ function isSafeContentType(ct: string): boolean {
 /**
  * GET /storage/objects/*
  *
- * Serve private object entities.  Requires authentication; dangerous MIME
- * types are forced to application/octet-stream so uploaded HTML/SVG files
- * cannot execute script under the portal origin.
+ * Serve private object entities.
+ * - Requires authentication.
+ * - SUPER_ADMIN may access any object; other roles are checked against
+ *   the documents / policy_completions tables via canAccessPrivateObject().
+ * - Dangerous MIME types are forced to application/octet-stream so uploaded
+ *   HTML/SVG files cannot execute script under the portal origin.
  */
 router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Response) => {
   try {
     const raw = req.params.path;
     const wildcardPath = Array.isArray(raw) ? raw.join("/") : raw;
     const objectPath = `/objects/${wildcardPath}`;
-    const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
+    const currentUser = req.user!;
 
+    if (currentUser.role !== "SUPER_ADMIN") {
+      const allowed = await canAccessPrivateObject(
+        objectPath,
+        currentUser.id,
+        currentUser.departmentId ?? null,
+      );
+      if (!allowed) {
+        res.status(403).json({ error: "Forbidden" });
+        return;
+      }
+    }
+
+    const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
     const response = await objectStorageService.downloadObject(objectFile);
 
     res.status(response.status);
