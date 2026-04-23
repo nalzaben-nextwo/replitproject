@@ -84,6 +84,11 @@ router.get("/employee-kpis", requireAuth, async (req, res) => {
 router.post("/employee-kpis", requireAuth, async (req, res) => {
   try {
     const me = req.user!;
+
+    if (me.role === "EMPLOYEE") {
+      return void res.status(403).json({ message: "Employees cannot create KPI records. Your manager will add KPIs for you." });
+    }
+
     const {
       user_id, title, category = "General", unit = "%",
       target = 100, actual, weight = 0,
@@ -94,7 +99,6 @@ router.post("/employee-kpis", requireAuth, async (req, res) => {
     // Determine the owner:
     //   SUPER_ADMIN → can create for any user
     //   MANAGER     → can create for users within their own department only
-    //   employee    → always self
     let ownerId = me.id;
     if (user_id && me.role === "SUPER_ADMIN") {
       ownerId = Number(user_id);

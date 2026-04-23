@@ -7,13 +7,20 @@ import "../types";
 const router: IRouter = Router();
 
 async function recalcKpiProgress(kpiId: number) {
-  const tasks = await db.select({ p: kpiTasksTable.progressPercentage })
+  const tasks = await db.select({ p: kpiTasksTable.progressPercentage, s: kpiTasksTable.status })
     .from(kpiTasksTable)
     .where(eq(kpiTasksTable.kpiId, kpiId));
   if (tasks.length === 0) return;
-  const avgPct = tasks.reduce((s, t) => s + t.p, 0) / tasks.length;
+  const approvedTasks = tasks.filter(t => t.s === "approved");
   const [kpi] = await db.select().from(objectivesTable).where(eq(objectivesTable.id, kpiId)).limit(1);
   if (!kpi) return;
+  if (approvedTasks.length === 0) {
+    await db.update(objectivesTable)
+      .set({ currentValue: 0 })
+      .where(eq(objectivesTable.id, kpiId));
+    return;
+  }
+  const avgPct = approvedTasks.reduce((s, t) => s + t.p, 0) / approvedTasks.length;
   await db.update(objectivesTable)
     .set({ currentValue: (avgPct / 100) * kpi.targetValue })
     .where(eq(objectivesTable.id, kpiId));
