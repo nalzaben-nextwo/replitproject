@@ -156,8 +156,27 @@ router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Resp
         grant.departmentId === currentUser.departmentId;
 
       if (!isOwner && !sameDept) {
-        res.status(403).json({ error: "Forbidden" });
-        return;
+        // Fallback: if the grant has no department (e.g. uploaded by SUPER_ADMIN),
+        // check whether the object is referenced by a document or completion that
+        // belongs to the caller's department.
+        if (grant.departmentId === null && currentUser.departmentId !== null) {
+          const ref = await db.execute(sql`
+            SELECT 1 FROM documents
+            WHERE file_url = ${objectPath} AND department_id = ${currentUser.departmentId}
+            UNION ALL
+            SELECT 1 FROM policy_completions pc
+            JOIN documents d ON d.id = pc.document_id
+            WHERE pc.file_url = ${objectPath} AND d.department_id = ${currentUser.departmentId}
+            LIMIT 1
+          `);
+          if (ref.rows.length === 0) {
+            res.status(403).json({ error: "Forbidden" });
+            return;
+          }
+        } else {
+          res.status(403).json({ error: "Forbidden" });
+          return;
+        }
       }
     }
 

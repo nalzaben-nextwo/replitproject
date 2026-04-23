@@ -337,5 +337,32 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // Backfill grants for file_url values that existed before this table was introduced.
+  // Attributes each existing object to its document author (or completion submitter) and
+  // the document's department so that historical attachments remain accessible.
+  await db.execute(sql`
+    INSERT INTO object_upload_grants (object_path, user_id, department_id)
+    SELECT DISTINCT
+      d.file_url,
+      COALESCE(d.author_id, (SELECT id FROM users WHERE role = 'SUPER_ADMIN' ORDER BY id LIMIT 1)) AS user_id,
+      d.department_id
+    FROM documents d
+    WHERE d.file_url IS NOT NULL
+      AND d.file_url LIKE '/objects/%'
+    ON CONFLICT (object_path) DO NOTHING
+  `);
+  await db.execute(sql`
+    INSERT INTO object_upload_grants (object_path, user_id, department_id)
+    SELECT DISTINCT
+      pc.file_url,
+      pc.user_id,
+      d.department_id
+    FROM policy_completions pc
+    JOIN documents d ON d.id = pc.document_id
+    WHERE pc.file_url IS NOT NULL
+      AND pc.file_url LIKE '/objects/%'
+    ON CONFLICT (object_path) DO NOTHING
+  `);
+
   console.log("Migrations applied.");
 }
