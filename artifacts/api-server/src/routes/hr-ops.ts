@@ -169,7 +169,8 @@ function calculateKpiScore(
 // viewQuarter: when provided, bounds `ytd` and `ytdTotal` to Q1..viewQuarter only.
 // This prevents future-quarter data from leaking into a prior quarter's YTD display.
 async function buildScorecardForDepartment(departmentId: number, year: number, viewQuarter?: number) {
-  if (departmentId !== HR_DEPT_ID) {
+  const resolvedDeptId = departmentId ?? HR_DEPT_ID;
+  if (resolvedDeptId !== HR_DEPT_ID) {
     return {
       year,
       setup: { cohort_size: 0, leadership_count: 0, leadership_names: [], clients: [] },
