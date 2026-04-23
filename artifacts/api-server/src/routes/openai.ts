@@ -1,15 +1,20 @@
 import { Router, type IRouter } from "express";
 import { db, conversations, messages } from "@workspace/db";
 import { CreateConversationBody, SendMessageBody } from "@workspace/api-zod";
-import { eq, and } from "drizzle-orm";
+import { eq, and, asc } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
 import "../types";
 
 /** Search the policies table for content relevant to the user's question. */
-async function findRelevantPolicies(query: string, departmentId?: number | null): Promise<string> {
+async function findRelevantPolicies(query: string, departmentId?: number | null, role?: string | null): Promise<string> {
   try {
+    // Users without a department assignment cannot access any policy context,
+    // unless they are a SUPER_ADMIN who may see all departments.
+    const isSuperAdmin = role === "SUPER_ADMIN";
+    if (!departmentId && !isSuperAdmin) return "";
+
     const keywords = query
       .toLowerCase()
       .split(/\s+/)
@@ -27,9 +32,9 @@ async function findRelevantPolicies(query: string, departmentId?: number | null)
       sql` OR `
     );
 
-    // Filter by department if not SUPER_ADMIN
+    // Filter by department unless the caller is a SUPER_ADMIN
     let deptFilterSql = sql``;
-    if (departmentId) {
+    if (departmentId && !isSuperAdmin) {
       const deptRows = (await db.execute(sql`SELECT name FROM departments WHERE id = ${departmentId}`)) as { rows: { name: string }[] };
       const deptName = deptRows.rows[0]?.name;
       if (deptName) {
@@ -214,14 +219,20 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
       content: body.content,
     });
 
-    const allMsgs = await db.select().from(messages).where(eq(messages.conversationId, id));
+    const allMsgs = await db.select().from(messages)
+      .where(eq(messages.conversationId, id))
+      .orderBy(asc(messages.createdAt));
 
-    const chatMessages = allMsgs.map(m => ({
+    // Cap the history window sent to OpenAI to the most recent 20 messages to
+    // prevent cost exhaustion from unbounded conversation replay.
+    const recentMsgs = allMsgs.slice(-20);
+
+    const chatMessages = recentMsgs.map(m => ({
       role: m.role as "user" | "assistant" | "system",
       content: m.content,
     }));
 
-    const policyContext = await findRelevantPolicies(body.content, req.user!.departmentId);
+    const policyContext = await findRelevantPolicies(body.content, req.user!.departmentId, req.user!.role);
 
     chatMessages.unshift({
       role: "system",

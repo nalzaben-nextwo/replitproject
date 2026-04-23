@@ -14,7 +14,7 @@ app.use(cors({
   credentials: true,
   origin: true,
 }));
-app.use(express.json({ limit: "10mb" }));
+app.use(express.json({ limit: "50kb" }));
 app.use(express.urlencoded({ extended: true }));
 
 const isProduction = process.env.NODE_ENV === "production";
