@@ -18,7 +18,15 @@
     "overrides": {
       "path-to-regexp": "8.4.0",
       "picomatch@~2": "2.3.2",
-      "picomatch@~4": "4.0.4"
+      "picomatch@~4": "4.0.4",
+      "@tootallnate/once": "^3.0.1",
+      "@xmldom/xmldom": "^0.8.13",
+      "brace-expansion@~2": "^2.0.3",
+      "esbuild@~0.18": "^0.25.0",
+      "fast-xml-parser": "^5.7.0",
+      "uuid@~8": "^14.0.0",
+      "uuid@~9": "^14.0.0",
+      "yaml": "^2.8.3"
     }
   }
 }
