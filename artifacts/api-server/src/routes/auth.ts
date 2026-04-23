@@ -55,14 +55,35 @@ router.post("/auth/register", async (req, res) => {
   try {
     const body = RegisterBody.parse(req.body);
 
-    const existingUser = await db.select().from(usersTable).where(eq(usersTable.email, body.email)).limit(1);
-    if (existingUser.length > 0) {
-      res.status(400).json({ message: "Email already registered" });
+    const [existingByEmail] = await db.select().from(usersTable).where(eq(usersTable.email, body.email)).limit(1);
+
+    if (existingByEmail) {
+      if (existingByEmail.isVerified) {
+        res.status(400).json({ message: "Email already registered" });
+        return;
+      }
+      const [conflictingUsername] = await db.select().from(usersTable)
+        .where(eq(usersTable.username, body.username)).limit(1);
+      if (conflictingUsername && conflictingUsername.id !== existingByEmail.id) {
+        res.status(400).json({ message: "Username already taken" });
+        return;
+      }
+      const passwordHash = hashPassword(body.password);
+      await db.update(usersTable).set({ username: body.username, passwordHash }).where(eq(usersTable.id, existingByEmail.id));
+      await db.delete(otpCodesTable).where(eq(otpCodesTable.userId, existingByEmail.id));
+      const otpCode = generateOtp();
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+      await db.insert(otpCodesTable).values({ userId: existingByEmail.id, code: otpCode, expiresAt });
+      const isDev = process.env.NODE_ENV !== "production";
+      res.status(201).json({
+        message: "Registration successful. Please check your email for a verification code.",
+        ...(isDev && { otp: otpCode }),
+      });
       return;
     }
 
-    const existingUsername = await db.select().from(usersTable).where(eq(usersTable.username, body.username)).limit(1);
-    if (existingUsername.length > 0) {
+    const [existingUsername] = await db.select().from(usersTable).where(eq(usersTable.username, body.username)).limit(1);
+    if (existingUsername) {
       res.status(400).json({ message: "Username already taken" });
       return;
     }
@@ -73,12 +94,21 @@ router.post("/auth/register", async (req, res) => {
       email: body.email,
       passwordHash,
       role: "EMPLOYEE",
-      isVerified: true,
+      isVerified: false,
     }).returning();
 
+    const otpCode = generateOtp();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await db.insert(otpCodesTable).values({
+      userId: user.id,
+      code: otpCode,
+      expiresAt,
+    });
+
+    const isDev = process.env.NODE_ENV !== "production";
     res.status(201).json({
-      message: "Registration successful. You can now sign in.",
-      user: formatUser(user),
+      message: "Registration successful. Please check your email for a verification code.",
+      ...(isDev && { otp: otpCode }),
     });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Registration failed";

@@ -3,6 +3,7 @@ import express, { type Express } from "express";
 import cors from "cors";
 import session from "express-session";
 import connectPgSimple from "connect-pg-simple";
+import rateLimit from "express-rate-limit";
 import { pool } from "@workspace/db";
 import router from "./routes";
 
@@ -42,6 +43,18 @@ app.use(session({
     maxAge: 24 * 60 * 60 * 1000,
   },
 }));
+
+const authRateLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many requests, please try again later." },
+});
+
+app.use("/api/auth/register", authRateLimit);
+app.use("/api/auth/login", authRateLimit);
+app.use("/api/auth/verify-otp", authRateLimit);
 
 app.use("/api", router);
 
