@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, documentsTable, usersTable, type Document } from "@workspace/db";
+import { db, documentsTable, usersTable, objectUploadGrantsTable, type Document } from "@workspace/db";
 import { eq, and, sql, type SQL } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { postAchievementToFeed } from "./feed";
@@ -9,6 +9,35 @@ import "../types";
 const router: IRouter = Router();
 
 type DocumentType = "POLICY" | "PROCEDURE" | "GUIDE" | "KPI" | "OKR";
+
+/**
+ * Verify that `fileUrl` was issued via our upload grant system to the caller
+ * or a user in the same department. Returns false if the reference is missing
+ * or belongs to a different department/user.
+ */
+async function isAuthorizedFileRef(
+  fileUrl: string | undefined | null,
+  userId: number,
+  departmentId: number | null | undefined,
+  role: string,
+): Promise<boolean> {
+  if (!fileUrl) return true; // no attachment — always fine
+  const [grant] = await db
+    .select()
+    .from(objectUploadGrantsTable)
+    .where(eq(objectUploadGrantsTable.objectPath, fileUrl))
+    .limit(1);
+  if (!grant) return false; // no grant record — not issued by us
+  if (role === "SUPER_ADMIN") return true;
+  if (grant.userId === userId) return true;
+  if (
+    grant.departmentId !== null &&
+    departmentId !== null &&
+    departmentId !== undefined &&
+    grant.departmentId === departmentId
+  ) return true;
+  return false;
+}
 
 function formatDocument(d: Document) {
   return {
@@ -43,6 +72,10 @@ router.get("/documents", requireAuth, async (req, res) => {
         res.json([]);
         return;
       }
+      // Employees may only see approved documents; managers and above may see all.
+      if (currentUser.role === "EMPLOYEE") {
+        conditions.push(eq(documentsTable.status, "APPROVED"));
+      }
     } else if (departmentId) {
       conditions.push(eq(documentsTable.departmentId, departmentId));
     }
@@ -51,7 +84,8 @@ router.get("/documents", requireAuth, async (req, res) => {
       conditions.push(eq(documentsTable.type, type as "POLICY" | "PROCEDURE" | "GUIDE"));
     }
 
-    if (status) {
+    // Only allow status filter for privileged roles; employees are already locked to APPROVED above.
+    if (status && currentUser.role !== "EMPLOYEE") {
       conditions.push(eq(documentsTable.status, status as "DRAFT" | "APPROVED"));
     }
 
@@ -89,6 +123,10 @@ router.post("/documents", requireAuth, async (req, res) => {
         res.status(403).json({ message: "Can only create documents for your own department" });
         return;
       }
+      if (!(await isAuthorizedFileRef(fileUrl, currentUser.id, currentUser.departmentId, currentUser.role))) {
+        res.status(403).json({ message: "You are not authorized to attach this file" });
+        return;
+      }
       const [doc] = await db.insert(documentsTable).values({
         title,
         content: safeContent,
@@ -106,6 +144,11 @@ router.post("/documents", requireAuth, async (req, res) => {
 
     if (currentUser.role === "MANAGER" && departmentId !== currentUser.departmentId) {
       res.status(403).json({ message: "Can only create documents for your department" });
+      return;
+    }
+
+    if (!(await isAuthorizedFileRef(fileUrl, currentUser.id, currentUser.departmentId, currentUser.role))) {
+      res.status(403).json({ message: "You are not authorized to attach this file" });
       return;
     }
 
@@ -161,6 +204,12 @@ router.get("/documents/:id", requireAuth, async (req, res) => {
 
     const currentUser = req.user!;
     if (currentUser.role !== "SUPER_ADMIN" && doc.departmentId !== currentUser.departmentId) {
+      res.status(403).json({ message: "Insufficient permissions" });
+      return;
+    }
+
+    // Employees may not view draft documents; those are manager/admin-only.
+    if (currentUser.role === "EMPLOYEE" && doc.status === "DRAFT") {
       res.status(403).json({ message: "Insufficient permissions" });
       return;
     }
@@ -236,6 +285,10 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
         res.status(403).json({ message: "You can only edit your own draft documents" });
         return;
       }
+      if (!(await isAuthorizedFileRef(fileUrl, currentUser.id, currentUser.departmentId, currentUser.role))) {
+        res.status(403).json({ message: "You are not authorized to attach this file" });
+        return;
+      }
       const updateData: Partial<Pick<Document, "title" | "content" | "type" | "fileUrl" | "fileName">> = {};
       if (title !== undefined) updateData.title = title;
       if (content !== undefined) updateData.content = content;
@@ -250,6 +303,11 @@ router.patch("/documents/:id", requireAuth, async (req, res) => {
 
     if (currentUser.role === "MANAGER" && existing.departmentId !== currentUser.departmentId) {
       res.status(403).json({ message: "Insufficient permissions" });
+      return;
+    }
+
+    if (!(await isAuthorizedFileRef(fileUrl, currentUser.id, currentUser.departmentId, currentUser.role))) {
+      res.status(403).json({ message: "You are not authorized to attach this file" });
       return;
     }
 
@@ -291,6 +349,12 @@ router.post("/documents/:id/submit-completion", requireAuth, async (req, res) =>
         res.status(403).json({ message: "Insufficient permissions" });
         return;
       }
+    }
+
+    // Validate that the attached file was legitimately uploaded by this user / their department.
+    if (!(await isAuthorizedFileRef(file_url, currentUser.id, currentUser.departmentId, currentUser.role))) {
+      res.status(403).json({ message: "You are not authorized to attach this file" });
+      return;
     }
 
     // Upsert — employee can re-submit if previously rejected

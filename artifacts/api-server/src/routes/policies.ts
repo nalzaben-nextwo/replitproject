@@ -114,12 +114,24 @@ router.patch("/policies/:id", requireAuth, async (req, res) => {
     }
 
     const { title, doc_id, category, version, effective_date, owner, content } = req.body as Record<string, unknown>;
+
+    // Non-admin users must not be allowed to change the category (department mapping).
+    // Moving a policy to a different category would inject it into another department's feed.
+    if (user.role !== "SUPER_ADMIN" && category !== undefined) {
+      const deptName = await getUserDeptName(user.departmentId ?? null);
+      if (!deptName || String(category).toLowerCase() !== deptName.toLowerCase()) {
+        return void res.status(403).json({ message: "You cannot change the department of a policy" });
+      }
+    }
+
     const contentStr = JSON.stringify(content ?? []);
+    // Non-SUPER_ADMIN users may never rewrite the category column; it is stripped from their updates.
+    const categoryValue = user.role === "SUPER_ADMIN" ? (category ? String(category) : null) : null;
     const r = await db.execute(sql`
       UPDATE policies SET
         title          = COALESCE(${title ? String(title) : null}, title),
         doc_id         = COALESCE(${doc_id !== undefined ? String(doc_id) : null}, doc_id),
-        category       = COALESCE(${category ? String(category) : null}, category),
+        category       = COALESCE(${categoryValue}, category),
         version        = COALESCE(${version ? String(version) : null}, version),
         effective_date = COALESCE(${effective_date !== undefined ? String(effective_date) : null}, effective_date),
         owner          = COALESCE(${owner !== undefined ? String(owner) : null}, owner),
