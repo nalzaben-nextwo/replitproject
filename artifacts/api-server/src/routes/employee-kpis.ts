@@ -93,11 +93,19 @@ router.post("/employee-kpis", requireAuth, async (req, res) => {
 
     // Determine the owner:
     //   SUPER_ADMIN → can create for any user
-    //   MANAGER     → can create for any user (used when importing KPIs on behalf of an employee)
+    //   MANAGER     → can create for users within their own department only
     //   employee    → always self
     let ownerId = me.id;
-    if (user_id && (me.role === "SUPER_ADMIN" || me.role === "MANAGER")) {
+    if (user_id && me.role === "SUPER_ADMIN") {
       ownerId = Number(user_id);
+    } else if (user_id && me.role === "MANAGER") {
+      const targetUserId = Number(user_id);
+      const targetDept = await getUserDept(targetUserId);
+      const myDept = await getUserDept(me.id);
+      if (targetDept === null || myDept === null || targetDept !== myDept) {
+        return void res.status(403).json({ message: "Managers can only create KPIs for members of their own department" });
+      }
+      ownerId = targetUserId;
     }
 
     if (!title) return void res.status(400).json({ message: "title is required" });

@@ -161,8 +161,29 @@ router.patch("/kpi-tasks/:id", requireAuth, async (req, res) => {
 
     const updates: Partial<{ title: string; kpiId: number; assignedUserId: number; progressPercentage: number }> = {};
     if (typeof title === "string" && title.trim()) updates.title = title.trim();
-    if (typeof kpiId === "number" && kpiId) updates.kpiId = kpiId;
-    if (typeof assignedUserId === "number" && assignedUserId) updates.assignedUserId = assignedUserId;
+
+    if (typeof kpiId === "number" && kpiId) {
+      if (user.role === "MANAGER") {
+        const [newKpi] = await db.select().from(objectivesTable).where(eq(objectivesTable.id, kpiId)).limit(1);
+        if (!newKpi || newKpi.type !== "KPI") return void res.status(404).json({ message: "KPI not found" });
+        if (newKpi.departmentId !== user.departmentId) {
+          return void res.status(403).json({ message: "New KPI belongs to a different department" });
+        }
+      }
+      updates.kpiId = kpiId;
+    }
+
+    if (typeof assignedUserId === "number" && assignedUserId) {
+      if (user.role === "MANAGER") {
+        const [newAssignee] = await db.select().from(usersTable).where(eq(usersTable.id, assignedUserId)).limit(1);
+        if (!newAssignee) return void res.status(404).json({ message: "Assigned user not found" });
+        if (newAssignee.departmentId !== user.departmentId) {
+          return void res.status(403).json({ message: "Can only assign tasks to your department members" });
+        }
+      }
+      updates.assignedUserId = assignedUserId;
+    }
+
     if (typeof progressPercentage === "number") updates.progressPercentage = Math.min(100, Math.max(0, Math.round(progressPercentage)));
 
     const [updated] = await db.update(kpiTasksTable).set(updates).where(eq(kpiTasksTable.id, taskId)).returning() as RawTask[];

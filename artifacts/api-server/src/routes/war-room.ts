@@ -12,16 +12,43 @@ import "../types";
 
 const router: IRouter = Router();
 
+/** Look up a user's department name from the departments table. */
+async function getUserDeptName(departmentId: number | null | undefined): Promise<string | null> {
+  if (!departmentId) return null;
+  const r = await db.execute(sql`SELECT name FROM departments WHERE id = ${departmentId}`);
+  const rows = (r as { rows?: { name: string }[] }).rows ?? [];
+  return rows[0]?.name ?? null;
+}
+
+/** Resolve the war-room guild (department) for the current user.
+ *  - SUPER_ADMIN: use the client-supplied value (they may inspect any dept).
+ *  - Everyone else: derive from session, ignoring the client-supplied value.
+ */
+async function resolveGuild(
+  user: { role: string; departmentId?: number | null },
+  clientDept: string
+): Promise<{ department: string | null; error?: string }> {
+  if (user.role === "SUPER_ADMIN") {
+    if (!GUILD_MAP[clientDept]) return { department: null, error: `Unknown guild: ${clientDept}` };
+    return { department: clientDept };
+  }
+  const name = await getUserDeptName(user.departmentId);
+  if (!name) return { department: null, error: "Your account has no department assigned" };
+  if (!GUILD_MAP[name]) return { department: null, error: `Your department (${name}) has no war-room configuration` };
+  return { department: name };
+}
+
 // ── GET /war-room/data ────────────────────────────────────────────────────────
 // Returns calculated guild score + all available guild ids (for the picker)
 router.get("/war-room/data", requireAuth, async (req, res) => {
   try {
-    const department = String(req.query.department ?? "");
+    const user = req.user!;
     const year = Number(req.query.year ?? new Date().getFullYear());
     const quarter = Number(req.query.quarter ?? Math.ceil((new Date().getMonth() + 1) / 3));
 
-    if (!GUILD_MAP[department]) {
-      return void res.status(400).json({ message: `Unknown guild: ${department}` });
+    const { department, error } = await resolveGuild(user, String(req.query.department ?? ""));
+    if (!department) {
+      return void res.status(user.role === "SUPER_ADMIN" ? 400 : 403).json({ message: error });
     }
 
     // Fetch all entries for this dept + year
@@ -51,14 +78,16 @@ router.get("/war-room/data", requireAuth, async (req, res) => {
 
 // ── PUT /war-room/entry ───────────────────────────────────────────────────────
 // Upsert a monthly KPI actual value + write battle log row
-router.put("/war-room/entry", requireAuth, async (req, res) => {
+router.put("/war-room/entry", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
-    const { department, kpi_key, year, month, actual_value } = req.body as {
+    const user = req.user!;
+    const { department: clientDepartment, kpi_key, year, month, actual_value } = req.body as {
       department: string; kpi_key: string; year: number; month: number; actual_value: number;
     };
-    const userId = req.user!.id;
+    const userId = user.id;
 
-    if (!GUILD_MAP[department]) return void res.status(400).json({ message: "Unknown guild" });
+    const { department, error } = await resolveGuild(user, clientDepartment);
+    if (!department) return void res.status(user.role === "SUPER_ADMIN" ? 400 : 403).json({ message: error });
     if (!Number.isFinite(actual_value) || actual_value < 0) return void res.status(400).json({ message: "Invalid value" });
     if (!Number.isInteger(month) || month < 1 || month > 12) return void res.status(400).json({ message: "Invalid month" });
 
@@ -110,9 +139,14 @@ router.put("/war-room/entry", requireAuth, async (req, res) => {
 // ── GET /war-room/battle-log ──────────────────────────────────────────────────
 router.get("/war-room/battle-log", requireAuth, async (req, res) => {
   try {
-    const department = String(req.query.department ?? "");
+    const user = req.user!;
     const year = Number(req.query.year ?? new Date().getFullYear());
     const limit = Math.min(Number(req.query.limit ?? 60), 200);
+
+    const { department, error } = await resolveGuild(user, String(req.query.department ?? ""));
+    if (!department) {
+      return void res.status(user.role === "SUPER_ADMIN" ? 400 : 403).json({ message: error });
+    }
 
     const rows = await db.execute(sql`
       SELECT
@@ -175,8 +209,8 @@ router.get("/war-room/quests", requireAuth, async (req, res) => {
 
 // ── GET /war-room/scorecard ───────────────────────────────────────────────────
 // Returns quarterly KPI scores for ALL guilds for a given year.
-// Used by the All-Departments Scorecard page.
-router.get("/war-room/scorecard", requireAuth, async (req, res) => {
+// Used by the All-Departments Scorecard page. Restricted to managers and admins.
+router.get("/war-room/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const year = Number(req.query.year ?? new Date().getFullYear());
 
@@ -243,9 +277,14 @@ router.get("/war-room/scorecard", requireAuth, async (req, res) => {
 // Manager/admin CSV export of the battle log
 router.get("/war-room/export", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
-    const department = String(req.query.department ?? "");
+    const user = req.user!;
     const year = Number(req.query.year ?? new Date().getFullYear());
     const quarter = Number(req.query.quarter ?? Math.ceil((new Date().getMonth() + 1) / 3));
+
+    const { department, error } = await resolveGuild(user, String(req.query.department ?? ""));
+    if (!department) {
+      return void res.status(user.role === "SUPER_ADMIN" ? 400 : 403).json({ message: error });
+    }
     const months = getQuarterMonths(quarter);
 
     const rows = await db.execute(sql`
