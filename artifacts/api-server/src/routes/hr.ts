@@ -18,6 +18,10 @@ function monthKey(dateStr: string | null): string | null {
   return m ? m[1] : null;
 }
 
+function isSuperAdmin(req: any): boolean {
+  return req.user?.role === "SUPER_ADMIN";
+}
+
 // GET /hr/metrics?month=YYYY-MM&departmentId=N
 router.get("/hr/metrics", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
@@ -25,11 +29,20 @@ router.get("/hr/metrics", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), as
     const parsed = parseMonth(monthParam);
     if (!parsed) return void res.status(400).json({ message: "Invalid month format. Use YYYY-MM" });
 
-    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    // Managers are always restricted to their own department
+    let effectiveDepartmentId: number | null;
+    if (isSuperAdmin(req)) {
+      effectiveDepartmentId = req.query.departmentId ? Number(req.query.departmentId) : null;
+    } else {
+      effectiveDepartmentId = (req as any).user?.departmentId ?? null;
+      if (!effectiveDepartmentId) {
+        return void res.status(403).json({ message: "No department assigned" });
+      }
+    }
 
     let allUsers = await db.select().from(usersTable);
-    if (departmentId) {
-      allUsers = allUsers.filter(u => u.departmentId === departmentId);
+    if (effectiveDepartmentId) {
+      allUsers = allUsers.filter(u => u.departmentId === effectiveDepartmentId);
     }
 
     const newHires = allUsers.filter(u => monthKey(u.workStartDate) === monthParam);
@@ -103,6 +116,14 @@ router.patch("/hr/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
     const [target] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
     if (!target) return void res.status(404).json({ message: "User not found" });
 
+    // Managers may only update users in their own department
+    if (!isSuperAdmin(req)) {
+      const callerDeptId = (req as any).user?.departmentId ?? null;
+      if (target.departmentId !== callerDeptId) {
+        return void res.status(403).json({ message: "Access denied: user belongs to a different department" });
+      }
+    }
+
     const updates: Record<string, unknown> = {};
     if (typeof employmentStatus === "string" && ["ACTIVE", "RESIGNED", "ON_LEAVE"].includes(employmentStatus)) {
       updates["employmentStatus"] = employmentStatus;
@@ -153,7 +174,17 @@ router.get("/hr/tasks", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), asyn
   try {
     const status = req.query["status"] as string | undefined;
     const type   = req.query["type"]   as string | undefined;
-    const deptId = req.query["departmentId"] ? Number(req.query["departmentId"]) : null;
+
+    // Managers are always restricted to their own department
+    let effectiveDeptId: number | null;
+    if (isSuperAdmin(req)) {
+      effectiveDeptId = req.query["departmentId"] ? Number(req.query["departmentId"]) : null;
+    } else {
+      effectiveDeptId = (req as any).user?.departmentId ?? null;
+      if (!effectiveDeptId) {
+        return void res.status(403).json({ message: "No department assigned" });
+      }
+    }
 
     let q = sql`
       SELECT t.*, d.name AS department_name,
@@ -163,9 +194,9 @@ router.get("/hr/tasks", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), asyn
       LEFT JOIN users cb ON cb.id = t.created_by
       WHERE 1=1
     `;
-    if (status)   q = sql`${q} AND t.status = ${status}`;
-    if (type)     q = sql`${q} AND t.task_type = ${type}`;
-    if (deptId)   q = sql`${q} AND t.department_id = ${deptId}`;
+    if (status)         q = sql`${q} AND t.status = ${status}`;
+    if (type)           q = sql`${q} AND t.task_type = ${type}`;
+    if (effectiveDeptId) q = sql`${q} AND t.department_id = ${effectiveDeptId}`;
     q = sql`${q} ORDER BY t.created_at DESC`;
 
     const rows = await db.execute(q);
@@ -181,6 +212,17 @@ router.patch("/hr/tasks/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
   try {
     const id = Number(req.params["id"]);
     const { status, notes } = req.body as Record<string, unknown>;
+
+    // Managers may only update tasks in their own department
+    if (!isSuperAdmin(req)) {
+      const callerDeptId = (req as any).user?.departmentId ?? null;
+      const existing = await db.execute(sql`SELECT department_id FROM hr_tasks WHERE id = ${id}`);
+      const task = (existing as any).rows?.[0] ?? null;
+      if (!task) return void res.status(404).json({ message: "HR task not found" });
+      if (task.department_id !== callerDeptId) {
+        return void res.status(403).json({ message: "Access denied: task belongs to a different department" });
+      }
+    }
 
     const rows = await db.execute(sql`
       UPDATE hr_tasks
@@ -203,8 +245,20 @@ router.get("/hr/dept-summary", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
     const monthParam = (req.query.month as string) || new Date().toISOString().slice(0, 7);
 
     const allUsers = await db.select().from(usersTable);
-    const deptsRows = await db.execute(sql`SELECT id, name FROM departments ORDER BY name`);
-    const departments: { id: number; name: string }[] = (deptsRows as any).rows ?? [];
+
+    let departments: { id: number; name: string }[];
+    if (isSuperAdmin(req)) {
+      const deptsRows = await db.execute(sql`SELECT id, name FROM departments ORDER BY name`);
+      departments = (deptsRows as any).rows ?? [];
+    } else {
+      // Managers only see their own department
+      const callerDeptId = (req as any).user?.departmentId ?? null;
+      if (!callerDeptId) {
+        return void res.status(403).json({ message: "No department assigned" });
+      }
+      const deptsRows = await db.execute(sql`SELECT id, name FROM departments WHERE id = ${callerDeptId}`);
+      departments = (deptsRows as any).rows ?? [];
+    }
 
     const summary = departments.map(dept => {
       const deptUsers = allUsers.filter(u => u.departmentId === dept.id);
@@ -221,11 +275,18 @@ router.get("/hr/dept-summary", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
     });
 
     // Also get pending HR tasks counts per dept
-    const taskRows = await db.execute(sql`
-      SELECT department_id, task_type, COUNT(*) as cnt
-      FROM hr_tasks WHERE status != 'DONE'
-      GROUP BY department_id, task_type
-    `);
+    const deptIdList = departments.map(d => d.id);
+    let taskRows;
+    if (deptIdList.length > 0) {
+      taskRows = await db.execute(sql`
+        SELECT department_id, task_type, COUNT(*) as cnt
+        FROM hr_tasks WHERE status != 'DONE'
+        AND department_id = ANY(${deptIdList as any})
+        GROUP BY department_id, task_type
+      `);
+    } else {
+      taskRows = { rows: [] };
+    }
     const taskCounts: Record<number, { hires: number; resignations: number }> = {};
     for (const row of ((taskRows as any).rows ?? [])) {
       const did = row.department_id as number;
@@ -379,11 +440,22 @@ router.get("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANAG
     let q = sql`SELECT t.*, k.kpi_name, k.task_area, k.weight, k.target, k.measurement_method, k.frequency
              FROM hr_weekly_tracking t
              LEFT JOIN hr_kpi_templates k ON t.kpi_template_id = k.id
+             LEFT JOIN users u ON u.id = t.employee_id
              WHERE 1=1`;
     if (weekLabel) q = sql`${q} AND t.week_label = ${weekLabel}`;
     if (role) q = sql`${q} AND t.role = ${role}`;
     if (department) q = sql`${q} AND k.department = ${department}`;
     if (employeeName) q = sql`${q} AND LOWER(t.employee_name) LIKE ${'%' + employeeName.toLowerCase() + '%'}`;
+
+    // Managers may only see tracking entries for employees in their own department
+    if (!isSuperAdmin(req)) {
+      const callerDeptId = (req as any).user?.departmentId ?? null;
+      if (!callerDeptId) {
+        return void res.status(403).json({ message: "No department assigned" });
+      }
+      q = sql`${q} AND u.department_id = ${callerDeptId}`;
+    }
+
     q = sql`${q} ORDER BY t.id`;
 
     const rows = await db.execute(q);
@@ -405,6 +477,23 @@ router.post("/hr/weekly-tracking", requireAuth, requireRole("SUPER_ADMIN", "MANA
 
     if (!weekLabel || !employeeName || !kpiArea) {
       return void res.status(400).json({ message: "weekLabel, employeeName, kpiArea required" });
+    }
+
+    // Managers may only create tracking entries for employees in their own department
+    // and must provide an employeeId so department ownership can be verified
+    if (!isSuperAdmin(req)) {
+      const callerDeptId = (req as any).user?.departmentId ?? null;
+      if (!callerDeptId) {
+        return void res.status(403).json({ message: "No department assigned" });
+      }
+      if (!employeeId) {
+        return void res.status(400).json({ message: "employeeId is required for managers" });
+      }
+      const [empRecord] = await db.select().from(usersTable).where(eq(usersTable.id, Number(employeeId))).limit(1);
+      if (!empRecord) return void res.status(404).json({ message: "Employee not found" });
+      if (empRecord.departmentId !== callerDeptId) {
+        return void res.status(403).json({ message: "Access denied: employee belongs to a different department" });
+      }
     }
 
     const rows = await db.execute(sql`
@@ -434,6 +523,22 @@ router.patch("/hr/weekly-tracking/:id", requireAuth, requireRole("SUPER_ADMIN", 
       keyNotes, actionPlan, owner, followUpDate,
     } = req.body as Record<string, unknown>;
 
+    // Managers may only update tracking entries for employees in their own department
+    if (!isSuperAdmin(req)) {
+      const callerDeptId = (req as any).user?.departmentId ?? null;
+      const existing = await db.execute(sql`
+        SELECT wt.employee_id, u.department_id
+        FROM hr_weekly_tracking wt
+        LEFT JOIN users u ON u.id = wt.employee_id
+        WHERE wt.id = ${id}
+      `);
+      const record = (existing as any).rows?.[0] ?? null;
+      if (!record) return void res.status(404).json({ message: "Tracking entry not found" });
+      if (record.department_id !== callerDeptId) {
+        return void res.status(403).json({ message: "Access denied: tracking entry belongs to a different department" });
+      }
+    }
+
     const rows = await db.execute(sql`
       UPDATE hr_weekly_tracking SET
         status = COALESCE(${status as string | undefined}, status),
@@ -458,6 +563,23 @@ router.patch("/hr/weekly-tracking/:id", requireAuth, requireRole("SUPER_ADMIN", 
 router.delete("/hr/weekly-tracking/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const id = Number(req.params["id"]);
+
+    // Managers may only delete tracking entries for employees in their own department
+    if (!isSuperAdmin(req)) {
+      const callerDeptId = (req as any).user?.departmentId ?? null;
+      const existing = await db.execute(sql`
+        SELECT wt.employee_id, u.department_id
+        FROM hr_weekly_tracking wt
+        LEFT JOIN users u ON u.id = wt.employee_id
+        WHERE wt.id = ${id}
+      `);
+      const record = (existing as any).rows?.[0] ?? null;
+      if (!record) return void res.status(404).json({ message: "Tracking entry not found" });
+      if (record.department_id !== callerDeptId) {
+        return void res.status(403).json({ message: "Access denied: tracking entry belongs to a different department" });
+      }
+    }
+
     await db.execute(sql`DELETE FROM hr_weekly_tracking WHERE id = ${id}`);
     res.json({ success: true });
   } catch (err) {
