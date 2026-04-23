@@ -31,7 +31,7 @@ Production assumptions for this repository:
 ## Scan Anchors
 
 - **Production entry points**: `artifacts/api-server/src/index.ts`, `artifacts/api-server/src/app.ts`, `artifacts/api-server/src/routes/**`, `artifacts/portal/src/main.tsx`
-- **Highest-risk code areas**: `artifacts/api-server/src/routes/auth.ts`, `artifacts/api-server/src/middlewares/auth.ts`, `artifacts/api-server/src/routes/storage.ts`, `artifacts/api-server/src/routes/documents.ts`, `artifacts/api-server/src/routes/openai.ts`, `artifacts/api-server/src/routes/users.ts`, `artifacts/api-server/src/routes/hr-ops.ts`, `artifacts/api-server/src/lib/objectStorage.ts`, `artifacts/api-server/src/lib/objectAcl.ts`
+ - **Highest-risk code areas**: `artifacts/api-server/src/routes/auth.ts`, `artifacts/api-server/src/middlewares/auth.ts`, `artifacts/api-server/src/routes/storage.ts`, `artifacts/api-server/src/routes/documents.ts`, `artifacts/api-server/src/routes/policies.ts`, `artifacts/api-server/src/routes/openai.ts`, `artifacts/api-server/src/routes/users.ts`, `artifacts/api-server/src/routes/hr-ops.ts`, `artifacts/api-server/src/routes/employee-kpis.ts`, `artifacts/api-server/src/routes/kpiTasks.ts`, `artifacts/api-server/src/routes/feed.ts`, `artifacts/api-server/src/routes/recognitions.ts`, `artifacts/api-server/src/routes/spin.ts`, `artifacts/api-server/src/lib/objectStorage.ts`, `artifacts/api-server/src/lib/objectAcl.ts`
 - **Public surface**: `/healthz`, static frontend assets, any explicitly public storage objects route
 - **Authenticated surface**: most `/api/*` business routes using `requireAuth`
 - **Privileged surface**: manager/admin user management, document approval, department management, activity logs, HR ops, KPI/task mutation endpoints
