@@ -156,6 +156,26 @@ router.post("/auth/verify-otp", async (req, res) => {
 
 router.post("/auth/login", async (req, res) => {
   try {
+    const origin = req.headers.origin as string | undefined;
+    const referer = req.headers.referer as string | undefined;
+    const host = req.headers.host;
+
+    const sourceHeader = origin ?? referer;
+    if (!sourceHeader) {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+    try {
+      const sourceHost = new URL(sourceHeader).host;
+      if (sourceHost !== host) {
+        res.status(403).json({ message: "Forbidden" });
+        return;
+      }
+    } catch {
+      res.status(403).json({ message: "Forbidden" });
+      return;
+    }
+
     const body = LoginBody.parse(req.body);
 
     const [user] = await db.select().from(usersTable).where(eq(usersTable.email, body.email)).limit(1);

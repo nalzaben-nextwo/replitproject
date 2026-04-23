@@ -164,6 +164,7 @@ export function HRDashboardHome() {
       if (!res.ok) return [];
       return res.json();
     },
+    enabled: canSeeKpis,
   });
 
   const totalPct = data?.weightedTotal !== null && data?.weightedTotal !== undefined

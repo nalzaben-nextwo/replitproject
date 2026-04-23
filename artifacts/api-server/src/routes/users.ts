@@ -104,7 +104,7 @@ router.patch("/users/me/profile", requireAuth, async (req, res) => {
   }
 });
 
-router.get("/users", requireAuth, async (req, res) => {
+router.get("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const currentUser = req.user!;
     let users: User[];
