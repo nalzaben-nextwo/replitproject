@@ -279,10 +279,19 @@ router.post("/documents/:id/submit-completion", requireAuth, async (req, res) =>
     const { file_url, file_name, notes } = req.body as {
       file_url?: string; file_name?: string; notes?: string;
     };
-    const userId = req.user!.id;
+    const currentUser = req.user!;
+    const userId = currentUser.id;
 
     const [doc] = await db.select().from(documentsTable).where(eq(documentsTable.id, docId)).limit(1);
     if (!doc) { res.status(404).json({ message: "Document not found" }); return; }
+
+    // Department isolation: non-admin users may only submit to their own department's documents.
+    if (currentUser.role !== "SUPER_ADMIN") {
+      if (!currentUser.departmentId || doc.departmentId !== currentUser.departmentId) {
+        res.status(403).json({ message: "Insufficient permissions" });
+        return;
+      }
+    }
 
     // Upsert — employee can re-submit if previously rejected
     await db.execute(sql`
@@ -335,8 +344,25 @@ router.get("/documents/:id/completions", requireAuth, requireRole("SUPER_ADMIN",
 // ── POST /documents/:id/completions/:cid/approve ─────────────────────────────
 router.post("/documents/:id/completions/:cid/approve", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
+    const docId = Number(req.params.id);
     const cid = Number(req.params.cid);
-    const reviewerId = req.user!.id;
+    const currentUser = req.user!;
+    const reviewerId = currentUser.id;
+
+    // Load completion and its parent document in one query to verify ownership.
+    const rows = await db.execute(sql`
+      SELECT pc.id, d.id AS doc_id, d.department_id
+      FROM policy_completions pc
+      JOIN documents d ON d.id = pc.document_id
+      WHERE pc.id = ${cid} AND pc.document_id = ${docId}
+      LIMIT 1
+    `);
+    const record = rows.rows[0] as { id: number; doc_id: number; department_id: number } | undefined;
+    if (!record) { res.status(404).json({ message: "Completion not found" }); return; }
+
+    if (currentUser.role === "MANAGER" && record.department_id !== currentUser.departmentId) {
+      res.status(403).json({ message: "Insufficient permissions" }); return;
+    }
 
     await db.execute(sql`
       UPDATE policy_completions
@@ -353,8 +379,25 @@ router.post("/documents/:id/completions/:cid/approve", requireAuth, requireRole(
 // ── POST /documents/:id/completions/:cid/reject ──────────────────────────────
 router.post("/documents/:id/completions/:cid/reject", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
+    const docId = Number(req.params.id);
     const cid = Number(req.params.cid);
-    const reviewerId = req.user!.id;
+    const currentUser = req.user!;
+    const reviewerId = currentUser.id;
+
+    // Load completion and its parent document in one query to verify ownership.
+    const rows = await db.execute(sql`
+      SELECT pc.id, d.id AS doc_id, d.department_id
+      FROM policy_completions pc
+      JOIN documents d ON d.id = pc.document_id
+      WHERE pc.id = ${cid} AND pc.document_id = ${docId}
+      LIMIT 1
+    `);
+    const record = rows.rows[0] as { id: number; doc_id: number; department_id: number } | undefined;
+    if (!record) { res.status(404).json({ message: "Completion not found" }); return; }
+
+    if (currentUser.role === "MANAGER" && record.department_id !== currentUser.departmentId) {
+      res.status(403).json({ message: "Insufficient permissions" }); return;
+    }
 
     await db.execute(sql`
       UPDATE policy_completions
