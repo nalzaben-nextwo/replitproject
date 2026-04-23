@@ -1,15 +1,28 @@
 import { Router, type IRouter } from "express";
 import { db, recognitionsTable, usersTable, feedPostsTable } from "@workspace/db";
-import { eq, desc, sql } from "drizzle-orm";
+import { eq, desc, sql, and } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import "../types";
 
 const router: IRouter = Router();
 
+const FIXED_RECOGNITION_POINTS = 10;
+const MAX_RECOGNITIONS_PER_DAY = 5;
+
 router.get("/recognitions", requireAuth, async (req, res) => {
   try {
+    const currentUser = req.user!;
+
+    if (currentUser.role !== "SUPER_ADMIN" && !currentUser.departmentId) {
+      return void res.json([]);
+    }
+
     const toUserId = req.query.toUserId ? Number(req.query.toUserId) : undefined;
     const fromUserId = req.query.fromUserId ? Number(req.query.fromUserId) : undefined;
+
+    const deptCondition = currentUser.role !== "SUPER_ADMIN"
+      ? eq(recognitionsTable.departmentId, currentUser.departmentId!)
+      : undefined;
 
     const rows = await db.select({
       id: recognitionsTable.id,
@@ -27,6 +40,7 @@ router.get("/recognitions", requireAuth, async (req, res) => {
       .from(recognitionsTable)
       .leftJoin(sql`users as from_user`, sql`from_user.id = ${recognitionsTable.fromUserId}`)
       .leftJoin(sql`users as to_user`, sql`to_user.id = ${recognitionsTable.toUserId}`)
+      .where(deptCondition)
       .orderBy(desc(recognitionsTable.createdAt))
       .limit(100);
 
@@ -50,11 +64,10 @@ router.get("/recognitions", requireAuth, async (req, res) => {
 router.post("/recognitions", requireAuth, async (req, res) => {
   try {
     const currentUser = req.user!;
-    const { toUserId, message, values, points } = req.body as {
+    const { toUserId, message, values } = req.body as {
       toUserId: number;
       message: string;
       values?: string[];
-      points?: number;
     };
 
     if (!toUserId || !message?.trim()) {
@@ -67,27 +80,76 @@ router.post("/recognitions", requireAuth, async (req, res) => {
       return;
     }
 
+    if (currentUser.role !== "SUPER_ADMIN" && !currentUser.departmentId) {
+      res.status(403).json({ message: "You must be assigned to a department to send recognitions" });
+      return;
+    }
+
     const [recipient] = await db.select().from(usersTable).where(eq(usersTable.id, toUserId)).limit(1);
     if (!recipient) {
       res.status(404).json({ message: "Recipient not found" });
       return;
     }
 
-    const awardedPoints = typeof points === "number" && points > 0 ? Math.min(points, 100) : 10;
+    if (
+      currentUser.role !== "SUPER_ADMIN" &&
+      recipient.departmentId !== currentUser.departmentId
+    ) {
+      res.status(403).json({ message: "You can only recognise members of your own department" });
+      return;
+    }
+
+    const today = new Date().toISOString().split("T")[0];
+    const awardedPoints = FIXED_RECOGNITION_POINTS;
     const valuesStr = Array.isArray(values) ? values.join(",") : "";
 
-    const [recognition] = await db.insert(recognitionsTable).values({
-      fromUserId: currentUser.id,
-      toUserId,
-      message: message.trim(),
-      values: valuesStr,
-      points: awardedPoints,
-      departmentId: recipient.departmentId ?? null,
-    }).returning();
+    let recognition: typeof recognitionsTable.$inferSelect;
 
-    await db.update(usersTable)
-      .set({ recognitionPoints: sql`${usersTable.recognitionPoints} + ${awardedPoints}` })
-      .where(eq(usersTable.id, toUserId));
+    try {
+      recognition = await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`SELECT id FROM users WHERE id = ${currentUser.id} FOR UPDATE`
+        );
+
+        const [{ sentToday }] = await tx.select({
+          sentToday: sql<number>`cast(count(*) as int)`,
+        })
+          .from(recognitionsTable)
+          .where(
+            and(
+              eq(recognitionsTable.fromUserId, currentUser.id),
+              sql`DATE(${recognitionsTable.createdAt}) = ${today}::date`
+            )
+          );
+
+        if (sentToday >= MAX_RECOGNITIONS_PER_DAY) {
+          throw Object.assign(new Error("QUOTA_EXCEEDED"), { isQuota: true });
+        }
+
+        const [rec] = await tx.insert(recognitionsTable).values({
+          fromUserId: currentUser.id,
+          toUserId,
+          message: message.trim(),
+          values: valuesStr,
+          points: awardedPoints,
+          departmentId: recipient.departmentId ?? null,
+        }).returning();
+
+        await tx.update(usersTable)
+          .set({ recognitionPoints: sql`${usersTable.recognitionPoints} + ${awardedPoints}` })
+          .where(eq(usersTable.id, toUserId));
+
+        return rec;
+      });
+    } catch (err: unknown) {
+      if (err instanceof Error && (err as Error & { isQuota?: boolean }).isQuota) {
+        res.status(429).json({
+          message: `You have reached the daily recognition limit (${MAX_RECOGNITIONS_PER_DAY} per day). Try again tomorrow.`,
+        });
+        return;
+      }
+      throw err;
+    }
 
     const valueLabels = Array.isArray(values) && values.length > 0 ? ` [${values.join(", ")}]` : "";
     const feedContent = `🏆 ${currentUser.username} recognised ${recipient.username}${valueLabels}: "${message.trim()}" (+${awardedPoints} pts)`;
@@ -118,8 +180,18 @@ router.post("/recognitions", requireAuth, async (req, res) => {
   }
 });
 
-router.get("/recognitions/leaderboard", requireAuth, async (_req, res) => {
+router.get("/recognitions/leaderboard", requireAuth, async (req, res) => {
   try {
+    const currentUser = req.user!;
+
+    if (currentUser.role !== "SUPER_ADMIN" && !currentUser.departmentId) {
+      return void res.json([]);
+    }
+
+    const userDeptCondition = currentUser.role !== "SUPER_ADMIN"
+      ? eq(usersTable.departmentId, currentUser.departmentId!)
+      : undefined;
+
     const rows = await db.select({
       id: usersTable.id,
       username: usersTable.username,
@@ -128,13 +200,19 @@ router.get("/recognitions/leaderboard", requireAuth, async (_req, res) => {
       recognitionPoints: usersTable.recognitionPoints,
       departmentId: usersTable.departmentId,
     }).from(usersTable)
+      .where(userDeptCondition)
       .orderBy(desc(usersTable.recognitionPoints))
       .limit(10);
+
+    const recDeptCondition = currentUser.role !== "SUPER_ADMIN"
+      ? eq(recognitionsTable.departmentId, currentUser.departmentId!)
+      : undefined;
 
     const countRows = await db.select({
       toUserId: recognitionsTable.toUserId,
       count: sql<number>`cast(count(*) as int)`,
     }).from(recognitionsTable)
+      .where(recDeptCondition)
       .groupBy(recognitionsTable.toUserId);
 
     const countMap = new Map(countRows.map(r => [r.toUserId, r.count]));

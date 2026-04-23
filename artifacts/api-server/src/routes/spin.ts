@@ -101,22 +101,26 @@ router.get("/spin/status", requireAuth, async (req, res) => {
 // POST /spin — perform the spin
 router.post("/spin", requireAuth, async (req, res) => {
   try {
-    const [currentUser] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
-    if (!currentUser) return void res.status(404).json({ message: "User not found" });
-
-    const today = new Date().toISOString().split("T")[0];
-    if (currentUser.lastSpinDate === today) {
-      return void res.status(400).json({ message: "Already spun today! Come back tomorrow.", alreadySpun: true });
-    }
-
     const prizes = await getActivePrizes();
     if (prizes.length === 0) return void res.status(400).json({ message: "No prizes configured" });
 
     const reward = prizes[Math.floor(Math.random() * prizes.length)];
+    const today = new Date().toISOString().split("T")[0];
 
-    await db.update(usersTable)
-      .set({ goldBalance: sql`${usersTable.goldBalance} + ${reward.gold}`, lastSpinDate: today })
-      .where(eq(usersTable.id, req.user!.id));
+    const result = await db.execute(
+      sql`UPDATE users
+          SET gold_balance = gold_balance + ${reward.gold},
+              last_spin_date = ${today}
+          WHERE id = ${req.user!.id}
+            AND (last_spin_date IS NULL OR last_spin_date != ${today})
+          RETURNING gold_balance`
+    );
+
+    if (result.rowCount === 0) {
+      return void res.status(400).json({ message: "Already spun today! Come back tomorrow.", alreadySpun: true });
+    }
+
+    const newGoldBalance = (result.rows[0] as { gold_balance: number }).gold_balance;
 
     await db.insert(transactionsTable).values({
       userId: req.user!.id,
@@ -125,8 +129,7 @@ router.post("/spin", requireAuth, async (req, res) => {
       description: `Daily Spin Wheel — ${reward.label}`,
     });
 
-    const [updated] = await db.select().from(usersTable).where(eq(usersTable.id, req.user!.id));
-    res.json({ gold: reward.gold, label: reward.label, rarity: reward.rarity, newGoldBalance: updated.goldBalance });
+    res.json({ gold: reward.gold, label: reward.label, rarity: reward.rarity, newGoldBalance });
   } catch {
     res.status(500).json({ message: "Spin failed" });
   }

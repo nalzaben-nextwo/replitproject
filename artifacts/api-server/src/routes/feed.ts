@@ -23,28 +23,37 @@ function formatPost(post: FeedPost, author?: { username: string; avatarEmoji: st
 router.get("/feed", requireAuth, async (req, res) => {
   try {
     const currentUser = req.user!;
-    const departmentId = req.query.departmentId ? Number(req.query.departmentId) : undefined;
 
-    const conditions: SQL[] = [];
-    if (departmentId) {
-      conditions.push(eq(feedPostsTable.departmentId, departmentId));
-    } else if (currentUser.role !== "SUPER_ADMIN" && currentUser.departmentId) {
-      conditions.push(eq(feedPostsTable.departmentId, currentUser.departmentId));
+    if (currentUser.role === "SUPER_ADMIN") {
+      const requestedDeptId = req.query.departmentId ? Number(req.query.departmentId) : undefined;
+      const conditions: SQL[] = [];
+      if (requestedDeptId) {
+        conditions.push(eq(feedPostsTable.departmentId, requestedDeptId));
+      }
+      const posts = conditions.length > 0
+        ? await db.select().from(feedPostsTable).where(conditions[0]).orderBy(desc(feedPostsTable.createdAt)).limit(50)
+        : await db.select().from(feedPostsTable).orderBy(desc(feedPostsTable.createdAt)).limit(50);
+      const authorIds = [...new Set(posts.map(p => p.authorId).filter(Boolean))] as number[];
+      type AuthorRow = { id: number; username: string; avatarEmoji: string };
+      let allAuthors: AuthorRow[] = [];
+      if (authorIds.length > 0) {
+        allAuthors = await db.select({ id: usersTable.id, username: usersTable.username, avatarEmoji: usersTable.avatarEmoji }).from(usersTable);
+      }
+      const authorMap = new Map<number, AuthorRow>(allAuthors.map(a => [a.id, a]));
+      return void res.json(posts.map(p => formatPost(p, p.authorId ? (authorMap.get(p.authorId) ?? null) : null)));
     }
 
-    const posts = conditions.length > 0
-      ? await db.select().from(feedPostsTable).where(conditions[0]).orderBy(desc(feedPostsTable.createdAt)).limit(50)
-      : await db.select().from(feedPostsTable).orderBy(desc(feedPostsTable.createdAt)).limit(50);
+    if (!currentUser.departmentId) {
+      return void res.json([]);
+    }
 
-    const authorIds = [...new Set(posts.map(p => p.authorId).filter(Boolean))] as number[];
+    const posts = await db.select().from(feedPostsTable)
+      .where(eq(feedPostsTable.departmentId, currentUser.departmentId))
+      .orderBy(desc(feedPostsTable.createdAt))
+      .limit(50);
 
     type AuthorRow = { id: number; username: string; avatarEmoji: string };
-    let allAuthors: AuthorRow[] = [];
-    if (authorIds.length > 0) {
-      allAuthors = await db.select({ id: usersTable.id, username: usersTable.username, avatarEmoji: usersTable.avatarEmoji })
-        .from(usersTable);
-    }
-
+    const allAuthors: AuthorRow[] = await db.select({ id: usersTable.id, username: usersTable.username, avatarEmoji: usersTable.avatarEmoji }).from(usersTable);
     const authorMap = new Map<number, AuthorRow>(allAuthors.map(a => [a.id, a]));
 
     res.json(posts.map(p => formatPost(p, p.authorId ? (authorMap.get(p.authorId) ?? null) : null)));
@@ -93,6 +102,19 @@ router.post("/feed/:id/react", requireAuth, async (req, res) => {
     if (!post) {
       res.status(404).json({ message: "Post not found" });
       return;
+    }
+
+    const currentUser = req.user!;
+
+    if (currentUser.role !== "SUPER_ADMIN") {
+      if (!currentUser.departmentId) {
+        res.status(403).json({ message: "You must be assigned to a department to react to posts" });
+        return;
+      }
+      if (post.departmentId !== null && post.departmentId !== undefined && post.departmentId !== currentUser.departmentId) {
+        res.status(403).json({ message: "You can only react to posts in your own department" });
+        return;
+      }
     }
 
     const current = post.reactions ?? { fire: 0, party: 0, rocket: 0 };
