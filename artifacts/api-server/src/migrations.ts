@@ -364,5 +364,23 @@ export async function runMigrations(): Promise<void> {
     ON CONFLICT (object_path) DO NOTHING
   `);
 
+  // AI Conversations — department scope snapshot
+  // Stores the department the conversation was created under so that access can
+  // be revoked when the user is transferred to a different department.
+  await db.execute(sql`
+    ALTER TABLE conversations ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id)
+  `);
+  // Existing conversations intentionally retain department_id=NULL after column
+  // creation. Backfilling from the user's current department is unsafe: a user
+  // who was already transferred before this patch would have their old
+  // conversations attributed to their new department, preserving unauthorized
+  // access to prior-department policy excerpts in message history.
+  //
+  // With department_id=NULL, canAccessConversation() denies access to all
+  // pre-existing conversations for non-SUPER_ADMIN users, which is the only
+  // correct security outcome when the original authorization context is unknown.
+  // New conversations created after this migration always carry the correct
+  // department snapshot at creation time.
+
   console.log("Migrations applied.");
 }

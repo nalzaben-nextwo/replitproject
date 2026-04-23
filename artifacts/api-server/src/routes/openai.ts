@@ -69,13 +69,47 @@ async function findRelevantPolicies(query: string, departmentId?: number | null,
   }
 }
 
+/**
+ * Checks whether the requesting user is allowed to access a conversation.
+ *
+ * - SUPER_ADMINs may access any of their own conversations regardless of the
+ *   stored department snapshot.
+ * - All other users may only access conversations whose stored `departmentId`
+ *   matches their *current* department assignment. Conversations with a null
+ *   `departmentId` were created in a SUPER_ADMIN context and are inaccessible
+ *   to non-super users, even if the user also has no department (null). This
+ *   prevents the privilege-downgrade bypass where a demoted SUPER_ADMIN could
+ *   read old all-department policy excerpts.
+ */
+function canAccessConversation(
+  convo: { departmentId: number | null },
+  userRole: string,
+  userDepartmentId: number | null | undefined,
+): boolean {
+  if (userRole === "SUPER_ADMIN") return true;
+  const convoDept = convo.departmentId;
+  const userDept = userDepartmentId ?? null;
+  // Conversations created without a department (SUPER_ADMIN context) are never
+  // accessible to non-SUPER_ADMIN users, regardless of the user's current dept.
+  if (convoDept === null) return false;
+  return convoDept === userDept;
+}
+
 const router: IRouter = Router();
 
 router.get("/openai/conversations", requireAuth, async (req, res) => {
   try {
     const userId = req.user!.id;
+    const userRole = req.user!.role;
+    const userDepartmentId = req.user!.departmentId ?? null;
+
     const convos = await db.select().from(conversations).where(eq(conversations.userId, userId));
-    res.json(convos.map(c => ({
+
+    // Filter to only conversations the user is still authorized to see based on
+    // their current department assignment.
+    const accessible = convos.filter(c => canAccessConversation(c, userRole, userDepartmentId));
+
+    res.json(accessible.map(c => ({
       id: c.id,
       title: c.title,
       userId: c.userId,
@@ -91,10 +125,28 @@ router.post("/openai/conversations", requireAuth, async (req, res) => {
   try {
     const body = CreateConversationBody.parse(req.body);
     const userId = req.user!.id;
+    const isSuperAdmin = req.user!.role === "SUPER_ADMIN";
+
+    // Non-super users without a department assignment cannot access policy context
+    // and would immediately lose access to any conversation they create (because
+    // canAccessConversation denies null-dept conversations to non-super users).
+    // Reject early to avoid creating unreachable conversations.
+    if (!isSuperAdmin && !req.user!.departmentId) {
+      res.status(403).json({ message: "You must be assigned to a department to use AI chat." });
+      return;
+    }
+
+    // SUPER_ADMIN conversations are always stored with departmentId=null to mark
+    // them as privileged-context, even when the admin happens to have a department
+    // assigned. This ensures that if the account is later demoted to a non-super
+    // role (whether in the same or a different department), canAccessConversation
+    // will deny access because non-super users cannot open null-dept conversations.
+    const departmentId = isSuperAdmin ? null : (req.user!.departmentId ?? null);
 
     const [convo] = await db.insert(conversations).values({
       title: body.title,
       userId,
+      departmentId,
     }).returning();
 
     res.status(201).json({
@@ -113,6 +165,8 @@ router.get("/openai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const userId = req.user!.id;
+    const userRole = req.user!.role;
+    const userDepartmentId = req.user!.departmentId ?? null;
 
     const [convo] = await db.select().from(conversations)
       .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
@@ -120,6 +174,11 @@ router.get("/openai/conversations/:id", requireAuth, async (req, res) => {
 
     if (!convo) {
       res.status(404).json({ message: "Conversation not found" });
+      return;
+    }
+
+    if (!canAccessConversation(convo, userRole, userDepartmentId)) {
+      res.status(403).json({ message: "Access to this conversation has been revoked due to a department change." });
       return;
     }
 
@@ -148,6 +207,8 @@ router.patch("/openai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const userId = req.user!.id;
+    const userRole = req.user!.role;
+    const userDepartmentId = req.user!.departmentId ?? null;
     const { title } = req.body as { title?: string };
 
     const [convo] = await db.select().from(conversations)
@@ -156,6 +217,11 @@ router.patch("/openai/conversations/:id", requireAuth, async (req, res) => {
 
     if (!convo) {
       res.status(404).json({ message: "Conversation not found" });
+      return;
+    }
+
+    if (!canAccessConversation(convo, userRole, userDepartmentId)) {
+      res.status(403).json({ message: "Access to this conversation has been revoked due to a department change." });
       return;
     }
 
@@ -180,6 +246,8 @@ router.delete("/openai/conversations/:id", requireAuth, async (req, res) => {
   try {
     const id = Number(req.params.id);
     const userId = req.user!.id;
+    const userRole = req.user!.role;
+    const userDepartmentId = req.user!.departmentId ?? null;
 
     const [convo] = await db.select().from(conversations)
       .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
@@ -187,6 +255,11 @@ router.delete("/openai/conversations/:id", requireAuth, async (req, res) => {
 
     if (!convo) {
       res.status(404).json({ message: "Conversation not found" });
+      return;
+    }
+
+    if (!canAccessConversation(convo, userRole, userDepartmentId)) {
+      res.status(403).json({ message: "Access to this conversation has been revoked due to a department change." });
       return;
     }
 
@@ -202,6 +275,8 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
   try {
     const id = Number(req.params.id);
     const userId = req.user!.id;
+    const userRole = req.user!.role;
+    const userDepartmentId = req.user!.departmentId ?? null;
     const body = SendMessageBody.parse(req.body);
 
     const [convo] = await db.select().from(conversations)
@@ -210,6 +285,11 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
 
     if (!convo) {
       res.status(404).json({ message: "Conversation not found" });
+      return;
+    }
+
+    if (!canAccessConversation(convo, userRole, userDepartmentId)) {
+      res.status(403).json({ message: "Access to this conversation has been revoked due to a department change." });
       return;
     }
 
@@ -253,19 +333,38 @@ When answering:
 
     let fullResponse = "";
 
+    // Use an AbortController so the upstream OpenAI request is cancelled when
+    // the client disconnects, preventing runaway completions and quota waste.
+    // res.on("close") fires on the response socket lifecycle (client disconnect
+    // during streaming), which is the correct hook for SSE/streaming handlers.
+    // req.on("close") fires when the request body is done, making it unreliable
+    // for detecting downstream disconnects during a long-lived streamed response.
+    const abortController = new AbortController();
+    res.on("close", () => {
+      abortController.abort();
+    });
+
     const stream = await openai.chat.completions.create({
       model: "gpt-5.2",
       max_completion_tokens: 8192,
       messages: chatMessages,
       stream: true,
-    });
+    }, { signal: abortController.signal });
 
-    for await (const chunk of stream) {
-      const content = chunk.choices[0]?.delta?.content;
-      if (content) {
-        fullResponse += content;
-        res.write(`data: ${JSON.stringify({ content })}\n\n`);
+    try {
+      for await (const chunk of stream) {
+        const content = chunk.choices[0]?.delta?.content;
+        if (content) {
+          fullResponse += content;
+          res.write(`data: ${JSON.stringify({ content })}\n\n`);
+        }
       }
+    } catch (streamErr: unknown) {
+      // If the client disconnected and aborted the stream, skip saving and exit cleanly.
+      if ((streamErr as { name?: string })?.name === "AbortError") {
+        return;
+      }
+      throw streamErr;
     }
 
     await db.insert(messages).values({

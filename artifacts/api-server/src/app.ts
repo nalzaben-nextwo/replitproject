@@ -6,6 +6,7 @@ import connectPgSimple from "connect-pg-simple";
 import rateLimit from "express-rate-limit";
 import { pool } from "@workspace/db";
 import router from "./routes";
+import "./types";
 
 const app: Express = express();
 
@@ -55,6 +56,21 @@ const authRateLimit = rateLimit({
 app.use("/api/auth/register", authRateLimit);
 app.use("/api/auth/login", authRateLimit);
 app.use("/api/auth/verify-otp", authRateLimit);
+
+const aiRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const userId = req.session.userId;
+    return userId !== undefined ? `user:${userId}` : "unauthenticated";
+  },
+  validate: { xForwardedForHeader: false },
+  message: { message: "AI request limit reached. Please wait before sending more messages." },
+});
+
+app.use("/api/openai", aiRateLimit);
 
 app.use("/api", router);
 
