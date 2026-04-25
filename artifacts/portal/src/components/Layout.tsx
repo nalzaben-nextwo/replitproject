@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth-context";
-import { Loader2, LogOut } from "lucide-react";
+import { Loader2, LogOut, Swords } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CharacterSelector } from "./CharacterSelector";
 
@@ -21,10 +21,11 @@ const SKIN_ACCENT: Record<string, string> = {
   gold: "#fcd34d", royal: "#c084fc", storm: "#93c5fd", void: "#94a3b8",
 };
 
-const NAV = [
-  { label: "Dashboard",    emoji: "🏠", href: "/",             role: null },
-  { label: "HR KPIs",      emoji: "📊", href: "/hr-kpis",      role: "manage" },
-  { label: "My KPIs",      emoji: "🎯", href: "/my-kpis",      role: null },
+const NAV: { label: string; emoji?: string; icon?: React.ElementType; href: string; role: string | null }[] = [
+  { label: "Dashboard",        emoji: "🏠",  href: "/",          role: null },
+  { label: "HR KPIs",          emoji: "📊",  href: "/hr-kpis",   role: "manage" },
+  { label: "⚔️ The War Room",  icon: Swords, href: "/war-room",  role: "admin" },
+  { label: "My KPIs",          emoji: "🎯",  href: "/my-kpis",   role: null },
   { label: "Policies",     emoji: "📋", href: "/policies",     role: null },
   { label: "Ask Me",       emoji: "💬", href: "/chat",         role: null },
   { label: "Daily Spin",   emoji: "🎰", href: "/spin",         role: null },
@@ -132,7 +133,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer",
                     isActive ? "bg-primary/15 text-primary border border-primary/20" : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
                   )}>
-                    <span className="text-base w-5 text-center">{item.emoji}</span>
+                    {item.icon
+                      ? <item.icon className="w-4 h-4 shrink-0" />
+                      : <span className="text-base w-5 text-center">{item.emoji}</span>}
                     <span>{item.label}</span>
                     {isActive && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />}
                   </div>
