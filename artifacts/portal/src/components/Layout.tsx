@@ -25,7 +25,7 @@ const NAV: { label: string; emoji?: string; icon?: React.ElementType; href: stri
   { label: "Dashboard",        emoji: "🏠",  href: "/",          role: null },
   { label: "HR KPIs",          emoji: "📊",  href: "/hr-kpis",   role: "manage" },
   { label: "⚔️ The War Room",  icon: Swords, href: "/war-room",  role: "admin" },
-  { label: "My KPIs",          emoji: "🎯",  href: "/my-kpis",   role: null },
+  { label: "My HR KPIs",       emoji: "🎯",  href: "/my-kpis",   role: null },
   { label: "Policies",     emoji: "📋", href: "/policies",     role: null },
   { label: "Ask Me",       emoji: "💬", href: "/chat",         role: null },
   { label: "Daily Spin",   emoji: "🎰", href: "/spin",         role: null },

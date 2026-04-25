@@ -971,7 +971,7 @@ export function EmployeeKpisPage() {
           <button onClick={() => setTab("my")}
             className={cn("px-5 py-2.5 text-sm font-black flex items-center gap-2 transition-colors",
               tab === "my" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
-            🎯 My KPIs
+            🎯 My HR KPIs
           </button>
           <button onClick={() => setTab("team")}
             className={cn("px-5 py-2.5 text-sm font-black flex items-center gap-2 transition-colors border-l border-border",
