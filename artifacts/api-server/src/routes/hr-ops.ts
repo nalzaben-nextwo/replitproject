@@ -308,7 +308,7 @@ router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
   try {
     const year        = Number(req.query.year) || 2026;
     const viewQuarter = req.query.quarter ? Number(req.query.quarter) : undefined;
-    const data        = await buildScorecardForDepartment(req.user!.departmentId as number, year, viewQuarter);
+    const data        = await buildScorecardForDepartment(HR_DEPT_ID, year, viewQuarter);
     res.json(data);
   } catch (err) {
     console.error(err);
@@ -324,7 +324,7 @@ router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
   try {
     const year    = Number(req.query.year)    || 2026;
     const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
-    const data    = await buildScorecardForDepartment(req.user!.departmentId as number, year, quarter);   // viewQuarter bounds YTD
+    const data    = await buildScorecardForDepartment(HR_DEPT_ID, year, quarter);   // viewQuarter bounds YTD
 
     const qKey = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
     const kpis = data.kpiScores.map(k => ({
