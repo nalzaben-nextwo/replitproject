@@ -68,15 +68,37 @@ function getDeptConfig(name: string): { icon: string; label: string } {
   return DEPT_CONFIG[name] ?? { icon: "📋", label: `${name} Policies & Procedures` };
 }
 
-function DeptSectionHeader({ dept }: { dept: string }) {
+function DeptSectionHeader({
+  dept, count, isOpen = true, onToggle,
+}: {
+  dept: string; count?: number; isOpen?: boolean; onToggle?: () => void;
+}) {
   const { icon, label } = getDeptConfig(dept);
+  const Tag = onToggle ? "button" : "div";
   return (
-    <div className="flex items-center gap-2.5 pt-3 pb-2 border-b border-border/40">
+    <Tag
+      {...(onToggle ? { type: "button" as const, onClick: onToggle } : {})}
+      className={cn(
+        "w-full flex items-center gap-2.5 pt-3 pb-2 border-b border-border/40 transition-colors",
+        onToggle && "cursor-pointer hover:border-border/70 group",
+      )}
+    >
       <span className="text-lg leading-none">{icon}</span>
-      <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground leading-none">
+      <span className="flex-1 text-left text-[10px] font-black uppercase tracking-widest text-muted-foreground leading-none">
         {label}
       </span>
-    </div>
+      {count !== undefined && (
+        <span className="text-[10px] font-black tabular-nums px-2 py-0.5 rounded-full bg-white/5 border border-border/60 text-muted-foreground">
+          {count}
+        </span>
+      )}
+      {onToggle && (
+        <ChevronDown className={cn(
+          "w-3 h-3 text-muted-foreground/60 transition-transform duration-200 group-hover:text-muted-foreground",
+          !isOpen && "-rotate-90",
+        )} />
+      )}
+    </Tag>
   );
 }
 
@@ -928,7 +950,15 @@ export function PoliciesPage() {
   const [importInitial,   setImportInitial]  = useState<Partial<Policy> | null>(null);
   const [filterStatus,    setFilterStatus]   = useState<string>("all");
   const [filterDept,      setFilterDept]     = useState<string>("all");
+  const [collapsedDepts,  setCollapsedDepts] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const toggleDept = (dept: string) =>
+    setCollapsedDepts(prev => {
+      const next = new Set(prev);
+      next.has(dept) ? next.delete(dept) : next.add(dept);
+      return next;
+    });
 
   useEffect(() => {
     if (!user) return;
@@ -1169,10 +1199,15 @@ export function PoliciesPage() {
             {/* Policy groups */}
             {isAdmin ? (
               filterDept !== "all" ? (
-                // Single-dept mode: section header + flat list
+                // Single-dept mode: collapsible section header + flat list
                 <div className="space-y-1">
-                  <DeptSectionHeader dept={filterDept} />
-                  {filtered.map(p => (
+                  <DeptSectionHeader
+                    dept={filterDept}
+                    count={filtered.length}
+                    isOpen={!collapsedDepts.has(filterDept)}
+                    onToggle={() => toggleDept(filterDept)}
+                  />
+                  {!collapsedDepts.has(filterDept) && filtered.map(p => (
                     <PolicyListItem key={p.id} policy={p} isActive={active === p.id}
                       canDelete={canDelete} canManage={canManage}
                       onClick={() => setActive(p.id)}
@@ -1181,11 +1216,16 @@ export function PoliciesPage() {
                   ))}
                 </div>
               ) : (
-                // All-dept mode: grouped with styled department section headers
+                // All-dept mode: collapsible section headers with policy counts
                 Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b)).map(([dept, deptPolicies]) => (
                   <div key={dept} className="space-y-1">
-                    <DeptSectionHeader dept={dept} />
-                    {deptPolicies.map(p => (
+                    <DeptSectionHeader
+                      dept={dept}
+                      count={deptPolicies.length}
+                      isOpen={!collapsedDepts.has(dept)}
+                      onToggle={() => toggleDept(dept)}
+                    />
+                    {!collapsedDepts.has(dept) && deptPolicies.map(p => (
                       <PolicyListItem key={p.id} policy={p} isActive={active === p.id}
                         canDelete={canDelete} canManage={canManage}
                         onClick={() => setActive(p.id)}
@@ -1196,10 +1236,17 @@ export function PoliciesPage() {
                 ))
               )
             ) : (
-              // Non-admin: show their department's section header + flat list
+              // Non-admin: collapsible section header for their own department
               <div className="space-y-1">
-                {deptName && <DeptSectionHeader dept={deptName} />}
-                {filtered.map(p => (
+                {deptName && (
+                  <DeptSectionHeader
+                    dept={deptName}
+                    count={filtered.length}
+                    isOpen={!collapsedDepts.has(deptName)}
+                    onToggle={() => toggleDept(deptName)}
+                  />
+                )}
+                {(!deptName || !collapsedDepts.has(deptName)) && filtered.map(p => (
                   <PolicyListItem key={p.id} policy={p} isActive={active === p.id}
                     canDelete={canDelete} canManage={canManage}
                     onClick={() => setActive(p.id)}
