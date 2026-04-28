@@ -191,13 +191,14 @@ interface PolicyFormData {
   effective_date: string; owner: string; content: Section[];
 }
 
-function PolicyModal({ policy, onClose, onSaved, deptName, isAdmin, initial }: {
+function PolicyModal({ policy, onClose, onSaved, deptName, isAdmin, initial, allDepartments }: {
   policy?: Policy; onClose: () => void; onSaved: () => void;
   deptName: string | null; isAdmin: boolean;
   initial?: Partial<Policy>;
+  allDepartments: Array<{ id: number; name: string }>;
 }) {
   const isNew = !policy;
-  const defaultCategory = policy?.category ?? initial?.category ?? (deptName ?? "General");
+  const defaultCategory = policy?.category ?? initial?.category ?? (deptName ?? (allDepartments[0]?.name ?? "General"));
   const [form, setForm] = useState<PolicyFormData>({
     title:          policy?.title ?? initial?.title ?? "",
     doc_id:         policy?.doc_id ?? initial?.doc_id ?? "",
@@ -254,11 +255,18 @@ function PolicyModal({ policy, onClose, onSaved, deptName, isAdmin, initial }: {
             </div>
             <div>
               <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">
-                Category {!isAdmin && <span className="text-primary/70">(your department)</span>}
+                Department {!isAdmin && <span className="text-primary/70">(your department)</span>}
               </label>
               {isAdmin ? (
-                <input className="rpg-input text-sm" value={form.category}
-                  onChange={e => set("category", e.target.value)} placeholder="e.g. HR, Sales, AM" />
+                <select
+                  className="rpg-input text-sm w-full"
+                  value={form.category}
+                  onChange={e => set("category", e.target.value)}
+                >
+                  {allDepartments.map(d => (
+                    <option key={d.id} value={d.name}>{d.name}</option>
+                  ))}
+                </select>
               ) : (
                 <div className="rpg-input text-sm opacity-60 cursor-not-allowed select-none flex items-center gap-2">
                   🏢 {form.category}
@@ -343,27 +351,31 @@ export function PoliciesPage() {
   const canManage = isAdmin || isManager || isEmployee;
   const canDelete = isAdmin || isManager;
 
-  const [policies,  setPolicies]  = useState<Policy[]>([]);
-  const [loading,   setLoading]   = useState(true);
-  const [active,    setActive]    = useState<number | null>(null);
-  const [editing,   setEditing]   = useState<Policy | null | "new">(null);
-  const [deleting,  setDeleting]  = useState<Policy | null>(null);
-  const [deptName,  setDeptName]  = useState<string | null>(null);
-  const [importing, setImporting] = useState(false);
-  const [importPreview, setImportPreview] = useState<{
+  const [policies,       setPolicies]       = useState<Policy[]>([]);
+  const [loading,        setLoading]        = useState(true);
+  const [active,         setActive]         = useState<number | null>(null);
+  const [editing,        setEditing]        = useState<Policy | null | "new">(null);
+  const [deleting,       setDeleting]       = useState<Policy | null>(null);
+  const [deptName,       setDeptName]       = useState<string | null>(null);
+  const [allDepartments, setAllDepartments] = useState<Array<{ id: number; name: string }>>([]);
+  const [importing,      setImporting]      = useState(false);
+  const [importPreview,  setImportPreview]  = useState<{
     filename: string; text: string; sections: Array<{ title: string; content: string }>;
   } | null>(null);
   const [importInitial, setImportInitial] = useState<Partial<Policy> | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Resolve the user's department name once
+  // Fetch all departments (needed for admin dropdown + non-admin dept name)
   useEffect(() => {
-    if (!user?.departmentId || isAdmin) return;
+    if (!user) return;
     fetch(`${API}/api/departments`, { credentials: "include" })
       .then(r => r.ok ? r.json() : [])
       .then((depts: Array<{ id: number; name: string }>) => {
-        const dept = depts.find(d => d.id === user.departmentId);
-        if (dept) setDeptName(dept.name);
+        setAllDepartments(depts);
+        if (!isAdmin && user.departmentId) {
+          const dept = depts.find(d => d.id === user.departmentId);
+          if (dept) setDeptName(dept.name);
+        }
       })
       .catch(() => {});
   }, [user?.departmentId, isAdmin]);
@@ -579,6 +591,7 @@ export function PoliciesPage() {
           onSaved={async () => { setEditing(null); setImportInitial(null); await load(); }}
           deptName={deptName}
           isAdmin={isAdmin}
+          allDepartments={allDepartments}
         />
       )}
       {deleting && (

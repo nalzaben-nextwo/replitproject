@@ -7,13 +7,21 @@ import { openai } from "@workspace/integrations-openai-ai-server";
 import { requireAuth } from "../middlewares/auth";
 import "../types";
 
-/** Search the policies table for content relevant to the user's question. */
-async function findRelevantPolicies(query: string, departmentId?: number | null, role?: string | null): Promise<string> {
+/** Resolve the department name for a user (null if not assigned or super admin). */
+async function resolveDeptName(departmentId: number | null | undefined): Promise<string | null> {
+  if (!departmentId) return null;
+  const r = (await db.execute(sql`SELECT name FROM departments WHERE id = ${departmentId}`)) as { rows: { name: string }[] };
+  return r.rows[0]?.name ?? null;
+}
+
+/**
+ * Search the policies table for content relevant to the user's question.
+ * deptName is the pre-resolved department name (null for SUPER_ADMIN or unassigned users).
+ * isSuperAdmin=true skips the department filter.
+ */
+async function findRelevantPolicies(query: string, deptName: string | null, isSuperAdmin: boolean): Promise<string> {
   try {
-    // Users without a department assignment cannot access any policy context,
-    // unless they are a SUPER_ADMIN who may see all departments.
-    const isSuperAdmin = role === "SUPER_ADMIN";
-    if (!departmentId && !isSuperAdmin) return "";
+    if (!deptName && !isSuperAdmin) return "";
 
     const keywords = query
       .toLowerCase()
@@ -33,14 +41,9 @@ async function findRelevantPolicies(query: string, departmentId?: number | null,
     );
 
     // Filter by department unless the caller is a SUPER_ADMIN
-    let deptFilterSql = sql``;
-    if (departmentId && !isSuperAdmin) {
-      const deptRows = (await db.execute(sql`SELECT name FROM departments WHERE id = ${departmentId}`)) as { rows: { name: string }[] };
-      const deptName = deptRows.rows[0]?.name;
-      if (deptName) {
-        deptFilterSql = sql`AND LOWER(p.category) = LOWER(${deptName})`;
-      }
-    }
+    const deptFilterSql = (!isSuperAdmin && deptName)
+      ? sql`AND LOWER(p.category) = LOWER(${deptName})`
+      : sql``;
 
     const rawResult = await db.execute(sql`
       SELECT p.id, p.title, p.category, p.version, p.effective_date, p.owner,
@@ -312,7 +315,14 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
       content: m.content,
     }));
 
-    const policyContext = await findRelevantPolicies(body.content, req.user!.departmentId, req.user!.role);
+    const isSuperAdmin = req.user!.role === "SUPER_ADMIN";
+    const userDeptName = isSuperAdmin ? null : await resolveDeptName(req.user!.departmentId);
+    const policyContext = await findRelevantPolicies(body.content, userDeptName, isSuperAdmin);
+
+    // Department-scoping instruction for the AI
+    const deptInstruction = (!isSuperAdmin && userDeptName)
+      ? `\n\nYou are assisting a member of the **${userDeptName}** department. Your knowledge is scoped exclusively to ${userDeptName} department policies and procedures. Do not reference, speculate about, or pull in policies from any other department. If a topic is not covered by a ${userDeptName} policy in the context provided, say: "I don't have a specific ${userDeptName} policy for that — please check with your manager or HR."`
+      : "";
 
     chatMessages.unshift({
       role: "system",
@@ -321,10 +331,10 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
 When answering:
 - Always refer to specific policies by name when they are available in context
 - Quote relevant sections directly when helpful
-- If a policy is not found in context, say so clearly and suggest checking with the HR manager
+- If a policy is not found in context, say so clearly and suggest checking with the manager
 - Be concise, professional, and structured (use bullet points or numbered lists where appropriate)
 - Focus exclusively on policy and procedure topics; politely redirect off-topic questions back to policy-related help
-- When you cite a policy, mention its department category, version, and effective date if available${policyContext}`,
+- When you cite a policy, mention its department, version, and effective date if available${deptInstruction}${policyContext}`,
     });
 
     res.setHeader("Content-Type", "text/event-stream");
