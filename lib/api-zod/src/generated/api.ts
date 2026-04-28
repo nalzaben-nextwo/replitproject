@@ -606,6 +606,7 @@ export const ListConversationsResponseItem = zod.object({
   id: zod.number(),
   title: zod.string(),
   userId: zod.number(),
+  departmentId: zod.number().nullable(),
   createdAt: zod.date(),
 });
 export const ListConversationsResponse = zod.array(
@@ -617,6 +618,7 @@ export const ListConversationsResponse = zod.array(
  */
 export const CreateConversationBody = zod.object({
   title: zod.string(),
+  departmentId: zod.number().nullable().optional(),
 });
 
 /**
@@ -630,6 +632,7 @@ export const GetConversationResponse = zod.object({
   id: zod.number(),
   title: zod.string(),
   userId: zod.number(),
+  departmentId: zod.number().nullable(),
   createdAt: zod.date(),
   messages: zod.array(
     zod.object({

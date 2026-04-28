@@ -217,11 +217,13 @@ export interface Conversation {
   id: number;
   title: string;
   userId: number;
+  departmentId: number | null;
   createdAt: string;
 }
 
 export interface CreateConversationBody {
   title: string;
+  departmentId?: number | null;
 }
 
 export type MessageRole = (typeof MessageRole)[keyof typeof MessageRole];
@@ -243,6 +245,7 @@ export interface ConversationWithMessages {
   id: number;
   title: string;
   userId: number;
+  departmentId: number | null;
   createdAt: string;
   messages: Message[];
 }

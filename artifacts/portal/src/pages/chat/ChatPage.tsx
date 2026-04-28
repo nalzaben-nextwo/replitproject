@@ -3,15 +3,34 @@ import {
   useListConversations, useCreateConversation, useDeleteConversation, useGetConversation 
 } from "@workspace/api-client-react";
 import { useChatStream } from "@/hooks/use-chat-stream";
-import { Loader2, MessageSquarePlus, Trash2, Send, Bot, User as UserIcon } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth-context";
+import { Loader2, MessageSquarePlus, Trash2, Send, Bot, User as UserIcon, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+const API = import.meta.env.VITE_API_BASE_URL ?? "";
 const ACTIVE_CONV_KEY = "chat_active_conversation_id";
 
+type Department = { id: number; name: string };
+
 export function ChatPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === "SUPER_ADMIN";
+
   const { data: convos, refetch: refetchConvos } = useListConversations();
   const createMutation = useCreateConversation();
   const deleteMutation = useDeleteConversation();
+
+  // Department list (only needed for admins)
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [selectedDeptId, setSelectedDeptId] = useState<number | null>(null); // null = All
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch(`${API}/api/departments`, { credentials: "include" })
+      .then(r => r.json())
+      .then((rows: Department[]) => setDepartments(rows))
+      .catch(() => {});
+  }, [isAdmin]);
 
   const [activeId, setActiveId] = useState<number | null>(() => {
     const stored = localStorage.getItem(ACTIVE_CONV_KEY);
@@ -38,7 +57,9 @@ export function ChatPage() {
   }, [convos]);
 
   const handleCreate = async () => {
-    const res = await createMutation.mutateAsync({ data: { title: "New Chat" } });
+    const data: { title: string; departmentId?: number | null } = { title: "New Chat" };
+    if (isAdmin) data.departmentId = selectedDeptId ?? null;
+    const res = await createMutation.mutateAsync({ data });
     await refetchConvos();
     setActiveId(res.id);
   };
@@ -59,7 +80,7 @@ export function ChatPage() {
 
   const handleTitleUpdate = useCallback(async (id: number, title: string) => {
     try {
-      await fetch(`/api/openai/conversations/${id}`, {
+      await fetch(`${API}/api/openai/conversations/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
@@ -69,46 +90,105 @@ export function ChatPage() {
     } catch (_) {}
   }, [refetchConvos]);
 
+  // Lookup helper: dept name from id
+  const deptName = (id: number | null) =>
+    id === null ? null : (departments.find(d => d.id === id)?.name ?? null);
+
   return (
     <div className="h-[calc(100vh-6rem)] md:h-[calc(100vh-4rem)] flex gap-4 animate-in fade-in">
       
+      {/* ── Sidebar ─────────────────────────────────────────────────── */}
       <div className="w-64 rpg-panel hidden md:flex flex-col">
-        <div className="p-4 border-b border-white/[0.04]">
+
+        {/* Admin dept selector */}
+        {isAdmin && (
+          <div className="px-3 pt-3 pb-2 border-b border-white/[0.04]">
+            <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
+              <Building2 size={10} /> Scope new chats to
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                onClick={() => setSelectedDeptId(null)}
+                className={cn(
+                  "px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors",
+                  selectedDeptId === null
+                    ? "bg-primary/20 border-primary/40 text-primary"
+                    : "bg-white/[0.03] border-white/10 text-muted-foreground hover:border-white/20"
+                )}
+              >
+                All Depts
+              </button>
+              {departments.map(d => (
+                <button
+                  key={d.id}
+                  onClick={() => setSelectedDeptId(d.id)}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors",
+                    selectedDeptId === d.id
+                      ? "bg-primary/20 border-primary/40 text-primary"
+                      : "bg-white/[0.03] border-white/10 text-muted-foreground hover:border-white/20"
+                  )}
+                >
+                  {d.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="p-3 border-b border-white/[0.04]">
           <button 
             onClick={handleCreate}
             disabled={createMutation.isPending}
-            className="w-full rpg-button rpg-button-primary flex items-center justify-center gap-2"
+            className="w-full rpg-button rpg-button-primary flex items-center justify-center gap-2 text-sm"
           >
-            <MessageSquarePlus size={16} /> New Chat
+            <MessageSquarePlus size={15} /> New Chat
+            {isAdmin && selectedDeptId !== null && (
+              <span className="text-[9px] opacity-70 font-normal truncate max-w-[60px]">
+                · {deptName(selectedDeptId)}
+              </span>
+            )}
           </button>
         </div>
+
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {convos?.length === 0 && (
             <p className="text-xs text-muted-foreground text-center p-4">No conversations yet.</p>
           )}
-          {convos?.map(c => (
-            <div 
-              key={c.id} 
-              className={cn(
-                "group flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors border",
-                activeId === c.id 
-                  ? "bg-primary/10 border-primary/15 text-white" 
-                  : "bg-transparent border-transparent hover:bg-white/[0.04] text-muted-foreground"
-              )}
-              onClick={() => setActiveId(c.id)}
-            >
-              <span className="truncate text-sm font-medium">{c.title}</span>
-              <button 
-                onClick={(e) => { e.stopPropagation(); handleDelete(c.id); }}
-                className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive p-1 shrink-0"
+          {convos?.map(c => {
+            const scopeName = isAdmin ? deptName(c.departmentId ?? null) : null;
+            return (
+              <div 
+                key={c.id} 
+                className={cn(
+                  "group flex items-center justify-between p-3 rounded-xl cursor-pointer transition-colors border",
+                  activeId === c.id 
+                    ? "bg-primary/10 border-primary/15 text-white" 
+                    : "bg-transparent border-transparent hover:bg-white/[0.04] text-muted-foreground"
+                )}
+                onClick={() => setActiveId(c.id)}
               >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{c.title}</p>
+                  {isAdmin && (
+                    <p className="text-[9px] mt-0.5 text-muted-foreground/60 truncate">
+                      {scopeName ?? "All departments"}
+                    </p>
+                  )}
+                </div>
+                <button 
+                  onClick={(e) => { e.stopPropagation(); handleDelete(c.id); }}
+                  className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive p-1 shrink-0 ml-1"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            );
+          })}
         </div>
       </div>
 
+      {/* ── Main chat area ──────────────────────────────────────────── */}
       <div className="flex-1 rpg-panel flex flex-col relative overflow-hidden bg-gradient-to-b from-card to-background">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-[0.03] pointer-events-none">
           <Bot size={300} />
@@ -118,6 +198,8 @@ export function ChatPage() {
           <ChatActiveArea 
             key={activeId}
             conversationId={activeId}
+            departments={departments}
+            isAdmin={isAdmin}
             onFirstMessage={handleTitleUpdate}
           />
         ) : (
@@ -125,7 +207,13 @@ export function ChatPage() {
             <Bot className="w-16 h-16 mb-4 text-primary/30" />
             <p className="font-display text-xl">Ask Me</p>
             <p className="text-sm mt-2">Ask anything about company policies and procedures.</p>
-            
+            {isAdmin && (
+              <p className="text-xs mt-1 text-muted-foreground/60">
+                {selectedDeptId === null
+                  ? "Searches across all departments"
+                  : `Scoped to ${deptName(selectedDeptId)} department`}
+              </p>
+            )}
             <button 
               onClick={handleCreate}
               className="mt-6 rpg-button rpg-button-primary flex items-center gap-2"
@@ -141,9 +229,13 @@ export function ChatPage() {
 
 function ChatActiveArea({ 
   conversationId,
+  departments,
+  isAdmin,
   onFirstMessage,
 }: { 
   conversationId: number;
+  departments: Department[];
+  isAdmin: boolean;
   onFirstMessage: (id: number, title: string) => void;
 }) {
   const { data: initialData, isLoading } = useGetConversation(conversationId);
@@ -183,8 +275,26 @@ function ChatActiveArea({
 
   if (isLoading) return <div className="flex-1 flex items-center justify-center"><Loader2 className="animate-spin text-primary" /></div>;
 
+  // Department scope badge for this conversation
+  const convoDeptId = (initialData as { departmentId?: number | null })?.departmentId ?? null;
+  const scopeLabel = isAdmin
+    ? (convoDeptId !== null
+        ? (departments.find(d => d.id === convoDeptId)?.name ?? "Unknown") + " dept"
+        : "All departments")
+    : null;
+
   return (
     <>
+      {/* Dept scope banner for admins */}
+      {isAdmin && scopeLabel && (
+        <div className="flex items-center gap-2 px-4 py-2 border-b border-white/[0.04] bg-black/10 relative z-10">
+          <Building2 size={12} className="text-muted-foreground shrink-0" />
+          <p className="text-[10px] text-muted-foreground">
+            Scoped to: <span className="font-black text-foreground">{scopeLabel}</span>
+          </p>
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto p-4 md:p-6 space-y-6 relative z-10 scroll-smooth">
         {messages.length === 0 && (
           <div className="text-center text-muted-foreground mt-10 space-y-2">

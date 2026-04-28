@@ -36,16 +36,16 @@ async function embedQuery(text: string): Promise<number[] | null> {
  *   2. Vector similarity search on the clauses table (runs when embeddings exist)
  *
  * departmentId is used for exact FK filtering (more reliable than text matching).
- * isSuperAdmin=true bypasses the department filter.
+ * searchAll=true bypasses the department filter (admin browsing all departments).
  */
 async function findRelevantPolicies(
   query: string,
   deptName: string | null,
   departmentId: number | null,
-  isSuperAdmin: boolean,
+  searchAll: boolean,
 ): Promise<string> {
   try {
-    if (!departmentId && !isSuperAdmin) return "";
+    if (!departmentId && !searchAll) return "";
 
     const keywords = query
       .toLowerCase()
@@ -67,7 +67,7 @@ async function findRelevantPolicies(
         ]),
         sql` OR `
       );
-      const deptFilter = (!isSuperAdmin && departmentId)
+      const deptFilter = (!searchAll && departmentId)
         ? sql`AND p.department_id = ${departmentId}`
         : sql``;
 
@@ -91,7 +91,7 @@ async function findRelevantPolicies(
 
     if (queryEmbedding) {
       const vecLiteral = `[${queryEmbedding.join(",")}]`;
-      const deptFilter = (!isSuperAdmin && departmentId)
+      const deptFilter = (!searchAll && departmentId)
         ? sql`AND p.department_id = ${departmentId}`
         : sql``;
 
@@ -183,6 +183,7 @@ router.get("/openai/conversations", requireAuth, async (req, res) => {
       id: c.id,
       title: c.title,
       userId: c.userId,
+      departmentId: c.departmentId ?? null,
       createdAt: c.createdAt.toISOString(),
     })));
   } catch (error: unknown) {
@@ -206,12 +207,11 @@ router.post("/openai/conversations", requireAuth, async (req, res) => {
       return;
     }
 
-    // SUPER_ADMIN conversations are always stored with departmentId=null to mark
-    // them as privileged-context, even when the admin happens to have a department
-    // assigned. This ensures that if the account is later demoted to a non-super
-    // role (whether in the same or a different department), canAccessConversation
-    // will deny access because non-super users cannot open null-dept conversations.
-    const departmentId = isSuperAdmin ? null : (req.user!.departmentId ?? null);
+    // For SUPER_ADMINs: use the department they explicitly selected (null = search all).
+    // For non-admins: always use their own assigned department.
+    const departmentId = isSuperAdmin
+      ? (body.departmentId ?? null)
+      : (req.user!.departmentId ?? null);
 
     const [convo] = await db.insert(conversations).values({
       title: body.title,
@@ -258,6 +258,7 @@ router.get("/openai/conversations/:id", requireAuth, async (req, res) => {
       id: convo.id,
       title: convo.title,
       userId: convo.userId,
+      departmentId: convo.departmentId ?? null,
       createdAt: convo.createdAt.toISOString(),
       messages: msgs.map(m => ({
         id: m.id,
@@ -383,14 +384,22 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
     }));
 
     const isSuperAdmin = userRole === "SUPER_ADMIN";
-    const effectiveDeptId = isSuperAdmin ? null : userDepartmentId;
-    const userDeptName = isSuperAdmin ? null : await resolveDeptName(effectiveDeptId);
-    const policyContext = await findRelevantPolicies(body.content, userDeptName, effectiveDeptId, isSuperAdmin);
+
+    // For admins: if the conversation was created with a department scope, use it.
+    // null means "search all departments" (admin chose All).
+    // For regular users: always their own assigned department.
+    const effectiveDeptId = isSuperAdmin
+      ? (convo.departmentId ?? null)
+      : userDepartmentId;
+    const searchAll = isSuperAdmin && convo.departmentId === null;
+
+    const scopedDeptName = await resolveDeptName(effectiveDeptId);
+    const policyContext = await findRelevantPolicies(body.content, scopedDeptName, effectiveDeptId, searchAll);
 
     // Department-scoping instruction for the AI
-    const deptInstruction = (!isSuperAdmin && userDeptName)
-      ? `\n\nYou are assisting a member of the **${userDeptName}** department. Your knowledge is scoped exclusively to ${userDeptName} department policies and procedures. Do not reference, speculate about, or pull in policies from any other department. If a topic is not covered by a ${userDeptName} policy in the context provided, say: "I don't have a specific ${userDeptName} policy for that — please check with your manager or HR."`
-      : "";
+    const deptInstruction = scopedDeptName
+      ? `\n\nYou are assisting with **${scopedDeptName}** department policies. Your knowledge is scoped exclusively to ${scopedDeptName} department policies and procedures. Do not reference, speculate about, or pull in policies from any other department. If a topic is not covered by a ${scopedDeptName} policy in the context provided, say: "I don't have a specific ${scopedDeptName} policy for that — please check with your manager or HR."`
+      : (searchAll ? `\n\nYou have access to all department policies and procedures across the company.` : "");
 
     chatMessages.unshift({
       role: "system",
