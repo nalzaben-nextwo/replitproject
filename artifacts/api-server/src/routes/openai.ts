@@ -14,14 +14,38 @@ async function resolveDeptName(departmentId: number | null | undefined): Promise
   return r.rows[0]?.name ?? null;
 }
 
-/**
- * Search the policies table for content relevant to the user's question.
- * deptName is the pre-resolved department name (null for SUPER_ADMIN or unassigned users).
- * isSuperAdmin=true skips the department filter.
- */
-async function findRelevantPolicies(query: string, deptName: string | null, isSuperAdmin: boolean): Promise<string> {
+/** Generate a 1536-dim embedding for a query string. Returns null on failure. */
+async function embedQuery(text: string): Promise<number[] | null> {
   try {
-    if (!deptName && !isSuperAdmin) return "";
+    const resp = await openai.embeddings.create({
+      model: "text-embedding-3-small",
+      input: text.slice(0, 8000),
+      dimensions: 1536,
+    });
+    return resp.data[0]?.embedding ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Search policies and their clauses for content relevant to the user's question.
+ *
+ * Strategy:
+ *   1. Keyword LIKE search on policy titles + text fields (always runs)
+ *   2. Vector similarity search on the clauses table (runs when embeddings exist)
+ *
+ * departmentId is used for exact FK filtering (more reliable than text matching).
+ * isSuperAdmin=true bypasses the department filter.
+ */
+async function findRelevantPolicies(
+  query: string,
+  deptName: string | null,
+  departmentId: number | null,
+  isSuperAdmin: boolean,
+): Promise<string> {
+  try {
+    if (!departmentId && !isSuperAdmin) return "";
 
     const keywords = query
       .toLowerCase()
@@ -29,43 +53,86 @@ async function findRelevantPolicies(query: string, deptName: string | null, isSu
       .filter(w => w.length > 2 && !["what","when","where","which","that","this","with","from","have","will","does","about","tell","show","find","help","the","and","for","are","our","can","how","who","why"].includes(w))
       .slice(0, 6);
 
-    if (keywords.length === 0) return "";
+    // ── 1. Keyword search on policy-level fields ──────────────────────────────
+    const policyRows: Array<{ id: number; title: string; dept: string; version: string; effective_date: string; owner: string; preview: string }> = [];
 
-    // Build parameterized LIKE conditions for each keyword using sql template literals
-    const likeConditions = sql.join(
-      keywords.flatMap(kw => [
-        sql`LOWER(p.title) LIKE ${"%" + kw + "%"}`,
-        sql`LOWER(p.content::text) LIKE ${"%" + kw + "%"}`,
-      ]),
-      sql` OR `
-    );
+    if (keywords.length > 0) {
+      const likeConditions = sql.join(
+        keywords.flatMap(kw => [
+          sql`LOWER(p.title) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(p.purpose) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(p.scope) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(p.policy_statement) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(p.content::text) LIKE ${"%" + kw + "%"}`,
+        ]),
+        sql` OR `
+      );
+      const deptFilter = (!isSuperAdmin && departmentId)
+        ? sql`AND p.department_id = ${departmentId}`
+        : sql``;
 
-    // Filter by department unless the caller is a SUPER_ADMIN
-    const deptFilterSql = (!isSuperAdmin && deptName)
-      ? sql`AND LOWER(p.category) = LOWER(${deptName})`
-      : sql``;
+      const raw = await db.execute(sql`
+        SELECT p.id, p.title,
+               COALESCE(d.name, p.category) AS dept,
+               p.version, p.effective_date, p.owner,
+               LEFT(COALESCE(NULLIF(p.policy_statement,''), p.purpose, p.content::text), 800) AS preview
+        FROM policies p
+        LEFT JOIN departments d ON d.id = p.department_id
+        WHERE (${likeConditions}) ${deptFilter}
+        ORDER BY p.updated_at DESC
+        LIMIT 4
+      `) as { rows: typeof policyRows };
+      policyRows.push(...(raw.rows ?? []));
+    }
 
-    const rawResult = await db.execute(sql`
-      SELECT p.id, p.title, p.category, p.version, p.effective_date, p.owner,
-             LEFT(p.content::text, 800) AS content_preview
-      FROM policies p
-      WHERE (${likeConditions}) ${deptFilterSql}
-      ORDER BY p.updated_at DESC
-      LIMIT 5
-    `) as { rows: { id: number; title: string; category: string; version: string; effective_date: string; owner: string; content_preview: string }[] };
+    // ── 2. Vector similarity search on clauses ────────────────────────────────
+    const clauseRows: Array<{ clause_number: string; text: string; policy_title: string; dept: string }> = [];
+    const queryEmbedding = await embedQuery(query);
 
-    const policies = rawResult.rows;
-    if (!policies || policies.length === 0) return "";
+    if (queryEmbedding) {
+      const vecLiteral = `[${queryEmbedding.join(",")}]`;
+      const deptFilter = (!isSuperAdmin && departmentId)
+        ? sql`AND p.department_id = ${departmentId}`
+        : sql``;
 
-    const policyContext = policies.map(p => {
-      const meta = [p.category && `Dept: ${p.category}`, p.effective_date && `Effective: ${p.effective_date}`, p.owner && `Owner: ${p.owner}`]
-        .filter(Boolean).join(" | ");
-      // Strip JSON brackets for readability
-      const preview = (p.content_preview ?? "").replace(/^\[|\]$/g, "").replace(/"title":"/g, "\n").replace(/"content":"/g, ": ").replace(/","[a-z]/g, ", ").slice(0, 700);
-      return `📋 Policy: "${p.title}" [${meta}]\n${preview}`;
-    }).join("\n\n---\n\n");
+      const raw = await db.execute(sql`
+        SELECT c.clause_number, c.text,
+               p.title AS policy_title,
+               COALESCE(d.name, p.category) AS dept,
+               1 - (c.embedding <=> ${vecLiteral}::vector) AS similarity
+        FROM clauses c
+        JOIN policies p ON p.id = c.policy_id
+        LEFT JOIN departments d ON d.id = p.department_id
+        WHERE c.embedding IS NOT NULL ${deptFilter}
+        ORDER BY c.embedding <=> ${vecLiteral}::vector
+        LIMIT 4
+      `) as { rows: typeof clauseRows };
+      clauseRows.push(...(raw.rows ?? []));
+    }
 
-    return `\n\n--- RELEVANT POLICIES & PROCEDURES FOUND ---\n\n${policyContext}\n\n---`;
+    if (policyRows.length === 0 && clauseRows.length === 0) return "";
+
+    // ── Format results ────────────────────────────────────────────────────────
+    const parts: string[] = [];
+
+    if (policyRows.length > 0) {
+      const formatted = policyRows.map(p => {
+        const meta = [p.dept && `Dept: ${p.dept}`, p.effective_date && `Effective: ${p.effective_date}`, p.owner && `Owner: ${p.owner}`]
+          .filter(Boolean).join(" | ");
+        const preview = (p.preview ?? "").replace(/^\[|\]$/g, "").replace(/"title":"/g, "\n").replace(/"content":"/g, ": ").slice(0, 600);
+        return `📋 Policy: "${p.title}" [${meta}]\n${preview}`;
+      }).join("\n\n---\n\n");
+      parts.push(`POLICY DOCUMENTS:\n\n${formatted}`);
+    }
+
+    if (clauseRows.length > 0) {
+      const formatted = clauseRows.map(c =>
+        `📌 Clause ${c.clause_number} of "${c.policy_title}" [Dept: ${c.dept}]:\n${c.text}`
+      ).join("\n\n---\n\n");
+      parts.push(`RELEVANT CLAUSES (semantic match):\n\n${formatted}`);
+    }
+
+    return `\n\n--- RELEVANT POLICIES & PROCEDURES FOUND ---\n\n${parts.join("\n\n")}\n\n---`;
   } catch (err) {
     console.error("Policy search error:", err);
     return "";
@@ -315,9 +382,10 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
       content: m.content,
     }));
 
-    const isSuperAdmin = req.user!.role === "SUPER_ADMIN";
-    const userDeptName = isSuperAdmin ? null : await resolveDeptName(req.user!.departmentId);
-    const policyContext = await findRelevantPolicies(body.content, userDeptName, isSuperAdmin);
+    const isSuperAdmin = userRole === "SUPER_ADMIN";
+    const effectiveDeptId = isSuperAdmin ? null : userDepartmentId;
+    const userDeptName = isSuperAdmin ? null : await resolveDeptName(effectiveDeptId);
+    const policyContext = await findRelevantPolicies(body.content, userDeptName, effectiveDeptId, isSuperAdmin);
 
     // Department-scoping instruction for the AI
     const deptInstruction = (!isSuperAdmin && userDeptName)

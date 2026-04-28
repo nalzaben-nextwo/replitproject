@@ -382,5 +382,65 @@ export async function runMigrations(): Promise<void> {
   // New conversations created after this migration always carry the correct
   // department snapshot at creation time.
 
+  // ── Policies v2: rich schema + department FK ─────────────────────────────
+  // Enable pgvector for clause embeddings
+  await db.execute(sql`CREATE EXTENSION IF NOT EXISTS vector`);
+
+  // Add department_id FK (replaces text category for filtering)
+  await db.execute(sql`
+    ALTER TABLE policies
+      ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL
+  `);
+  // Backfill department_id from existing category text (case-insensitive)
+  await db.execute(sql`
+    UPDATE policies p
+    SET    department_id = d.id
+    FROM   departments d
+    WHERE  LOWER(d.name) = LOWER(p.category)
+    AND    p.department_id IS NULL
+  `);
+
+  // Lifecycle & metadata
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS review_date       TEXT NOT NULL DEFAULT ''`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS status            TEXT NOT NULL DEFAULT 'draft'`);
+  await db.execute(sql`
+    DO $$ BEGIN
+      ALTER TABLE policies ADD CONSTRAINT policies_status_check
+        CHECK (status IN ('draft','published','archived'));
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END $$
+  `);
+
+  // Structured content fields
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS purpose                TEXT NOT NULL DEFAULT ''`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS scope                  TEXT NOT NULL DEFAULT ''`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS definitions            JSONB NOT NULL DEFAULT '[]'`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS policy_statement       TEXT NOT NULL DEFAULT ''`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS procedures             JSONB NOT NULL DEFAULT '[]'`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS roles_responsibilities TEXT NOT NULL DEFAULT ''`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS compliance_exceptions  TEXT NOT NULL DEFAULT ''`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS "references"           JSONB NOT NULL DEFAULT '[]'`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS revision_history       JSONB NOT NULL DEFAULT '[]'`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS tags                  TEXT[] NOT NULL DEFAULT '{}'`);
+
+  // ── Clauses: numbered policy statement clauses with vector embeddings ───────
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS clauses (
+      id             SERIAL PRIMARY KEY,
+      policy_id      INTEGER NOT NULL REFERENCES policies(id) ON DELETE CASCADE,
+      clause_number  TEXT    NOT NULL,
+      text           TEXT    NOT NULL,
+      embedding      vector(1536),
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_clauses_policy_id ON clauses (policy_id)`);
+  await db.execute(sql`
+    CREATE INDEX IF NOT EXISTS idx_clauses_embedding
+    ON clauses USING ivfflat (embedding vector_cosine_ops)
+    WHERE embedding IS NOT NULL
+  `);
+
   console.log("Migrations applied.");
 }

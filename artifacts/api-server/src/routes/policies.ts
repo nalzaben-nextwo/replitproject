@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import { openai } from "@workspace/integrations-openai-ai-server";
 import multer from "multer";
 import "../types";
 
@@ -23,30 +24,107 @@ async function getUserDeptName(departmentId: number | null | undefined): Promise
 }
 
 /** Verify that a given policy belongs to the requesting MANAGER's department. */
-async function managerOwnsDept(policyId: number, deptName: string | null): Promise<boolean> {
-  if (!deptName) return false;
-  const r = rows<{ category: string }>(
-    await db.execute(sql`SELECT category FROM policies WHERE id = ${policyId}`)
+async function managerOwnsDept(policyId: number, deptId: number | null): Promise<boolean> {
+  if (!deptId) return false;
+  const r = rows<{ department_id: number | null }>(
+    await db.execute(sql`SELECT department_id FROM policies WHERE id = ${policyId}`)
   );
   if (!r[0]) return false;
-  return r[0].category.toLowerCase() === deptName.toLowerCase();
+  return r[0].department_id === deptId;
+}
+
+// ─── Clause helpers ──────────────────────────────────────────────────────────
+
+/** Parse numbered clauses (e.g. "1.", "1.1", "4.2.3") from a policy_statement text. */
+function parseClauseNumbers(text: string): Array<{ number: string; text: string }> {
+  if (!text.trim()) return [];
+  const lines = text.split(/\r?\n/);
+  const clauses: Array<{ number: string; lines: string[] }> = [];
+  let current: { number: string; lines: string[] } | null = null;
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    // Match patterns: "1 text", "1. text", "1.1 text", "1.2.3 text"
+    const m = trimmed.match(/^(\d+(?:\.\d+)*)\.?\s+(.+)/);
+    if (m) {
+      if (current) clauses.push(current);
+      current = { number: m[1], lines: [m[2]] };
+    } else if (current) {
+      current.lines.push(trimmed);
+    }
+  }
+  if (current) clauses.push(current);
+
+  return clauses.map(c => ({ number: c.number, text: c.lines.join(" ").trim() }));
+}
+
+/** Generate a 1536-dim embedding for a text snippet via OpenAI. Returns null on failure. */
+async function generateEmbedding(text: string): Promise<number[] | null> {
+  try {
+    const resp = await openai.embeddings.create({
+      model: "text-embedding-3-small",
+      input: text.slice(0, 8000),
+      dimensions: 1536,
+    });
+    return resp.data[0]?.embedding ?? null;
+  } catch (err) {
+    console.error("Embedding error:", err);
+    return null;
+  }
+}
+
+/**
+ * Rebuild the clauses table for a policy.
+ * Parses policy_statement into numbered clauses, generates embeddings, and upserts.
+ * Runs asynchronously — callers should not await unless they need to block.
+ */
+async function syncClauses(policyId: number, policyStatement: string): Promise<void> {
+  const parsed = parseClauseNumbers(policyStatement);
+  // Remove old clauses for this policy
+  await db.execute(sql`DELETE FROM clauses WHERE policy_id = ${policyId}`);
+  if (parsed.length === 0) return;
+
+  for (const clause of parsed) {
+    const embedding = await generateEmbedding(clause.text);
+    if (embedding) {
+      const vecLiteral = `[${embedding.join(",")}]`;
+      await db.execute(sql`
+        INSERT INTO clauses (policy_id, clause_number, text, embedding, created_at, updated_at)
+        VALUES (${policyId}, ${clause.number}, ${clause.text}, ${vecLiteral}::vector, NOW(), NOW())
+      `);
+    } else {
+      await db.execute(sql`
+        INSERT INTO clauses (policy_id, clause_number, text, created_at, updated_at)
+        VALUES (${policyId}, ${clause.number}, ${clause.text}, NOW(), NOW())
+      `);
+    }
+  }
 }
 
 // ─── GET /policies ─────────────────────────────────────────────────────────────
 // SUPER_ADMIN → all policies
-// Everyone else → only policies whose category matches their department name
+// Everyone else → only policies whose department_id matches their department
 router.get("/policies", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
     if (user.role === "SUPER_ADMIN") {
-      const r = await db.execute(sql`SELECT * FROM policies ORDER BY category, created_at`);
+      const r = await db.execute(sql`
+        SELECT p.*, d.name AS department_name
+        FROM policies p
+        LEFT JOIN departments d ON d.id = p.department_id
+        ORDER BY d.name, p.created_at
+      `);
       return void res.json(rows(r));
     }
-    const deptName = await getUserDeptName(user.departmentId ?? null);
-    if (!deptName) return void res.json([]);
-    const r = await db.execute(
-      sql`SELECT * FROM policies WHERE LOWER(category) = LOWER(${deptName}) ORDER BY created_at`
-    );
+    if (!user.departmentId) return void res.json([]);
+    const r = await db.execute(sql`
+      SELECT p.*, d.name AS department_name
+      FROM policies p
+      LEFT JOIN departments d ON d.id = p.department_id
+      WHERE p.department_id = ${user.departmentId}
+      ORDER BY p.created_at
+    `);
     res.json(rows(r));
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to fetch policies" }); }
 });
@@ -56,15 +134,19 @@ router.get("/policies/:id", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
     const id = Number(req.params.id);
-    const r = rows<{ category: string }>(
-      await db.execute(sql`SELECT * FROM policies WHERE id = ${id}`)
+    const r = rows<Record<string, unknown>>(
+      await db.execute(sql`
+        SELECT p.*, d.name AS department_name
+        FROM policies p
+        LEFT JOIN departments d ON d.id = p.department_id
+        WHERE p.id = ${id}
+      `)
     );
-    const policy = r[0] as (Record<string, unknown> & { category: string }) | undefined;
+    const policy = r[0];
     if (!policy) return void res.status(404).json({ message: "Not found" });
 
     if (user.role !== "SUPER_ADMIN") {
-      const deptName = await getUserDeptName(user.departmentId ?? null);
-      if (!deptName || deptName.toLowerCase() !== policy.category.toLowerCase()) {
+      if (!user.departmentId || policy.department_id !== user.departmentId) {
         return void res.status(403).json({ message: "Not authorized" });
       }
     }
@@ -72,91 +154,213 @@ router.get("/policies/:id", requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
 });
 
+// ─── GET /policies/:id/clauses ────────────────────────────────────────────────
+router.get("/policies/:id/clauses", requireAuth, async (req, res) => {
+  try {
+    const user = req.user!;
+    const id = Number(req.params.id);
+
+    // Verify access
+    const pr = rows<{ department_id: number | null }>(
+      await db.execute(sql`SELECT department_id FROM policies WHERE id = ${id}`)
+    );
+    if (!pr[0]) return void res.status(404).json({ message: "Policy not found" });
+    if (user.role !== "SUPER_ADMIN" && pr[0].department_id !== user.departmentId) {
+      return void res.status(403).json({ message: "Not authorized" });
+    }
+
+    const r = await db.execute(sql`
+      SELECT id, policy_id, clause_number, text, created_at, updated_at
+      FROM clauses WHERE policy_id = ${id}
+      ORDER BY clause_number
+    `);
+    res.json(rows(r));
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to fetch clauses" }); }
+});
+
 // ─── POST /policies ────────────────────────────────────────────────────────────
-// SUPER_ADMIN → any category
-// MANAGER / EMPLOYEE → only category that matches their department
 router.post("/policies", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
-    const { title, doc_id, category, version, effective_date, owner, content } = req.body as Record<string, unknown>;
+    const {
+      title, doc_id, category, department_id,
+      version, effective_date, review_date, owner, status,
+      purpose, scope, content,
+      definitions, policy_statement, procedures,
+      roles_responsibilities, compliance_exceptions,
+      references: refs, revision_history, tags,
+    } = req.body as Record<string, unknown>;
+
     if (!title) return void res.status(400).json({ message: "title required" });
 
-    if (user.role !== "SUPER_ADMIN") {
-      const deptName = await getUserDeptName(user.departmentId ?? null);
-      const policyCategory = String(category ?? "");
-      if (!deptName || deptName.toLowerCase() !== policyCategory.toLowerCase()) {
-        return void res.status(403).json({ message: "You can only create policies for your own department" });
-      }
+    // Resolve effective department_id
+    let resolvedDeptId: number | null = null;
+    if (user.role === "SUPER_ADMIN") {
+      resolvedDeptId = department_id ? Number(department_id) : null;
+    } else {
+      // Non-admins: dept is always their own
+      if (!user.departmentId) return void res.status(403).json({ message: "No department assigned" });
+      resolvedDeptId = user.departmentId;
     }
 
-    const contentStr = JSON.stringify(content ?? []);
+    // Derive category from department name if not admin-supplied
+    let resolvedCategory = String(category ?? "General");
+    if (resolvedDeptId) {
+      const deptName = await getUserDeptName(resolvedDeptId);
+      if (deptName) resolvedCategory = deptName;
+    }
+
+    const contentStr   = JSON.stringify(content ?? []);
+    const defsStr      = JSON.stringify(definitions ?? []);
+    const procsStr     = JSON.stringify(procedures ?? []);
+    const refsStr      = JSON.stringify(refs ?? []);
+    const revHistStr   = JSON.stringify(revision_history ?? []);
+    const tagsArr      = Array.isArray(tags) ? tags as string[] : [];
+    const tagsLiteral  = `{${tagsArr.map(t => `"${String(t).replace(/"/g, '\\"')}"`).join(",")}}`;
+
     const r = await db.execute(sql`
-      INSERT INTO policies (title, doc_id, category, version, effective_date, owner, content, created_at, updated_at)
-      VALUES (${String(title)}, ${String(doc_id ?? "")}, ${String(category ?? "General")}, ${String(version ?? "1.0")}, ${String(effective_date ?? "")}, ${String(owner ?? "")}, ${contentStr}::jsonb, NOW(), NOW())
+      INSERT INTO policies (
+        title, doc_id, category, department_id,
+        version, effective_date, review_date, owner, status,
+        purpose, scope, content,
+        definitions, policy_statement, procedures,
+        roles_responsibilities, compliance_exceptions,
+        "references", revision_history, tags,
+        created_at, updated_at
+      ) VALUES (
+        ${String(title)},
+        ${String(doc_id ?? "")},
+        ${resolvedCategory},
+        ${resolvedDeptId},
+        ${String(version ?? "1.0")},
+        ${String(effective_date ?? "")},
+        ${String(review_date ?? "")},
+        ${String(owner ?? "")},
+        ${String(status ?? "draft")},
+        ${String(purpose ?? "")},
+        ${String(scope ?? "")},
+        ${contentStr}::jsonb,
+        ${defsStr}::jsonb,
+        ${String(policy_statement ?? "")},
+        ${procsStr}::jsonb,
+        ${String(roles_responsibilities ?? "")},
+        ${String(compliance_exceptions ?? "")},
+        ${refsStr}::jsonb,
+        ${revHistStr}::jsonb,
+        ${tagsLiteral}::text[],
+        NOW(), NOW()
+      )
       RETURNING *
     `);
-    res.status(201).json(rows(r)[0]);
+    const saved = rows(r)[0] as Record<string, unknown>;
+    res.status(201).json(saved);
+
+    // Auto-generate clauses in the background (don't block the response)
+    const policyId = Number(saved.id);
+    const stmt = String(policy_statement ?? "");
+    if (stmt.trim()) {
+      syncClauses(policyId, stmt).catch(e => console.error("syncClauses error:", e));
+    }
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to create policy" }); }
 });
 
 // ─── PATCH /policies/:id ──────────────────────────────────────────────────────
-// SUPER_ADMIN → edit any
-// MANAGER / EMPLOYEE → only their department's policies
 router.patch("/policies/:id", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
     const id = Number(req.params.id);
 
+    // Fetch existing policy
+    const existing = rows<Record<string, unknown>>(
+      await db.execute(sql`SELECT * FROM policies WHERE id = ${id}`)
+    )[0];
+    if (!existing) return void res.status(404).json({ message: "Not found" });
+
+    // Authorization
     if (user.role !== "SUPER_ADMIN") {
-      const deptName = await getUserDeptName(user.departmentId ?? null);
-      const owns = await managerOwnsDept(id, deptName);
+      const owns = await managerOwnsDept(id, user.departmentId ?? null);
       if (!owns) return void res.status(403).json({ message: "Not authorized to edit this policy" });
     }
 
-    const { title, doc_id, category, version, effective_date, owner, content } = req.body as Record<string, unknown>;
+    const {
+      title, doc_id, category, department_id,
+      version, effective_date, review_date, owner, status,
+      purpose, scope, content,
+      definitions, policy_statement, procedures,
+      roles_responsibilities, compliance_exceptions,
+      references: refs, revision_history, tags,
+    } = req.body as Record<string, unknown>;
 
-    // Non-admin users must not be allowed to change the category (department mapping).
-    // Moving a policy to a different category would inject it into another department's feed.
-    if (user.role !== "SUPER_ADMIN" && category !== undefined) {
-      const deptName = await getUserDeptName(user.departmentId ?? null);
-      if (!deptName || String(category).toLowerCase() !== deptName.toLowerCase()) {
-        return void res.status(403).json({ message: "You cannot change the department of a policy" });
-      }
+    // Admins may move a policy to a different department; non-admins cannot
+    let newDeptId: number | null = existing.department_id as number | null;
+    if (user.role === "SUPER_ADMIN" && department_id !== undefined) {
+      newDeptId = department_id ? Number(department_id) : null;
     }
 
-    const contentStr = JSON.stringify(content ?? []);
-    // Non-SUPER_ADMIN users may never rewrite the category column; it is stripped from their updates.
-    const categoryValue = user.role === "SUPER_ADMIN" ? (category ? String(category) : null) : null;
+    // Sync category with new department name
+    let newCategory: string = String(existing.category ?? "General");
+    if (user.role === "SUPER_ADMIN" && department_id !== undefined) {
+      const deptName = await getUserDeptName(newDeptId);
+      newCategory = deptName ?? String(category ?? newCategory);
+    }
+
+    const contentStr  = content  !== undefined ? JSON.stringify(content)            : null;
+    const defsStr     = definitions !== undefined ? JSON.stringify(definitions)     : null;
+    const procsStr    = procedures  !== undefined ? JSON.stringify(procedures)      : null;
+    const refsStr     = refs        !== undefined ? JSON.stringify(refs)            : null;
+    const revHistStr  = revision_history !== undefined ? JSON.stringify(revision_history) : null;
+    let tagsLiteral: string | null = null;
+    if (tags !== undefined) {
+      const tagsArr = Array.isArray(tags) ? tags as string[] : [];
+      tagsLiteral = `{${tagsArr.map(t => `"${String(t).replace(/"/g, '\\"')}"`).join(",")}}`;
+    }
+
     const r = await db.execute(sql`
       UPDATE policies SET
-        title          = COALESCE(${title ? String(title) : null}, title),
-        doc_id         = COALESCE(${doc_id !== undefined ? String(doc_id) : null}, doc_id),
-        category       = COALESCE(${categoryValue}, category),
-        version        = COALESCE(${version ? String(version) : null}, version),
-        effective_date = COALESCE(${effective_date !== undefined ? String(effective_date) : null}, effective_date),
-        owner          = COALESCE(${owner !== undefined ? String(owner) : null}, owner),
-        content        = ${contentStr}::jsonb,
-        updated_at     = NOW()
+        title                  = COALESCE(${title  ? String(title)  : null}, title),
+        doc_id                 = COALESCE(${doc_id !== undefined ? String(doc_id) : null}, doc_id),
+        category               = COALESCE(${user.role === "SUPER_ADMIN" ? newCategory : null}, category),
+        department_id          = COALESCE(${user.role === "SUPER_ADMIN" ? newDeptId : null}, department_id),
+        version                = COALESCE(${version ? String(version) : null}, version),
+        effective_date         = COALESCE(${effective_date !== undefined ? String(effective_date) : null}, effective_date),
+        review_date            = COALESCE(${review_date  !== undefined ? String(review_date)  : null}, review_date),
+        owner                  = COALESCE(${owner  !== undefined ? String(owner)  : null}, owner),
+        status                 = COALESCE(${status !== undefined ? String(status) : null}, status),
+        purpose                = COALESCE(${purpose !== undefined ? String(purpose) : null}, purpose),
+        scope                  = COALESCE(${scope  !== undefined ? String(scope)  : null}, scope),
+        content                = COALESCE(${contentStr  ? sql`${contentStr}::jsonb`  : sql`NULL`}, content),
+        definitions            = COALESCE(${defsStr     ? sql`${defsStr}::jsonb`     : sql`NULL`}, definitions),
+        policy_statement       = COALESCE(${policy_statement !== undefined ? String(policy_statement) : null}, policy_statement),
+        procedures             = COALESCE(${procsStr    ? sql`${procsStr}::jsonb`    : sql`NULL`}, procedures),
+        roles_responsibilities = COALESCE(${roles_responsibilities !== undefined ? String(roles_responsibilities) : null}, roles_responsibilities),
+        compliance_exceptions  = COALESCE(${compliance_exceptions  !== undefined ? String(compliance_exceptions)  : null}, compliance_exceptions),
+        "references"           = COALESCE(${refsStr     ? sql`${refsStr}::jsonb`     : sql`NULL`}, "references"),
+        revision_history       = COALESCE(${revHistStr  ? sql`${revHistStr}::jsonb`  : sql`NULL`}, revision_history),
+        tags                   = COALESCE(${tagsLiteral ? sql`${tagsLiteral}::text[]` : sql`NULL`}, tags),
+        updated_at             = NOW()
       WHERE id = ${id}
       RETURNING *
     `);
-    const policy = rows(r)[0];
-    if (!policy) return void res.status(404).json({ message: "Not found" });
-    res.json(policy);
+    const saved = rows(r)[0];
+    if (!saved) return void res.status(404).json({ message: "Not found" });
+    res.json(saved);
+
+    // Regenerate clauses if policy_statement changed
+    const newStmt = policy_statement !== undefined ? String(policy_statement) : null;
+    if (newStmt !== null) {
+      syncClauses(id, newStmt).catch(e => console.error("syncClauses error:", e));
+    }
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to update policy" }); }
 });
 
 // ─── DELETE /policies/:id ─────────────────────────────────────────────────────
-// SUPER_ADMIN → delete any
-// MANAGER → only their department's policies
 router.delete("/policies/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const user = req.user!;
     const id = Number(req.params.id);
 
     if (user.role !== "SUPER_ADMIN") {
-      const deptName = await getUserDeptName(user.departmentId ?? null);
-      const owns = await managerOwnsDept(id, deptName);
+      const owns = await managerOwnsDept(id, user.departmentId ?? null);
       if (!owns) return void res.status(403).json({ message: "Not authorized to delete this policy" });
     }
 
@@ -252,10 +456,10 @@ function parseTextIntoSections(text: string): Array<{ title: string; content: st
     }
     // Detect headings: ALL CAPS line, numbered "1. Title", or short line ending with ":"
     const isHeading =
-      /^\d+[\.\)]\s+\S/.test(trimmed) ||                           // numbered
-      /^[A-Z][A-Z\s\-\/&]{4,}$/.test(trimmed) ||                   // ALL CAPS
-      (trimmed.length < 80 && trimmed.endsWith(":") && !trimmed.includes(".")) || // ends with colon
-      /^#{1,4}\s/.test(trimmed);                                    // markdown heading
+      /^\d+[\.\)]\s+\S/.test(trimmed) ||
+      /^[A-Z][A-Z\s\-\/&]{4,}$/.test(trimmed) ||
+      (trimmed.length < 80 && trimmed.endsWith(":") && !trimmed.includes(".")) ||
+      /^#{1,4}\s/.test(trimmed);
 
     if (isHeading) {
       flush();
@@ -266,7 +470,6 @@ function parseTextIntoSections(text: string): Array<{ title: string; content: st
   }
   flush();
 
-  // If nothing was detected as heading, create one big section
   if (sections.length === 0) {
     return [{ title: "Content", content: text.trim() }];
   }
