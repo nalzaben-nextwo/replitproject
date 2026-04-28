@@ -182,6 +182,12 @@ router.get("/policies/:id/clauses", requireAuth, async (req, res) => {
 router.post("/policies", requireAuth, async (req, res) => {
   try {
     const user = req.user!;
+
+    // Only SUPER_ADMIN and MANAGER (department owners) may create policies.
+    if (user.role !== "SUPER_ADMIN" && user.role !== "MANAGER") {
+      return void res.status(403).json({ message: "Only admins and department owners can create policies" });
+    }
+
     const {
       title, doc_id, category, department_id,
       version, effective_date, review_date, owner, status,
@@ -276,8 +282,11 @@ router.patch("/policies/:id", requireAuth, async (req, res) => {
     )[0];
     if (!existing) return void res.status(404).json({ message: "Not found" });
 
-    // Authorization
+    // Authorization — only SUPER_ADMIN and MANAGER (department owners) may edit policies.
     if (user.role !== "SUPER_ADMIN") {
+      if (user.role !== "MANAGER") {
+        return void res.status(403).json({ message: "Only admins and department owners can edit policies" });
+      }
       const owns = await managerOwnsDept(id, user.departmentId ?? null);
       if (!owns) return void res.status(403).json({ message: "Not authorized to edit this policy" });
     }

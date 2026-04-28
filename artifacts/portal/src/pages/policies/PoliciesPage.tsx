@@ -874,7 +874,7 @@ export function PoliciesPage() {
   const { user } = useAuth();
   const isAdmin   = user?.role === "SUPER_ADMIN";
   const canDelete = isAdmin || user?.role === "MANAGER";
-  const canManage = isAdmin || user?.role === "MANAGER" || user?.role === "EMPLOYEE";
+  const canManage = isAdmin || user?.role === "MANAGER";
 
   const [policies,        setPolicies]       = useState<Policy[]>([]);
   const [loading,         setLoading]        = useState(true);
