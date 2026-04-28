@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import { logActivity } from "./activityLogs";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import multer from "multer";
 import "../types";
@@ -261,6 +262,15 @@ router.post("/policies", requireAuth, async (req, res) => {
     const saved = rows(r)[0] as Record<string, unknown>;
     res.status(201).json(saved);
 
+    logActivity({
+      userId: user.id,
+      action: "POLICY_CREATE",
+      entityId: Number(saved.id),
+      entityTitle: String(saved.title ?? ""),
+      metadata: { status: String(saved.status ?? "draft"), department_id: resolvedDeptId },
+      ipAddress: req.ip ?? null,
+    });
+
     // Auto-generate clauses in the background (don't block the response)
     const policyId = Number(saved.id);
     const stmt = String(policy_statement ?? "");
@@ -353,6 +363,26 @@ router.patch("/policies/:id", requireAuth, async (req, res) => {
     const saved = rows(r)[0];
     if (!saved) return void res.status(404).json({ message: "Not found" });
     res.json(saved);
+
+    // Determine whether this edit is a publish event or a plain update.
+    const savedRecord = saved as Record<string, unknown>;
+    const isPublish =
+      status !== undefined &&
+      String(status) === "published" &&
+      String(existing.status) !== "published";
+
+    logActivity({
+      userId: user.id,
+      action: isPublish ? "POLICY_PUBLISH" : "POLICY_UPDATE",
+      entityId: id,
+      entityTitle: String(savedRecord.title ?? existing.title ?? ""),
+      metadata: {
+        status: String(savedRecord.status ?? ""),
+        department_id: savedRecord.department_id ?? null,
+        previous_status: isPublish ? String(existing.status) : undefined,
+      },
+      ipAddress: req.ip ?? null,
+    });
 
     // Regenerate clauses if policy_statement changed
     const newStmt = policy_statement !== undefined ? String(policy_statement) : null;
