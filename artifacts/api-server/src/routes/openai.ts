@@ -43,7 +43,7 @@ async function embedQuery(text: string): Promise<number[] | null> {
  * departmentId is used for exact FK filtering (more reliable than text matching).
  * searchAll=true bypasses the department filter (admin browsing all departments).
  */
-async function findRelevantPolicies(
+export async function findRelevantPolicies(
   query: string,
   deptName: string | null,
   departmentId: number | null,
