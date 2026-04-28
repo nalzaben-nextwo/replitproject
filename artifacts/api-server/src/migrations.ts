@@ -471,5 +471,26 @@ export async function runMigrations(): Promise<void> {
     WHERE embedding IS NOT NULL
   `);
 
+  // ── Department policy stubs ───────────────────────────────────────────────
+  // Ensures every department has at least one draft policy so staff immediately
+  // see structure when they open the Policies tab.
+  // Idempotent: only inserts for departments that have no policies at all.
+  await db.execute(sql`
+    INSERT INTO policies (title, doc_id, category, department_id, version, status, created_at, updated_at)
+    SELECT
+      d.name || ' Policy & Procedures'                                   AS title,
+      'POL-' || UPPER(REPLACE(REPLACE(d.name, ' ', ''), '-', '')) || '-001' AS doc_id,
+      d.name                                                             AS category,
+      d.id                                                               AS department_id,
+      '1.0'                                                              AS version,
+      'draft'                                                            AS status,
+      NOW(),
+      NOW()
+    FROM departments d
+    WHERE NOT EXISTS (
+      SELECT 1 FROM policies p WHERE p.department_id = d.id
+    )
+  `);
+
   console.log("Migrations applied.");
 }
