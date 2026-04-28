@@ -508,12 +508,25 @@ interface PolicyFormData {
   tags: string[];
 }
 
-const MODAL_TABS: Tab[] = [
-  { id: "meta",       label: "Metadata"   },
-  { id: "content",    label: "Content"    },
-  { id: "compliance", label: "Roles & Compliance" },
-  { id: "meta2",      label: "Refs & History" },
-];
+// ─── Form Section ─────────────────────────────────────────────────────────────
+function FormSection({
+  number, title, hint, children,
+}: {
+  number: string; title: string; hint?: string; children: React.ReactNode;
+}) {
+  return (
+    <div className="pb-6 mb-2 border-b border-border/60 last:border-0 last:pb-0">
+      <div className="flex items-baseline gap-2.5 mb-3">
+        <span className="text-[11px] font-black text-primary/60 w-6 text-right flex-shrink-0">§{number}</span>
+        <div>
+          <h3 className="font-black text-sm text-foreground">{title}</h3>
+          {hint && <p className="text-[10px] text-muted-foreground mt-0.5">{hint}</p>}
+        </div>
+      </div>
+      <div className="pl-8">{children}</div>
+    </div>
+  );
+}
 
 function PolicyModal({
   policy, onClose, onSaved, deptName, isAdmin, initial, allDepartments,
@@ -550,7 +563,6 @@ function PolicyModal({
     tags:                   policy?.tags                   ?? [],
   });
 
-  const [tab,   setTab]   = useState("meta");
   const [busy,  setBusy]  = useState(false);
   const [error, setError] = useState("");
 
@@ -559,7 +571,7 @@ function PolicyModal({
   }
 
   async function submit() {
-    if (!form.title.trim()) { setTab("meta"); return setError("Title is required"); }
+    if (!form.title.trim()) return setError("Title is required — see Document Information above.");
     setBusy(true); setError("");
     try {
       const url    = isNew ? `${API}/api/policies` : `${API}/api/policies/${policy!.id}`;
@@ -578,169 +590,156 @@ function PolicyModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="roblox-card w-full max-w-2xl z-10 flex flex-col max-h-[92vh] overflow-hidden">
+      <div className="roblox-card w-full max-w-3xl z-10 flex flex-col max-h-[92vh] overflow-hidden">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
-          <h2 className="font-black text-base text-foreground">
-            {isNew ? "➕ New Policy" : "✏️ Edit Policy"}
-          </h2>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0">
+          <div>
+            <h2 className="font-black text-base text-foreground">
+              {isNew ? "New Policy" : "Edit Policy"}
+            </h2>
+            <p className="text-[10px] text-muted-foreground mt-0.5">
+              Fill in the sections below — only Title is required
+            </p>
+          </div>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
         </div>
 
-        {/* Tab bar */}
-        <div className="px-5 pt-4 flex-shrink-0">
-          <TabBar tabs={MODAL_TABS} active={tab} onChange={setTab} />
-        </div>
+        {/* Scrollable sectioned body */}
+        <div className="overflow-y-auto flex-1 px-6 py-5 space-y-0">
 
-        {/* Body */}
-        <div className="overflow-y-auto flex-1 px-5 pb-5 space-y-4">
-
-          {/* ── Tab: Metadata ── */}
-          {tab === "meta" && (
-            <>
+          {/* ── § 1  Document Information ───────────────────────────────── */}
+          <FormSection number="1" title="Document Information">
+            <div className="grid grid-cols-2 gap-3">
               <div className="col-span-2">
                 <label className="rpg-label">Title *</label>
                 <input className="rpg-input text-sm w-full" value={form.title}
                   onChange={e => set("title", e.target.value)} placeholder="e.g. HR Leave Policy" />
               </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="rpg-label">Document ID</label>
-                  <input className="rpg-input text-sm w-full" value={form.doc_id}
-                    onChange={e => set("doc_id", e.target.value)} placeholder="POL-HR-001" />
-                </div>
-                <div>
-                  <label className="rpg-label">
-                    Department {!isAdmin && <span className="text-primary/70">(your dept)</span>}
-                  </label>
-                  {isAdmin ? (
-                    <select className="rpg-input text-sm w-full" value={form.department_id ?? ""}
-                      onChange={e => set("department_id", e.target.value ? Number(e.target.value) : null)}>
-                      <option value="">— Unassigned —</option>
-                      {allDepartments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                    </select>
-                  ) : (
-                    <div className="rpg-input text-sm opacity-60 cursor-not-allowed">🏢 {deptName}</div>
-                  )}
-                </div>
-                <div>
-                  <label className="rpg-label">Version</label>
-                  <input className="rpg-input text-sm w-full" value={form.version}
-                    onChange={e => set("version", e.target.value)} placeholder="1.0" />
-                </div>
-                <div>
-                  <label className="rpg-label">Status</label>
-                  <select className="rpg-input text-sm w-full" value={form.status}
-                    onChange={e => set("status", e.target.value as PolicyFormData["status"])}>
-                    <option value="draft">Draft</option>
-                    <option value="published">Published</option>
-                    <option value="archived">Archived</option>
+              <div>
+                <label className="rpg-label">Document ID</label>
+                <input className="rpg-input text-sm w-full" value={form.doc_id}
+                  onChange={e => set("doc_id", e.target.value)} placeholder="POL-HR-001" />
+              </div>
+              <div>
+                <label className="rpg-label">
+                  Department {!isAdmin && <span className="text-primary/60 normal-case font-normal">(your dept)</span>}
+                </label>
+                {isAdmin ? (
+                  <select className="rpg-input text-sm w-full" value={form.department_id ?? ""}
+                    onChange={e => set("department_id", e.target.value ? Number(e.target.value) : null)}>
+                    <option value="">— Unassigned —</option>
+                    {allDepartments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
                   </select>
-                </div>
-                <div>
-                  <label className="rpg-label">Effective Date</label>
-                  <input className="rpg-input text-sm w-full" value={form.effective_date}
-                    onChange={e => set("effective_date", e.target.value)} placeholder="e.g. January 2026" />
-                </div>
-                <div>
-                  <label className="rpg-label">Review Date</label>
-                  <input className="rpg-input text-sm w-full" value={form.review_date}
-                    onChange={e => set("review_date", e.target.value)} placeholder="e.g. January 2027" />
-                </div>
+                ) : (
+                  <div className="rpg-input text-sm opacity-60 cursor-not-allowed select-none">🏢 {deptName}</div>
+                )}
               </div>
               <div>
                 <label className="rpg-label">Owner / Responsible Party</label>
                 <input className="rpg-input text-sm w-full" value={form.owner}
                   onChange={e => set("owner", e.target.value)} placeholder="e.g. HR Manager" />
               </div>
-            </>
-          )}
-
-          {/* ── Tab: Content ── */}
-          {tab === "content" && (
-            <>
               <div>
-                <label className="rpg-label">Purpose</label>
-                <textarea className="rpg-input text-sm w-full min-h-[80px] resize-none"
-                  value={form.purpose} onChange={e => set("purpose", e.target.value)}
-                  placeholder="Why this policy exists…" />
+                <label className="rpg-label">Version</label>
+                <input className="rpg-input text-sm w-full" value={form.version}
+                  onChange={e => set("version", e.target.value)} placeholder="1.0" />
               </div>
               <div>
-                <label className="rpg-label">Scope</label>
-                <textarea className="rpg-input text-sm w-full min-h-[60px] resize-none"
-                  value={form.scope} onChange={e => set("scope", e.target.value)}
-                  placeholder="Who and what this policy applies to…" />
+                <label className="rpg-label">Effective Date</label>
+                <input className="rpg-input text-sm w-full" value={form.effective_date}
+                  onChange={e => set("effective_date", e.target.value)} placeholder="e.g. January 2026" />
               </div>
               <div>
-                <label className="rpg-label">Definitions ({form.definitions.length})</label>
-                <DefinitionsEditor value={form.definitions} onChange={v => set("definitions", v)} />
+                <label className="rpg-label">Review Date</label>
+                <input className="rpg-input text-sm w-full" value={form.review_date}
+                  onChange={e => set("review_date", e.target.value)} placeholder="e.g. January 2027" />
               </div>
               <div>
-                <label className="rpg-label">
-                  Policy Statement
-                  <span className="ml-2 text-muted-foreground normal-case font-normal">
-                    — use numbered clauses (1., 1.1, 4.2.3) to auto-generate searchable clause index
-                  </span>
-                </label>
-                <textarea className="rpg-input text-sm w-full min-h-[200px] resize-y font-mono"
-                  value={form.policy_statement} onChange={e => set("policy_statement", e.target.value)}
-                  placeholder={"1 General Provisions\n1.1 This policy applies to all employees.\n1.2 Exceptions must be approved in writing.\n\n2 Leave Entitlements\n2.1 All staff are entitled to 20 days annual leave."} />
+                <label className="rpg-label">Status</label>
+                <select className="rpg-input text-sm w-full" value={form.status}
+                  onChange={e => set("status", e.target.value as PolicyFormData["status"])}>
+                  <option value="draft">Draft</option>
+                  <option value="published">Published</option>
+                  <option value="archived">Archived</option>
+                </select>
               </div>
-              <div>
-                <label className="rpg-label">Procedures ({form.procedures.length} steps)</label>
-                <ProceduresEditor value={form.procedures} onChange={v => set("procedures", v)} />
-              </div>
-            </>
-          )}
-
-          {/* ── Tab: Roles & Compliance ── */}
-          {tab === "compliance" && (
-            <>
-              <div>
-                <label className="rpg-label">Roles & Responsibilities</label>
-                <textarea className="rpg-input text-sm w-full min-h-[120px] resize-none"
-                  value={form.roles_responsibilities}
-                  onChange={e => set("roles_responsibilities", e.target.value)}
-                  placeholder="Describe each role and their responsibilities under this policy…" />
-              </div>
-              <div>
-                <label className="rpg-label">Compliance & Exceptions</label>
-                <textarea className="rpg-input text-sm w-full min-h-[120px] resize-none"
-                  value={form.compliance_exceptions}
-                  onChange={e => set("compliance_exceptions", e.target.value)}
-                  placeholder="Consequences of non-compliance, and how exceptions are handled…" />
-              </div>
-            </>
-          )}
-
-          {/* ── Tab: Refs & History ── */}
-          {tab === "meta2" && (
-            <>
-              <div>
-                <label className="rpg-label">References ({form.references.length})</label>
-                <ReferencesEditor value={form.references} onChange={v => set("references", v)} />
-              </div>
-              <div>
-                <label className="rpg-label">Revision History ({form.revision_history.length})</label>
-                <RevisionHistoryEditor value={form.revision_history} onChange={v => set("revision_history", v)} />
-              </div>
-              <div>
+              <div className="col-span-2">
                 <label className="rpg-label flex items-center gap-1.5"><Tag className="w-3 h-3" /> Tags</label>
                 <TagsEditor value={form.tags} onChange={v => set("tags", v)} />
               </div>
-            </>
-          )}
+            </div>
+          </FormSection>
+
+          {/* ── § 2  Purpose ────────────────────────────────────────────── */}
+          <FormSection number="2" title="Purpose" hint="Why this policy exists">
+            <textarea className="rpg-input text-sm w-full min-h-[80px] resize-none"
+              value={form.purpose} onChange={e => set("purpose", e.target.value)}
+              placeholder="This policy exists to establish clear guidelines for…" />
+          </FormSection>
+
+          {/* ── § 3  Scope ──────────────────────────────────────────────── */}
+          <FormSection number="3" title="Scope" hint="Who and what this policy applies to">
+            <textarea className="rpg-input text-sm w-full min-h-[70px] resize-none"
+              value={form.scope} onChange={e => set("scope", e.target.value)}
+              placeholder="This policy applies to all full-time and part-time employees of…" />
+          </FormSection>
+
+          {/* ── § 4  Definitions ────────────────────────────────────────── */}
+          <FormSection number="4" title="Definitions" hint="Key terms used in this policy">
+            <DefinitionsEditor value={form.definitions} onChange={v => set("definitions", v)} />
+          </FormSection>
+
+          {/* ── § 5  Policy Statement ───────────────────────────────────── */}
+          <FormSection number="5" title="Policy Statement"
+            hint="Use numbered clauses (1., 1.1, 4.2.3) — each clause becomes individually searchable">
+            <textarea className="rpg-input text-sm w-full min-h-[220px] resize-y font-mono leading-relaxed"
+              value={form.policy_statement} onChange={e => set("policy_statement", e.target.value)}
+              placeholder={"1 General Provisions\n1.1 This policy applies to all employees of Nextwo.\n1.2 All exceptions must be approved in writing by a director.\n\n2 Leave Entitlements\n2.1 Full-time employees are entitled to 20 days annual leave per year.\n2.2 Leave accrues from the employee's start date."} />
+          </FormSection>
+
+          {/* ── § 6  Procedures ─────────────────────────────────────────── */}
+          <FormSection number="6" title="Procedures" hint="Step-by-step process for following this policy">
+            <ProceduresEditor value={form.procedures} onChange={v => set("procedures", v)} />
+          </FormSection>
+
+          {/* ── § 7  Roles & Responsibilities ───────────────────────────── */}
+          <FormSection number="7" title="Roles & Responsibilities"
+            hint="Who is responsible for what under this policy">
+            <textarea className="rpg-input text-sm w-full min-h-[100px] resize-none"
+              value={form.roles_responsibilities}
+              onChange={e => set("roles_responsibilities", e.target.value)}
+              placeholder={"HR Manager — Owns and reviews this policy annually.\nLine Managers — Ensure team members are aware of and comply with this policy.\nEmployees — Responsible for following the procedures outlined."} />
+          </FormSection>
+
+          {/* ── § 8  Compliance & Exceptions ────────────────────────────── */}
+          <FormSection number="8" title="Compliance & Exceptions"
+            hint="Consequences of non-compliance and how exceptions are handled">
+            <textarea className="rpg-input text-sm w-full min-h-[100px] resize-none"
+              value={form.compliance_exceptions}
+              onChange={e => set("compliance_exceptions", e.target.value)}
+              placeholder={"Non-compliance may result in disciplinary action up to and including termination.\nException requests must be submitted in writing to HR and approved by a director."} />
+          </FormSection>
+
+          {/* ── § 9  References ─────────────────────────────────────────── */}
+          <FormSection number="9" title="References" hint="Related documents, legislation, or external links">
+            <ReferencesEditor value={form.references} onChange={v => set("references", v)} />
+          </FormSection>
+
+          {/* ── § 10  Revision History ──────────────────────────────────── */}
+          <FormSection number="10" title="Revision History" hint="Record of changes made to this policy">
+            <RevisionHistoryEditor value={form.revision_history} onChange={v => set("revision_history", v)} />
+          </FormSection>
 
           {error && (
-            <div className="flex items-center gap-2 text-destructive text-sm font-bold bg-destructive/10 rounded-xl px-3 py-2">
-              <AlertTriangle className="w-4 h-4" /> {error}
+            <div className="flex items-center gap-2 text-destructive text-sm font-bold bg-destructive/10 rounded-xl px-3 py-3 mt-4">
+              <AlertTriangle className="w-4 h-4 flex-shrink-0" /> {error}
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="flex gap-3 px-5 py-4 border-t border-border flex-shrink-0">
+        <div className="flex gap-3 px-6 py-4 border-t border-border flex-shrink-0">
           <button onClick={onClose} className="roblox-btn roblox-btn-ghost flex-1">Cancel</button>
           <button onClick={submit} disabled={busy} className="roblox-btn roblox-btn-blue flex-1 flex items-center justify-center gap-2">
             <Save size={14} /> {busy ? "Saving…" : isNew ? "Create Policy" : "Save Changes"}
