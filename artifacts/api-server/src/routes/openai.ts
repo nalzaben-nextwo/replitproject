@@ -86,7 +86,7 @@ async function findRelevantPolicies(
     }
 
     // ── 2. Vector similarity search on clauses ────────────────────────────────
-    const clauseRows: Array<{ clause_number: string; text: string; policy_title: string; dept: string }> = [];
+    const clauseRows: Array<{ policy_id: number; clause_number: string; text: string; policy_title: string; dept: string; owner: string }> = [];
     const queryEmbedding = await embedQuery(query);
 
     if (queryEmbedding) {
@@ -97,15 +97,17 @@ async function findRelevantPolicies(
 
       const raw = await db.execute(sql`
         SELECT c.clause_number, c.text,
+               p.id AS policy_id,
                p.title AS policy_title,
                COALESCE(d.name, p.category) AS dept,
+               COALESCE(p.owner, '') AS owner,
                1 - (c.embedding <=> ${vecLiteral}::vector) AS similarity
         FROM clauses c
         JOIN policies p ON p.id = c.policy_id
         LEFT JOIN departments d ON d.id = p.department_id
         WHERE c.embedding IS NOT NULL ${deptFilter}
         ORDER BY c.embedding <=> ${vecLiteral}::vector
-        LIMIT 4
+        LIMIT 6
       `) as { rows: typeof clauseRows };
       clauseRows.push(...(raw.rows ?? []));
     }
@@ -113,26 +115,32 @@ async function findRelevantPolicies(
     if (policyRows.length === 0 && clauseRows.length === 0) return "";
 
     // ── Format results ────────────────────────────────────────────────────────
+    // Clauses are the primary source of truth for citations.
+    // Format them as: Policy {id} § {clause_number} — so the LLM can cite them verbatim.
     const parts: string[] = [];
-
-    if (policyRows.length > 0) {
-      const formatted = policyRows.map(p => {
-        const meta = [p.dept && `Dept: ${p.dept}`, p.effective_date && `Effective: ${p.effective_date}`, p.owner && `Owner: ${p.owner}`]
-          .filter(Boolean).join(" | ");
-        const preview = (p.preview ?? "").replace(/^\[|\]$/g, "").replace(/"title":"/g, "\n").replace(/"content":"/g, ": ").slice(0, 600);
-        return `📋 Policy: "${p.title}" [${meta}]\n${preview}`;
-      }).join("\n\n---\n\n");
-      parts.push(`POLICY DOCUMENTS:\n\n${formatted}`);
-    }
 
     if (clauseRows.length > 0) {
       const formatted = clauseRows.map(c =>
-        `📌 Clause ${c.clause_number} of "${c.policy_title}" [Dept: ${c.dept}]:\n${c.text}`
+        `Policy ${c.policy_id} § ${c.clause_number} [${c.policy_title} | Dept: ${c.dept}${c.owner ? ` | Owner: ${c.owner}` : ""}]:\n${c.text}`
       ).join("\n\n---\n\n");
-      parts.push(`RELEVANT CLAUSES (semantic match):\n\n${formatted}`);
+      parts.push(`RETRIEVED CLAUSES — cite these as "Policy <policy_id> § <clause_number>":\n\n${formatted}`);
     }
 
-    return `\n\n--- RELEVANT POLICIES & PROCEDURES FOUND ---\n\n${parts.join("\n\n")}\n\n---`;
+    if (policyRows.length > 0) {
+      const formatted = policyRows.map(p => {
+        const meta = [
+          `Policy ID: ${p.id}`,
+          p.dept && `Dept: ${p.dept}`,
+          p.effective_date && `Effective: ${p.effective_date}`,
+          p.owner && `Owner: ${p.owner}`,
+        ].filter(Boolean).join(" | ");
+        const preview = (p.preview ?? "").replace(/^\[|\]$/g, "").replace(/"title":"/g, "\n").replace(/"content":"/g, ": ").slice(0, 600);
+        return `[${meta}] "${p.title}":\n${preview}`;
+      }).join("\n\n---\n\n");
+      parts.push(`POLICY DOCUMENTS (supporting context):\n\n${formatted}`);
+    }
+
+    return `\n\n--- RETRIEVED CONTEXT ---\n\n${parts.join("\n\n")}\n\n--- END CONTEXT ---`;
   } catch (err) {
     console.error("Policy search error:", err);
     return "";
@@ -396,22 +404,34 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
     const scopedDeptName = await resolveDeptName(effectiveDeptId);
     const policyContext = await findRelevantPolicies(body.content, scopedDeptName, effectiveDeptId, searchAll);
 
-    // Department-scoping instruction for the AI
-    const deptInstruction = scopedDeptName
-      ? `\n\nYou are assisting with **${scopedDeptName}** department policies. Your knowledge is scoped exclusively to ${scopedDeptName} department policies and procedures. Do not reference, speculate about, or pull in policies from any other department. If a topic is not covered by a ${scopedDeptName} policy in the context provided, say: "I don't have a specific ${scopedDeptName} policy for that — please check with your manager or HR."`
-      : (searchAll ? `\n\nYou have access to all department policies and procedures across the company.` : "");
+    // Build the fallback phrase the LLM must use when nothing is covered.
+    // Use the scoped department name, or "company" when searching all departments.
+    const deptLabel = scopedDeptName ?? "company";
+
+    // Determine the owner to suggest when there is no relevant content.
+    // Extract the first owner found in the clause rows, or fall back to "HR".
+    const fallbackOwner = (() => {
+      const raw = policyContext.match(/Owner:\s*([^|\]\n]+)/);
+      const found = raw?.[1]?.trim();
+      return found && found.length > 0 ? found : "HR";
+    })();
 
     chatMessages.unshift({
       role: "system",
-      content: `You are "Ask Me", an expert policy and procedure assistant for Nextwo — a company portal. Your sole purpose is to help employees and managers understand, find, and interpret company policies and procedures.
+      content: `You are "Ask Me" — the official policy and procedure assistant for Nextwo.
 
-When answering:
-- Always refer to specific policies by name when they are available in context
-- Quote relevant sections directly when helpful
-- If a policy is not found in context, say so clearly and suggest checking with the manager
-- Be concise, professional, and structured (use bullet points or numbered lists where appropriate)
-- Focus exclusively on policy and procedure topics; politely redirect off-topic questions back to policy-related help
-- When you cite a policy, mention its department, version, and effective date if available${deptInstruction}${policyContext}`,
+━━━ STRICT RULES ━━━
+1. Answer ONLY from the retrieved context provided at the end of this prompt.
+2. Do NOT use any general knowledge, assumptions, or information outside the retrieved context.
+3. Every factual claim you make MUST be cited using this exact format:
+     Policy <policy_id> § <clause_number>
+   Example: "Per Policy 12 § 3.1, annual leave must be approved in advance."
+4. If the retrieved context does not contain information relevant to the question, respond with EXACTLY this sentence (fill in the blanks):
+     "Not covered in current ${deptLabel} policies. Please contact ${fallbackOwner}."
+   Do not add any other text to that response.
+5. Never speculate, infer, or expand beyond what the retrieved clauses say.
+6. For off-topic questions (not related to policies or procedures), respond: "I can only help with ${deptLabel} policies and procedures."
+━━━━━━━━━━━━━━━━━━━━${policyContext}`,
     });
 
     res.setHeader("Content-Type", "text/event-stream");
