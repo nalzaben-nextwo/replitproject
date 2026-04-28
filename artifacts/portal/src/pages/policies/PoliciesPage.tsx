@@ -838,6 +838,7 @@ export function PoliciesPage() {
   } | null>(null);
   const [importInitial,   setImportInitial]  = useState<Partial<Policy> | null>(null);
   const [filterStatus,    setFilterStatus]   = useState<string>("all");
+  const [filterDept,      setFilterDept]     = useState<string>("all");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -848,7 +849,7 @@ export function PoliciesPage() {
         setAllDepartments(depts);
         if (!isAdmin && user.departmentId) {
           const dept = depts.find(d => d.id === user.departmentId);
-          if (dept) setDeptName(dept.name);
+          if (dept) { setDeptName(dept.name); setFilterDept(dept.name); }
         }
       })
       .catch(() => {});
@@ -913,11 +914,20 @@ export function PoliciesPage() {
   }
 
   // ── Filter & group ────────────────────────────────────────────────────────
-  const filtered = filterStatus === "all"
-    ? policies
-    : policies.filter(p => (p.status ?? "draft") === filterStatus);
+  // Departments that actually appear in the loaded policies (for admin chip list)
+  const deptNames = Array.from(
+    new Set(policies.map(p => p.department_name ?? p.category ?? "General"))
+  ).sort();
 
-  // Group by department for admin
+  const filteredByDept = (isAdmin && filterDept !== "all")
+    ? policies.filter(p => (p.department_name ?? p.category ?? "General") === filterDept)
+    : policies;
+
+  const filtered = filterStatus === "all"
+    ? filteredByDept
+    : filteredByDept.filter(p => (p.status ?? "draft") === filterStatus);
+
+  // Group by department for admin (only when showing "All")
   const grouped: Record<string, Policy[]> = {};
   for (const p of filtered) {
     const key = p.department_name ?? p.category ?? "General";
@@ -962,6 +972,37 @@ export function PoliciesPage() {
         )}
       </div>
 
+      {/* Department chips — admin sees all + "All"; non-admin sees their dept locked */}
+      {!loading && (isAdmin ? (
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground pr-1">Department</span>
+          {(["all", ...deptNames] as string[]).map(d => (
+            <button key={d} onClick={() => {
+              setFilterDept(d);
+              const first = d === "all"
+                ? policies[0]?.id ?? null
+                : (policies.find(p => (p.department_name ?? p.category ?? "General") === d)?.id ?? null);
+              setActive(first);
+            }}
+              className={cn(
+                "text-xs font-black px-3 py-1.5 rounded-full border transition-all",
+                filterDept === d
+                  ? "bg-primary text-primary-foreground border-primary shadow-[0_0_12px_rgba(99,102,241,0.35)]"
+                  : "bg-white/5 text-muted-foreground border-border hover:bg-white/10 hover:text-foreground"
+              )}>
+              {d === "all" ? "All Departments" : d}
+            </button>
+          ))}
+        </div>
+      ) : deptName ? (
+        <div className="flex items-center gap-2">
+          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground pr-1">Department</span>
+          <span className="text-xs font-black px-3 py-1.5 rounded-full border bg-primary/10 text-primary border-primary/40">
+            🏢 {deptName}
+          </span>
+        </div>
+      ) : null)}
+
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
       ) : policies.length === 0 ? (
@@ -1003,10 +1044,10 @@ export function PoliciesPage() {
 
             {/* Policy groups */}
             {isAdmin ? (
-              Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b)).map(([dept, deptPolicies]) => (
-                <div key={dept} className="space-y-1">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground px-1">{dept}</p>
-                  {deptPolicies.map(p => (
+              filterDept !== "all" ? (
+                // Single-dept mode: flat list, no group label
+                <div className="space-y-1">
+                  {filtered.map(p => (
                     <PolicyListItem key={p.id} policy={p} isActive={active === p.id}
                       canDelete={canDelete} canManage={canManage}
                       onClick={() => setActive(p.id)}
@@ -1014,7 +1055,21 @@ export function PoliciesPage() {
                       onDelete={() => setDeleting(p)} />
                   ))}
                 </div>
-              ))
+              ) : (
+                // All-dept mode: grouped with department headings
+                Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b)).map(([dept, deptPolicies]) => (
+                  <div key={dept} className="space-y-1">
+                    <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground px-1">{dept}</p>
+                    {deptPolicies.map(p => (
+                      <PolicyListItem key={p.id} policy={p} isActive={active === p.id}
+                        canDelete={canDelete} canManage={canManage}
+                        onClick={() => setActive(p.id)}
+                        onEdit={() => setEditing(p)}
+                        onDelete={() => setDeleting(p)} />
+                    ))}
+                  </div>
+                ))
+              )
             ) : (
               <div className="space-y-1">
                 {filtered.map(p => (
