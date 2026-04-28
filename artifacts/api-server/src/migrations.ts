@@ -391,13 +391,42 @@ export async function runMigrations(): Promise<void> {
     ALTER TABLE policies
       ADD COLUMN IF NOT EXISTS department_id INTEGER REFERENCES departments(id) ON DELETE SET NULL
   `);
-  // Backfill department_id from existing category text (case-insensitive)
+  // Pass 1 — exact match: category text equals department name (case-insensitive)
   await db.execute(sql`
     UPDATE policies p
     SET    department_id = d.id
     FROM   departments d
     WHERE  LOWER(d.name) = LOWER(p.category)
     AND    p.department_id IS NULL
+  `);
+
+  // Pass 2 — HR fallback: policies still unassigned whose category or title
+  // contains HR-related terms are attributed to the HR department.
+  // Covers variants like "Human Resources", "HR Ops", "HR Operations Policy", etc.
+  // Only runs when department_id IS NULL so it never overwrites an assigned dept.
+  await db.execute(sql`
+    UPDATE policies p
+    SET    department_id = d.id
+    FROM   departments d
+    WHERE  d.name = 'HR'
+    AND    p.department_id IS NULL
+    AND    (
+             LOWER(p.category) LIKE '%hr%'
+          OR LOWER(p.category) LIKE '%human resource%'
+          OR LOWER(p.title)    LIKE '%hr%'
+          OR LOWER(p.title)    LIKE '%human resource%'
+    )
+  `);
+
+  // Pass 3 — title-pattern fallback for remaining departments:
+  // policies whose title contains the department name are attributed to that dept.
+  // Handles cases where the category was left as "General" but the title is clear.
+  await db.execute(sql`
+    UPDATE policies p
+    SET    department_id = d.id
+    FROM   departments d
+    WHERE  p.department_id IS NULL
+    AND    LOWER(p.title) LIKE '%' || LOWER(d.name) || '%'
   `);
 
   // Lifecycle & metadata
