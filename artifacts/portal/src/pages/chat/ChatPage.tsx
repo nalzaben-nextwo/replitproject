@@ -8,6 +8,7 @@ import { useAuth } from "@/hooks/use-auth-context";
 import {
   Loader2, MessageSquarePlus, Trash2, Send, Bot, User as UserIcon,
   Building2, Copy, Check, ExternalLink, FileText, ChevronDown,
+  ThumbsUp, ThumbsDown, AlertTriangle, ArrowUpRight, Mail,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +18,6 @@ const ACTIVE_CONV_KEY = "chat_active_conversation_id";
 type Department = { id: number; name: string };
 type Citation   = { policyId: number; clauseNumber: string };
 
-/** Extract all Policy <id> § <clause> citations from an assistant response. */
 function parseCitations(text: string): Citation[] {
   const seen = new Set<string>();
   const out: Citation[] = [];
@@ -25,24 +25,16 @@ function parseCitations(text: string): Citation[] {
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const key = `${m[1]}-${m[2]}`;
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push({ policyId: parseInt(m[1], 10), clauseNumber: m[2] });
-    }
+    if (!seen.has(key)) { seen.add(key); out.push({ policyId: parseInt(m[1], 10), clauseNumber: m[2] }); }
   }
   return out;
 }
 
-// ─── Suggested questions ─────────────────────────────────────────────────────
-const SUGGESTED = [
-  "What is the leave policy?",
-  "How do I apply for training?",
-  "What are the attendance rules?",
-  "Who is responsible for compliance?",
-  "What happens if I violate a policy?",
-  "How do I report a grievance?",
-];
+function formatTime(iso: string) {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
 
+// ─── Main page ────────────────────────────────────────────────────────────────
 export function ChatPage() {
   const { user } = useAuth();
   const [, setLocation] = useLocation();
@@ -52,26 +44,35 @@ export function ChatPage() {
   const createMutation = useCreateConversation();
   const deleteMutation = useDeleteConversation();
 
-  const [departments, setDepartments]     = useState<Department[]>([]);
+  const [departments,    setDepartments]    = useState<Department[]>([]);
   const [selectedDeptId, setSelectedDeptId] = useState<number | null>(null);
+  const [suggestedQs,    setSuggestedQs]    = useState<string[]>([]);
 
   useEffect(() => {
     if (!isAdmin) return;
     fetch(`${API}/api/departments`, { credentials: "include" })
-      .then(r => r.json())
-      .then((rows: Department[]) => setDepartments(rows))
-      .catch(() => {});
+      .then(r => r.json()).then((rows: Department[]) => setDepartments(rows)).catch(() => {});
   }, [isAdmin]);
+
+  // Fetch suggested questions from the API, re-fetch when selected dept changes
+  const fetchSuggested = useCallback((deptId: number | null) => {
+    const qs = deptId != null ? `?deptId=${deptId}` : "";
+    fetch(`${API}/api/openai/suggested-questions${qs}`, { credentials: "include" })
+      .then(r => r.json()).then(setSuggestedQs).catch(() => setSuggestedQs([]));
+  }, []);
+
+  useEffect(() => {
+    if (isAdmin) fetchSuggested(selectedDeptId);
+    else         fetchSuggested(null);
+  }, [isAdmin, selectedDeptId, fetchSuggested]);
 
   const [activeId, setActiveId] = useState<number | null>(() => {
     const s = localStorage.getItem(ACTIVE_CONV_KEY);
     return s ? Number(s) : null;
   });
-
   useEffect(() => {
     if (activeId !== null) localStorage.setItem(ACTIVE_CONV_KEY, String(activeId));
   }, [activeId]);
-
   useEffect(() => {
     if (!convos || convos.length === 0) return;
     const ids = convos.map(c => c.id);
@@ -106,33 +107,40 @@ export function ChatPage() {
   const handleTitleUpdate = useCallback(async (id: number, title: string) => {
     try {
       await fetch(`${API}/api/openai/conversations/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ title }),
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        credentials: "include", body: JSON.stringify({ title }),
       });
       refetchConvos();
-    } catch (_) {}
+    } catch {}
   }, [refetchConvos]);
 
   const deptName = (id: number | null) =>
     id === null ? "All departments" : (departments.find(d => d.id === id)?.name ?? null);
 
-  // The scope label shown in the sidebar + banner for non-admins
   const userDeptLabel = isAdmin ? null
-    : departments.find(d => d.id === user?.departmentId)?.name ?? null;
+    : departments.find(d => d.id === user?.departmentId)?.name
+      ?? (user?.departmentId ? null : null);
 
-  // Pending prefill sent to a newly created conversation
+  // Non-admin: fetch their own dept name
+  useEffect(() => {
+    if (isAdmin || !user?.departmentId) return;
+    fetch(`${API}/api/departments`, { credentials: "include" })
+      .then(r => r.json()).then((rows: Department[]) => {
+        setDepartments(rows);
+        fetchSuggested(user.departmentId ?? null);
+      }).catch(() => {});
+  }, [isAdmin, user?.departmentId]);
+
   const [pendingPrefill, setPendingPrefill] = useState<{ id: number; text: string } | null>(null);
 
   const handleSuggest = async (q: string) => {
-    if (activeId) {
-      setPendingPrefill({ id: activeId, text: q });
-    } else {
-      const result = await handleCreate(q);
-      if (result) setPendingPrefill({ id: result.id, text: q });
-    }
+    if (activeId) setPendingPrefill({ id: activeId, text: q });
+    else { const r = await handleCreate(q); if (r) setPendingPrefill({ id: r.id, text: q }); }
   };
+
+  const currentDeptLabel = isAdmin
+    ? (selectedDeptId === null ? "All Departments" : (departments.find(d => d.id === selectedDeptId)?.name ?? "All Departments"))
+    : (departments.find(d => d.id === user?.departmentId)?.name ?? null);
 
   return (
     <div className="h-[calc(100vh-6rem)] md:h-[calc(100vh-4rem)] flex gap-4 animate-in fade-in">
@@ -140,50 +148,11 @@ export function ChatPage() {
       {/* ── Sidebar ─────────────────────────────────────────────────── */}
       <div className="w-64 rpg-panel hidden md:flex flex-col">
 
-        {/* Admin dept selector */}
-        {isAdmin && (
-          <div className="px-3 pt-3 pb-2.5 border-b border-white/[0.04] space-y-2">
-            <p className="text-[9px] font-black uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <Building2 size={10} /> Scope new chats to
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                onClick={() => setSelectedDeptId(null)}
-                className={cn(
-                  "px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors",
-                  selectedDeptId === null
-                    ? "bg-primary/20 border-primary/40 text-primary"
-                    : "bg-white/[0.03] border-white/10 text-muted-foreground hover:border-white/20"
-                )}
-              >All Depts</button>
-              {departments.map(d => (
-                <button key={d.id}
-                  onClick={() => setSelectedDeptId(d.id)}
-                  className={cn(
-                    "px-2.5 py-1 rounded-full text-[10px] font-black border transition-colors",
-                    selectedDeptId === d.id
-                      ? "bg-primary/20 border-primary/40 text-primary"
-                      : "bg-white/[0.03] border-white/10 text-muted-foreground hover:border-white/20"
-                  )}
-                >{d.name}</button>
-              ))}
-            </div>
-          </div>
-        )}
-
         {/* New chat button */}
         <div className="p-3 border-b border-white/[0.04]">
-          <button
-            onClick={() => handleCreate()}
-            disabled={createMutation.isPending}
-            className="w-full rpg-button rpg-button-primary flex items-center justify-center gap-2 text-sm"
-          >
+          <button onClick={() => handleCreate()} disabled={createMutation.isPending}
+            className="w-full rpg-button rpg-button-primary flex items-center justify-center gap-2 text-sm">
             <MessageSquarePlus size={15} /> New Chat
-            {isAdmin && selectedDeptId !== null && (
-              <span className="text-[9px] opacity-70 font-normal truncate max-w-[55px]">
-                · {deptName(selectedDeptId)}
-              </span>
-            )}
           </button>
         </div>
 
@@ -202,18 +171,15 @@ export function ChatPage() {
                     ? "bg-primary/10 border-primary/15 text-white"
                     : "bg-transparent border-transparent hover:bg-white/[0.04] text-muted-foreground"
                 )}
-                onClick={() => setActiveId(c.id)}
-              >
+                onClick={() => setActiveId(c.id)}>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium">{c.title}</p>
-                  {isAdmin && (
+                  {isAdmin && scopeName && (
                     <p className="text-[9px] mt-0.5 text-muted-foreground/60 truncate">{scopeName}</p>
                   )}
                 </div>
-                <button
-                  onClick={e => { e.stopPropagation(); handleDelete(c.id); }}
-                  className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive p-1 shrink-0 ml-1"
-                >
+                <button onClick={e => { e.stopPropagation(); handleDelete(c.id); }}
+                  className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive p-1 shrink-0 ml-1">
                   <Trash2 size={14} />
                 </button>
               </div>
@@ -237,26 +203,26 @@ export function ChatPage() {
             </div>
           </div>
 
-          {/* Dept badge (non-admin) or dept switcher dropdown (admin) */}
           {isAdmin ? (
             <div className="relative flex items-center">
               <Building2 size={11} className="absolute left-3 text-primary/50 pointer-events-none" />
               <select
                 value={selectedDeptId ?? ""}
-                onChange={e => setSelectedDeptId(e.target.value === "" ? null : Number(e.target.value))}
-                className="text-[11px] font-black pl-8 pr-7 py-1.5 rounded-full border bg-white/[0.05] border-white/[0.12] text-foreground appearance-none cursor-pointer hover:bg-white/[0.10] transition-colors focus:outline-none focus:border-primary/40"
-              >
+                onChange={e => {
+                  const v = e.target.value === "" ? null : Number(e.target.value);
+                  setSelectedDeptId(v);
+                  fetchSuggested(v);
+                }}
+                className="text-[11px] font-black pl-8 pr-7 py-1.5 rounded-full border bg-white/[0.05] border-white/[0.12] text-foreground appearance-none cursor-pointer hover:bg-white/[0.10] transition-colors focus:outline-none focus:border-primary/40">
                 <option value="">All Departments</option>
-                {departments.map(d => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
+                {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
               <ChevronDown size={10} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             </div>
-          ) : userDeptLabel ? (
+          ) : currentDeptLabel ? (
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-white/[0.04] border-white/[0.08]">
               <Building2 size={11} className="text-primary/60 shrink-0" />
-              <span className="text-[11px] font-black text-foreground">{userDeptLabel}</span>
+              <span className="text-[11px] font-black text-foreground">{currentDeptLabel}</span>
             </div>
           ) : null}
         </div>
@@ -273,6 +239,7 @@ export function ChatPage() {
             departments={departments}
             isAdmin={isAdmin}
             userDeptLabel={userDeptLabel}
+            suggestedQs={suggestedQs}
             pendingPrefill={pendingPrefill?.id === activeId ? pendingPrefill.text : null}
             onPrefillConsumed={() => setPendingPrefill(null)}
             onFirstMessage={handleTitleUpdate}
@@ -286,6 +253,7 @@ export function ChatPage() {
             selectedDeptId={selectedDeptId}
             deptName={deptName}
             userDeptLabel={userDeptLabel}
+            suggestedQs={suggestedQs}
             onCreate={() => handleCreate()}
             onSuggest={handleSuggest}
           />
@@ -296,13 +264,11 @@ export function ChatPage() {
 }
 
 // ─── Empty state ──────────────────────────────────────────────────────────────
-function EmptyState({ isAdmin, selectedDeptId, deptName, userDeptLabel, onCreate, onSuggest }: {
-  isAdmin: boolean;
-  selectedDeptId: number | null;
+function EmptyState({ isAdmin, selectedDeptId, deptName, userDeptLabel, suggestedQs, onCreate, onSuggest }: {
+  isAdmin: boolean; selectedDeptId: number | null;
   deptName: (id: number | null) => string | null;
-  userDeptLabel: string | null;
-  onCreate: () => void;
-  onSuggest: (q: string) => void;
+  userDeptLabel: string | null; suggestedQs: string[];
+  onCreate: () => void; onSuggest: (q: string) => void;
 }) {
   const scopeLabel = isAdmin
     ? (selectedDeptId === null ? "all departments" : `${deptName(selectedDeptId)} dept`)
@@ -323,19 +289,17 @@ function EmptyState({ isAdmin, selectedDeptId, deptName, userDeptLabel, onCreate
           <span className="text-[11px] text-muted-foreground">Scoped to <span className="font-black text-foreground">{scopeLabel}</span></span>
         </div>
       )}
-
-      <button onClick={onCreate}
-        className="mt-6 rpg-button rpg-button-primary flex items-center gap-2 px-5"
-      >
+      <button onClick={onCreate} className="mt-6 rpg-button rpg-button-primary flex items-center gap-2 px-5">
         <MessageSquarePlus size={16} /> Start a Chat
       </button>
-
       <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mt-8 mb-3">Suggested questions</p>
       <div className="flex flex-wrap justify-center gap-2 max-w-lg">
-        {SUGGESTED.map(q => (
+        {(suggestedQs.length > 0 ? suggestedQs : [
+          "What is the leave policy?", "How do I apply for training?",
+          "What are the attendance rules?", "How do I report a grievance?",
+        ]).map(q => (
           <button key={q} onClick={() => onSuggest(q)}
-            className="text-xs px-3.5 py-2 rounded-full border border-border bg-white/[0.03] hover:bg-white/[0.07] text-muted-foreground hover:text-foreground transition-colors"
-          >
+            className="text-xs px-3.5 py-2 rounded-full border border-border bg-white/[0.03] hover:bg-white/[0.07] text-muted-foreground hover:text-foreground transition-colors">
             {q}
           </button>
         ))}
@@ -346,23 +310,25 @@ function EmptyState({ isAdmin, selectedDeptId, deptName, userDeptLabel, onCreate
 
 // ─── Active conversation area ─────────────────────────────────────────────────
 function ChatActiveArea({
-  conversationId, departments, isAdmin, userDeptLabel,
+  conversationId, departments, isAdmin, userDeptLabel, suggestedQs,
   pendingPrefill, onPrefillConsumed, onFirstMessage, onCitationClick,
 }: {
-  conversationId: number;
-  departments: Department[];
-  isAdmin: boolean;
-  userDeptLabel: string | null;
-  pendingPrefill: string | null;
-  onPrefillConsumed: () => void;
+  conversationId: number; departments: Department[]; isAdmin: boolean;
+  userDeptLabel: string | null; suggestedQs: string[];
+  pendingPrefill: string | null; onPrefillConsumed: () => void;
   onFirstMessage: (id: number, title: string) => void;
   onCitationClick: (policyId: number, clauseNumber: string) => void;
 }) {
   const { data: initialData, isLoading } = useGetConversation(conversationId);
-  const { messages, isStreaming, error, sendMessage, initMessages } = useChatStream(conversationId);
-  const [input, setInput] = useState("");
-  const endRef = useRef<HTMLDivElement>(null);
+  const { messages, isStreaming, error, sendMessage, initMessages, lastLogId } = useChatStream(conversationId);
+  const [input, setInput]   = useState("");
+  const endRef  = useRef<HTMLDivElement>(null);
   const firstMessageSent = useRef(false);
+
+  // feedback: keyed by message index → 1 | -1 | null
+  const [feedback, setFeedback] = useState<Record<number, 1 | -1>>({});
+  // logIds: keyed by message index (assistant message position)
+  const [logIds, setLogIds] = useState<Record<number, number>>({});
 
   useEffect(() => {
     if (initialData?.messages) {
@@ -371,11 +337,18 @@ function ChatActiveArea({
     }
   }, [initialData, initMessages]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
 
-  // Consume pending prefill sent from the empty state suggested chip
+  // When stream completes and we get a logId, attach it to the last assistant message
+  useEffect(() => {
+    if (!lastLogId || isStreaming) return;
+    const lastAssistantIdx = messages.reduceRight((acc, m, i) =>
+      acc === -1 && m.role === "assistant" ? i : acc, -1);
+    if (lastAssistantIdx !== -1) {
+      setLogIds(prev => ({ ...prev, [lastAssistantIdx]: lastLogId }));
+    }
+  }, [lastLogId, isStreaming]);
+
   useEffect(() => {
     if (!pendingPrefill) return;
     onPrefillConsumed();
@@ -388,38 +361,45 @@ function ChatActiveArea({
     if (!firstMessageSent.current) {
       firstMessageSent.current = true;
       const words = trimmed.split(/\s+/);
-      const title = words.length > 4 ? words.slice(0, 4).join(" ") + "…" : trimmed;
-      onFirstMessage(conversationId, title);
+      onFirstMessage(conversationId, words.length > 4 ? words.slice(0, 4).join(" ") + "…" : trimmed);
     }
     sendMessage(trimmed);
     setInput("");
   };
 
-  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); doSend(input); };
+  const handleFeedback = async (msgIdx: number, val: 1 | -1) => {
+    const logId = logIds[msgIdx];
+    if (!logId) return;
+    setFeedback(prev => ({ ...prev, [msgIdx]: val }));
+    try {
+      await fetch(`${API}/api/openai/logs/${logId}/feedback`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "include", body: JSON.stringify({ feedback: val }),
+      });
+    } catch {}
+  };
 
   if (isLoading) return (
-    <div className="flex-1 flex items-center justify-center">
-      <Loader2 className="animate-spin text-primary" />
-    </div>
+    <div className="flex-1 flex items-center justify-center"><Loader2 className="animate-spin text-primary" /></div>
   );
 
   return (
     <>
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-6 md:px-6 space-y-5 relative z-10 scroll-smooth">
-        {messages.length === 0 && (
-          <EmptyConversationHint onSuggest={q => doSend(q)} />
-        )}
+        {messages.length === 0 && <EmptyConversationHint suggestedQs={suggestedQs} onSuggest={q => doSend(q)} />}
 
         {messages.map((m, i) => {
           const isUser = m.role === "user";
           const isLastStreaming = isStreaming && i === messages.length - 1 && !isUser;
           const citations = !isUser ? parseCitations(m.content) : [];
+          const msgFeedback = feedback[i] ?? null;
+          const hasLogId = logIds[i] != null;
 
           return (
-            <div key={i} className={cn("flex gap-3", isUser ? "flex-row-reverse ml-auto max-w-[85%]" : "mr-auto max-w-[90%] flex-col")}>
-              {/* Avatar + bubble */}
+            <div key={i} className={cn("flex gap-3", isUser ? "flex-row-reverse ml-auto max-w-[85%]" : "mr-auto max-w-[92%] flex-col")}>
               <div className={cn("flex gap-3", isUser ? "flex-row-reverse" : "")}>
+                {/* Avatar */}
                 <div className={cn(
                   "shrink-0 w-9 h-9 rounded-full flex items-center justify-center border mt-0.5",
                   isUser
@@ -429,26 +409,39 @@ function ChatActiveArea({
                   {isUser ? <UserIcon size={17} /> : <Bot size={17} />}
                 </div>
 
-                <div className={cn(
-                  "px-4 py-3 rounded-2xl border text-sm leading-relaxed",
-                  isUser
-                    ? "bg-primary/8 border-primary/15 rounded-tr-sm text-foreground"
-                    : "bg-black/20 border-white/[0.06] rounded-tl-sm text-foreground/90 whitespace-pre-wrap"
-                )}>
-                  {isLastStreaming && !m.content
-                    ? <span className="inline-flex gap-1 items-center">
-                        <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:0ms]" />
-                        <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:150ms]" />
-                        <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:300ms]" />
-                      </span>
-                    : m.content
-                  }
+                {/* Bubble + timestamp */}
+                <div className="flex flex-col gap-1">
+                  <div className={cn(
+                    "px-4 py-3 rounded-2xl border text-sm leading-relaxed",
+                    isUser
+                      ? "bg-primary/8 border-primary/15 rounded-tr-sm text-foreground"
+                      : "bg-black/20 border-white/[0.06] rounded-tl-sm text-foreground/90 whitespace-pre-wrap"
+                  )}>
+                    {isLastStreaming && !m.content
+                      ? <span className="inline-flex gap-1 items-center">
+                          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:0ms]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:150ms]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:300ms]" />
+                        </span>
+                      : m.content
+                    }
+                  </div>
+                  {/* Timestamp on hover */}
+                  {m.createdAt && (
+                    <span className={cn(
+                      "text-[9px] text-muted-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity px-1",
+                      isUser ? "text-right" : "text-left"
+                    )}>
+                      {formatTime(m.createdAt)}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {/* Citation cards + action buttons under assistant messages */}
-              {!isUser && m.content && (
+              {/* Under assistant messages: citations + action buttons + feedback */}
+              {!isUser && m.content && !isLastStreaming && (
                 <div className="pl-12 flex flex-col gap-2">
+                  {/* Citation cards */}
                   {citations.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
                       {citations.map((c, ci) => (
@@ -456,9 +449,36 @@ function ChatActiveArea({
                       ))}
                     </div>
                   )}
-                  <div className="flex items-center gap-2">
+
+                  {/* Action buttons */}
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <CopyButton text={m.content} />
+                    {citations.length > 0 && (
+                      <ActionButton icon={<FileText size={11} />} label="Open Policy"
+                        onClick={() => onCitationClick(citations[0].policyId, citations[0].clauseNumber)} />
+                    )}
+                    <ActionButton icon={<Mail size={11} />} label="Submit Request"
+                      onClick={() => window.open("mailto:hr@nextwo.com?subject=Policy%20Request", "_blank")} />
+                    <ActionButton icon={<ArrowUpRight size={11} />} label="Escalate"
+                      onClick={() => window.open("mailto:manager@nextwo.com?subject=Policy%20Escalation", "_blank")} />
                   </div>
+
+                  {/* Thumbs feedback */}
+                  {hasLogId && (
+                    <div className="flex items-center gap-1">
+                      <span className="text-[9px] text-muted-foreground/50 mr-1">Helpful?</span>
+                      <button
+                        onClick={() => handleFeedback(i, 1)}
+                        className={cn("p-1 rounded transition-colors", msgFeedback === 1 ? "text-emerald-400" : "text-muted-foreground/40 hover:text-emerald-400")}>
+                        <ThumbsUp size={12} />
+                      </button>
+                      <button
+                        onClick={() => handleFeedback(i, -1)}
+                        className={cn("p-1 rounded transition-colors", msgFeedback === -1 ? "text-red-400" : "text-muted-foreground/40 hover:text-red-400")}>
+                        <ThumbsDown size={12} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -466,8 +486,9 @@ function ChatActiveArea({
         })}
 
         {error && (
-          <div className="text-destructive text-center text-sm p-3 bg-destructive/10 rounded-xl border border-destructive/20">
-            {error}
+          <div className="flex items-start gap-2 text-destructive text-sm p-3 bg-destructive/10 rounded-xl border border-destructive/20">
+            <AlertTriangle size={15} className="shrink-0 mt-0.5" />
+            <span>{error}</span>
           </div>
         )}
         <div ref={endRef} />
@@ -475,20 +496,15 @@ function ChatActiveArea({
 
       {/* Input */}
       <div className="px-4 pb-4 pt-2 border-t border-white/[0.04] bg-black/20 relative z-10 shrink-0">
-        <form onSubmit={handleSubmit} className="flex gap-2 max-w-4xl mx-auto">
+        <form onSubmit={e => { e.preventDefault(); doSend(input); }} className="flex gap-2 max-w-4xl mx-auto">
           <input
-            type="text"
-            value={input}
-            onChange={e => setInput(e.target.value)}
+            type="text" value={input} onChange={e => setInput(e.target.value)}
             disabled={isStreaming}
             placeholder="Ask about a policy or procedure…"
             className="rpg-input rounded-full px-5 flex-1 bg-background/50 backdrop-blur-md text-sm"
           />
-          <button
-            type="submit"
-            disabled={isStreaming || !input.trim()}
-            className="w-11 h-11 rounded-full bg-primary flex items-center justify-center text-white disabled:opacity-40 hover:bg-primary/80 transition-colors shrink-0"
-          >
+          <button type="submit" disabled={isStreaming || !input.trim()}
+            className="w-11 h-11 rounded-full bg-primary flex items-center justify-center text-white disabled:opacity-40 hover:bg-primary/80 transition-colors shrink-0">
             <Send size={18} className={cn(isStreaming && "animate-pulse")} />
           </button>
         </form>
@@ -497,17 +513,20 @@ function ChatActiveArea({
   );
 }
 
-// ─── Empty conversation hint (after opening a new chat) ───────────────────────
-function EmptyConversationHint({ onSuggest }: { onSuggest: (q: string) => void }) {
+// ─── Empty conversation hint ───────────────────────────────────────────────────
+function EmptyConversationHint({ suggestedQs, onSuggest }: { suggestedQs: string[]; onSuggest: (q: string) => void }) {
+  const questions = suggestedQs.length > 0 ? suggestedQs : [
+    "What is the leave policy?", "How do I apply for training?",
+    "What are the attendance rules?", "How do I report a grievance?",
+  ];
   return (
     <div className="text-center text-muted-foreground mt-8 space-y-3">
       <p className="font-semibold text-foreground/80 text-sm">💬 What would you like to know?</p>
-      <p className="text-xs text-muted-foreground/70">Answers are sourced exclusively from your company's official policy documents.</p>
+      <p className="text-xs text-muted-foreground/70">Answers are sourced exclusively from official policy documents.</p>
       <div className="flex flex-wrap justify-center gap-2 mt-4">
-        {SUGGESTED.map(q => (
+        {questions.map(q => (
           <button key={q} onClick={() => onSuggest(q)}
-            className="text-xs px-3.5 py-2 rounded-full border border-border bg-white/[0.03] hover:bg-white/[0.07] text-muted-foreground hover:text-foreground transition-colors"
-          >
+            className="text-xs px-3.5 py-2 rounded-full border border-border bg-white/[0.03] hover:bg-white/[0.07] text-muted-foreground hover:text-foreground transition-colors">
             {q}
           </button>
         ))}
@@ -519,11 +538,9 @@ function EmptyConversationHint({ onSuggest }: { onSuggest: (q: string) => void }
 // ─── Citation card ────────────────────────────────────────────────────────────
 function CitationCard({ citation, onClick }: { citation: Citation; onClick: () => void }) {
   return (
-    <button
-      onClick={onClick}
+    <button onClick={onClick}
       className="group flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-primary/20 bg-primary/[0.06] hover:bg-primary/[0.12] hover:border-primary/40 transition-colors text-left"
-      title={`Open Policy ${citation.policyId} § ${citation.clauseNumber} in Policies`}
-    >
+      title={`Open Policy ${citation.policyId} § ${citation.clauseNumber}`}>
       <FileText size={11} className="text-primary/60 shrink-0" />
       <span className="text-[11px] font-black text-primary/80 group-hover:text-primary">
         Policy {citation.policyId} § {citation.clauseNumber}
@@ -533,21 +550,25 @@ function CitationCard({ citation, onClick }: { citation: Citation; onClick: () =
   );
 }
 
+// ─── Action button ────────────────────────────────────────────────────────────
+function ActionButton({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button onClick={onClick}
+      className="flex items-center gap-1.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-white/[0.06] border border-transparent hover:border-white/[0.08]">
+      {icon} {label}
+    </button>
+  );
+}
+
 // ─── Copy button ──────────────────────────────────────────────────────────────
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (_) {}
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch {}
   };
   return (
-    <button
-      onClick={copy}
-      className="flex items-center gap-1.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-white/[0.05]"
-    >
+    <button onClick={copy}
+      className="flex items-center gap-1.5 text-[10px] text-muted-foreground hover:text-foreground transition-colors px-2 py-1 rounded-md hover:bg-white/[0.05]">
       {copied ? <Check size={11} className="text-emerald-400" /> : <Copy size={11} />}
       {copied ? "Copied" : "Copy"}
     </button>

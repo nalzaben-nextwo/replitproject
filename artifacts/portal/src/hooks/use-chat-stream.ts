@@ -1,12 +1,14 @@
 import { useState, useRef, useCallback } from "react";
 import { type Message } from "@workspace/api-client-react";
 
+const API = import.meta.env.VITE_API_BASE_URL ?? "";
+
 export function useChatStream(conversationId: number) {
-  const [messages, setMessages] = useState<Message[]>([]);
+  const [messages, setMessages]   = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  
-  // Expose a method to initialize messages from a fetch
+  const [error, setError]         = useState<string | null>(null);
+  const [lastLogId, setLastLogId] = useState<number | null>(null);
+
   const initMessages = useCallback((initialMessages: Message[]) => {
     setMessages(initialMessages);
   }, []);
@@ -16,8 +18,8 @@ export function useChatStream(conversationId: number) {
 
     setError(null);
     setIsStreaming(true);
+    setLastLogId(null);
 
-    // Add optimistic user message
     const userMsg: Message = {
       id: Date.now(),
       conversationId,
@@ -25,8 +27,6 @@ export function useChatStream(conversationId: number) {
       content,
       createdAt: new Date().toISOString(),
     };
-    
-    // Add empty assistant message to append to
     const assistantMsg: Message = {
       id: Date.now() + 1,
       conversationId,
@@ -35,25 +35,25 @@ export function useChatStream(conversationId: number) {
       createdAt: new Date().toISOString(),
     };
 
-    setMessages((prev) => [...prev, userMsg, assistantMsg]);
+    setMessages(prev => [...prev, userMsg, assistantMsg]);
 
     try {
-      const response = await fetch(`/api/openai/conversations/${conversationId}/messages`, {
+      const response = await fetch(`${API}/api/openai/conversations/${conversationId}/messages`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({ content }),
       });
 
       if (!response.ok) {
-        throw new Error("Failed to send message");
+        let msg = "Failed to send message";
+        try { const j = await response.json(); msg = j.message ?? msg; } catch {}
+        throw new Error(msg);
       }
 
       if (!response.body) throw new Error("No response body");
 
-      const reader = response.body.getReader();
+      const reader  = response.body.getReader();
       const decoder = new TextDecoder();
       let done = false;
 
@@ -62,39 +62,37 @@ export function useChatStream(conversationId: number) {
         done = readerDone;
         if (value) {
           const chunk = decoder.decode(value, { stream: true });
-          const lines = chunk.split("\n\n");
-          
-          for (const line of lines) {
-            if (line.startsWith("data: ")) {
-              const dataStr = line.substring(6);
-              try {
-                const data = JSON.parse(dataStr);
-                if (data.done) {
-                  done = true;
-                } else if (data.content) {
-                  setMessages((prev) => {
-                    const newMessages = [...prev];
-                    const lastMsg = newMessages[newMessages.length - 1];
-                    if (lastMsg.role === "assistant") {
-                      lastMsg.content += data.content;
-                    }
-                    return newMessages;
-                  });
-                }
-              } catch (e) {
-                console.error("Failed to parse SSE chunk", e, dataStr);
+          for (const line of chunk.split("\n\n")) {
+            if (!line.startsWith("data: ")) continue;
+            try {
+              const data = JSON.parse(line.substring(6));
+              if (data.done) {
+                done = true;
+                if (data.logId) setLastLogId(data.logId);
+              } else if (data.content) {
+                setMessages(prev => {
+                  const next = [...prev];
+                  const last = next[next.length - 1];
+                  if (last?.role === "assistant") last.content += data.content;
+                  return next;
+                });
+              } else if (data.error) {
+                throw new Error(data.error);
               }
+            } catch (e) {
+              if (e instanceof Error && e.message !== "Failed to parse SSE chunk") throw e;
             }
           }
         }
       }
     } catch (err: unknown) {
-      console.error("Chat error:", err);
-      setError(err instanceof Error ? err.message : "Failed to communicate with AI.");
+      const msg = err instanceof Error ? err.message : "Failed to communicate with AI.";
+      setError(msg);
+      setMessages(prev => prev.filter(m => m.role !== "assistant" || m.content !== ""));
     } finally {
       setIsStreaming(false);
     }
   };
 
-  return { messages, isStreaming, error, sendMessage, initMessages };
+  return { messages, isStreaming, error, sendMessage, initMessages, lastLogId };
 }

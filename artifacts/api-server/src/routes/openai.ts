@@ -178,6 +178,55 @@ function canAccessConversation(
   return convoDept === userDept;
 }
 
+// ─── Rate-limit: 30 messages per user per hour ───────────────────────────────
+const RATE_LIMIT = 30;
+const RATE_WINDOW_MS = 60 * 60 * 1000;
+
+async function checkRateLimit(userId: number): Promise<{ allowed: boolean; remaining: number }> {
+  try {
+    const r = await db.execute(sql`
+      SELECT count, window_start FROM ask_me_rate_limits WHERE user_id = ${userId}
+    `);
+    const rows = (r as unknown as { rows: Array<{ count: number; window_start: string }> }).rows;
+    const now = Date.now();
+    if (rows.length === 0) {
+      await db.execute(sql`
+        INSERT INTO ask_me_rate_limits (user_id, count, window_start)
+        VALUES (${userId}, 1, NOW())
+      `);
+      return { allowed: true, remaining: RATE_LIMIT - 1 };
+    }
+    const { count, window_start } = rows[0];
+    const windowAge = now - new Date(window_start).getTime();
+    if (windowAge > RATE_WINDOW_MS) {
+      await db.execute(sql`
+        UPDATE ask_me_rate_limits SET count = 1, window_start = NOW() WHERE user_id = ${userId}
+      `);
+      return { allowed: true, remaining: RATE_LIMIT - 1 };
+    }
+    if (count >= RATE_LIMIT) return { allowed: false, remaining: 0 };
+    await db.execute(sql`
+      UPDATE ask_me_rate_limits SET count = count + 1 WHERE user_id = ${userId}
+    `);
+    return { allowed: true, remaining: RATE_LIMIT - count - 1 };
+  } catch {
+    return { allowed: true, remaining: RATE_LIMIT };
+  }
+}
+
+/** Parse policy/clause citations from an assistant response. */
+function extractCitations(text: string): Array<{ policyId: number; clauseNumber: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ policyId: number; clauseNumber: string }> = [];
+  const re = /Policy\s+(\d+)\s+§\s+([\d.]+)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    const key = `${m[1]}-${m[2]}`;
+    if (!seen.has(key)) { seen.add(key); out.push({ policyId: parseInt(m[1], 10), clauseNumber: m[2] }); }
+  }
+  return out;
+}
+
 const router: IRouter = Router();
 
 router.get("/openai/conversations", requireAuth, async (req, res) => {
@@ -377,6 +426,13 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
       return;
     }
 
+    // ── Rate limit ────────────────────────────────────────────────────────────
+    const rl = await checkRateLimit(userId);
+    if (!rl.allowed) {
+      res.status(429).json({ message: "You've reached the hourly message limit. Please try again in an hour." });
+      return;
+    }
+
     await db.insert(messages).values({
       conversationId: id,
       role: "user",
@@ -497,7 +553,28 @@ ${policyContext}`,
       content: fullResponse,
     });
 
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    // ── Log Ask Me query ─────────────────────────────────────────────────────
+    let logId: number | null = null;
+    try {
+      const citations = extractCitations(fullResponse);
+      const logResult = await db.execute(sql`
+        INSERT INTO ask_me_logs (user_id, department_id, conversation_id, question, answer, cited_clauses)
+        VALUES (
+          ${req.user!.id},
+          ${effectiveDeptId},
+          ${id},
+          ${body.content},
+          ${fullResponse.slice(0, 4000)},
+          ${JSON.stringify(citations)}::jsonb
+        )
+        RETURNING id
+      `);
+      logId = (logResult as unknown as { rows: Array<{ id: number }> }).rows[0]?.id ?? null;
+    } catch (logErr) {
+      console.warn("Ask Me log failed:", logErr);
+    }
+
+    res.write(`data: ${JSON.stringify({ done: true, logId })}\n\n`);
     res.end();
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "AI chat failed";
@@ -508,6 +585,79 @@ ${policyContext}`,
       res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
       res.end();
     }
+  }
+});
+
+// ─── POST /openai/logs/:id/feedback ──────────────────────────────────────────
+// Stores thumbs up (+1) or thumbs down (-1) on an Ask Me log entry.
+router.post("/openai/logs/:id/feedback", requireAuth, async (req, res) => {
+  try {
+    const logId = Number(req.params.id);
+    const { feedback } = req.body as { feedback: 1 | -1 };
+    if (feedback !== 1 && feedback !== -1) {
+      res.status(400).json({ message: "feedback must be 1 or -1" });
+      return;
+    }
+    await db.execute(sql`
+      UPDATE ask_me_logs SET feedback = ${feedback}
+      WHERE id = ${logId} AND user_id = ${req.user!.id}
+    `);
+    res.json({ ok: true });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to save feedback" });
+  }
+});
+
+// ─── GET /openai/suggested-questions ─────────────────────────────────────────
+// Returns up to 4 suggested questions derived from the most recently
+// published policies in the user's department. Falls back to generic questions.
+router.get("/openai/suggested-questions", requireAuth, async (req, res) => {
+  try {
+    const user = req.user!;
+    const isSuperAdmin = user.role === "SUPER_ADMIN";
+    const deptIdParam = isSuperAdmin ? (req.query.deptId ? Number(req.query.deptId) : null) : (user.departmentId ?? null);
+
+    const FALLBACK = [
+      "What is the leave policy?",
+      "How do I apply for training?",
+      "What are the attendance rules?",
+      "How do I report a grievance?",
+    ];
+
+    if (!deptIdParam && !isSuperAdmin) {
+      res.json(FALLBACK);
+      return;
+    }
+
+    const deptFilter = deptIdParam
+      ? sql`AND p.department_id = ${deptIdParam}`
+      : sql``;
+
+    const r = await db.execute(sql`
+      SELECT p.title, p.purpose, p.scope, p.policy_statement
+      FROM policies p
+      WHERE p.status = 'published'
+      ${deptFilter}
+      ORDER BY p.updated_at DESC
+      LIMIT 6
+    `);
+    const rows = (r as unknown as { rows: Array<{ title: string; purpose: string; scope: string; policy_statement: string }> }).rows;
+
+    if (rows.length === 0) { res.json(FALLBACK); return; }
+
+    // Build one suggested question per policy based on its title + purpose
+    const questions = rows.slice(0, 4).map(p => {
+      const title = p.title.replace(/policy|procedure|&|and/gi, "").trim();
+      if (p.purpose && p.purpose.length > 20) return `What are the rules around ${title.toLowerCase()}?`;
+      if (p.scope && p.scope.length > 10)    return `Who does the ${title} apply to?`;
+      return `What does the ${title} say?`;
+    });
+
+    res.json(questions.length >= 4 ? questions : [...questions, ...FALLBACK].slice(0, 4));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json(["What is the leave policy?", "How do I apply for training?", "What are the attendance rules?", "How do I report a grievance?"]);
   }
 });
 

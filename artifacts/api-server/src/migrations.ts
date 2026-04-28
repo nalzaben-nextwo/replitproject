@@ -492,5 +492,31 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // ── Ask Me query logs + feedback ─────────────────────────────────────────
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS ask_me_logs (
+      id             SERIAL PRIMARY KEY,
+      user_id        INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      department_id  INTEGER REFERENCES departments(id) ON DELETE SET NULL,
+      conversation_id INTEGER REFERENCES conversations(id) ON DELETE SET NULL,
+      question       TEXT    NOT NULL,
+      answer         TEXT    NOT NULL DEFAULT '',
+      cited_clauses  JSONB   NOT NULL DEFAULT '[]',
+      feedback       SMALLINT CHECK (feedback IN (-1, 1)),
+      created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_ask_me_logs_user ON ask_me_logs(user_id)`);
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_ask_me_logs_dept ON ask_me_logs(department_id)`);
+
+  // ── Ask Me rate-limit: sliding window counter per user ───────────────────
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS ask_me_rate_limits (
+      user_id     INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      count       INTEGER NOT NULL DEFAULT 0,
+      window_start TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
   console.log("Migrations applied.");
 }
