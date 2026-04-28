@@ -54,6 +54,18 @@ const STATUS_COLOR: Record<string, string> = {
   archived:  "bg-zinc-500/15 text-zinc-400 border-zinc-500/30",
 };
 
+// ─── Department filter chips (fixed order, short labels) ─────────────────────
+const DEPT_CHIPS: Array<{ label: string; value: string }> = [
+  { label: "All",        value: "all" },
+  { label: "HR",         value: "HR" },
+  { label: "Sales",      value: "Sales" },
+  { label: "AM",         value: "Account Management" },
+  { label: "Finance",    value: "Finance" },
+  { label: "Commercial", value: "Commercial" },
+  { label: "IT Ops",     value: "IT Operations" },
+  { label: "HR Ops",     value: "HR Operations" },
+];
+
 // ─── Department icons & display labels ────────────────────────────────────────
 const DEPT_CONFIG: Record<string, { icon: string; label: string }> = {
   "HR":                 { icon: "👥", label: "HR Policies & Procedures" },
@@ -1068,11 +1080,6 @@ export function PoliciesPage() {
   }
 
   // ── Filter & group ────────────────────────────────────────────────────────
-  // Departments that actually appear in the loaded policies (for admin chip list)
-  const deptNames = Array.from(
-    new Set(policies.map(p => p.department_name ?? p.category ?? "General"))
-  ).sort();
-
   const filteredByDept = (isAdmin && filterDept !== "all")
     ? policies.filter(p => (p.department_name ?? p.category ?? "General") === filterDept)
     : policies;
@@ -1126,25 +1133,24 @@ export function PoliciesPage() {
         )}
       </div>
 
-      {/* Department chips — admin sees all + "All"; non-admin sees their dept locked */}
+      {/* Department chips — admin: fixed short-label chips; non-admin: their dept locked */}
       {!loading && (isAdmin ? (
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground pr-1">Department</span>
-          {(["all", ...deptNames] as string[]).map(d => (
-            <button key={d} onClick={() => {
-              setFilterDept(d);
-              const first = d === "all"
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {DEPT_CHIPS.map(({ label, value }) => (
+            <button key={value} onClick={() => {
+              setFilterDept(value);
+              const first = value === "all"
                 ? policies[0]?.id ?? null
-                : (policies.find(p => (p.department_name ?? p.category ?? "General") === d)?.id ?? null);
+                : (policies.find(p => (p.department_name ?? p.category ?? "General") === value)?.id ?? null);
               setActive(first);
             }}
               className={cn(
-                "text-xs font-black px-3 py-1.5 rounded-full border transition-all",
-                filterDept === d
+                "text-[11px] font-black px-3 py-1.5 rounded-full border transition-all",
+                filterDept === value
                   ? "bg-primary text-primary-foreground border-primary shadow-[0_0_12px_rgba(99,102,241,0.35)]"
                   : "bg-white/5 text-muted-foreground border-border hover:bg-white/10 hover:text-foreground"
               )}>
-              {d === "all" ? "All Departments" : d}
+              {label}
             </button>
           ))}
         </div>
