@@ -7,7 +7,7 @@ import { useChatStream } from "@/hooks/use-chat-stream";
 import { useAuth } from "@/hooks/use-auth-context";
 import {
   Loader2, MessageSquarePlus, Trash2, Send, Bot, User as UserIcon,
-  Building2, Copy, Check, ExternalLink, FileText,
+  Building2, Copy, Check, ExternalLink, FileText, ChevronDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -193,7 +193,7 @@ export function ChatPage() {
             <p className="text-xs text-muted-foreground text-center p-4">No conversations yet.</p>
           )}
           {convos?.map(c => {
-            const scopeName = isAdmin ? deptName(c.departmentId ?? null) : null;
+            const scopeName = isAdmin ? deptName((c as { departmentId?: number | null }).departmentId ?? null) : null;
             return (
               <div key={c.id}
                 className={cn(
@@ -224,6 +224,43 @@ export function ChatPage() {
 
       {/* ── Main chat area ──────────────────────────────────────────── */}
       <div className="flex-1 rpg-panel flex flex-col relative overflow-hidden bg-gradient-to-b from-card to-background">
+
+        {/* ── Chat header ─────────────────────────────────────────────── */}
+        <div className="relative z-10 flex items-center justify-between px-4 py-3 border-b border-white/[0.04] bg-black/[0.10] shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center shrink-0">
+              <Bot size={16} className="text-primary/60" />
+            </div>
+            <div>
+              <p className="text-sm font-black text-foreground leading-none">Ask Me</p>
+              <p className="text-[10px] text-muted-foreground leading-none mt-0.5">Policy & procedure assistant</p>
+            </div>
+          </div>
+
+          {/* Dept badge (non-admin) or dept switcher dropdown (admin) */}
+          {isAdmin ? (
+            <div className="relative flex items-center">
+              <Building2 size={11} className="absolute left-3 text-primary/50 pointer-events-none" />
+              <select
+                value={selectedDeptId ?? ""}
+                onChange={e => setSelectedDeptId(e.target.value === "" ? null : Number(e.target.value))}
+                className="text-[11px] font-black pl-8 pr-7 py-1.5 rounded-full border bg-white/[0.05] border-white/[0.12] text-foreground appearance-none cursor-pointer hover:bg-white/[0.10] transition-colors focus:outline-none focus:border-primary/40"
+              >
+                <option value="">All Departments</option>
+                {departments.map(d => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+              <ChevronDown size={10} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+            </div>
+          ) : userDeptLabel ? (
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-white/[0.04] border-white/[0.08]">
+              <Building2 size={11} className="text-primary/60 shrink-0" />
+              <span className="text-[11px] font-black text-foreground">{userDeptLabel}</span>
+            </div>
+          ) : null}
+        </div>
+
         {/* Watermark */}
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-[0.03] pointer-events-none">
           <Bot size={300} />
@@ -366,25 +403,8 @@ function ChatActiveArea({
     </div>
   );
 
-  const convoDeptId = (initialData as { departmentId?: number | null })?.departmentId ?? null;
-  const scopeLabel = isAdmin
-    ? (convoDeptId !== null
-        ? (departments.find(d => d.id === convoDeptId)?.name ?? "Unknown") + " dept"
-        : "All departments")
-    : userDeptLabel ? `${userDeptLabel} dept` : null;
-
   return (
     <>
-      {/* Department scope banner */}
-      {scopeLabel && (
-        <div className="flex items-center gap-2 px-4 py-2 border-b border-white/[0.04] bg-black/[0.15] relative z-10 shrink-0">
-          <Building2 size={11} className="text-primary/50 shrink-0" />
-          <p className="text-[10px] text-muted-foreground">
-            Scoped to: <span className="font-black text-foreground">{scopeLabel}</span>
-          </p>
-        </div>
-      )}
-
       {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-6 md:px-6 space-y-5 relative z-10 scroll-smooth">
         {messages.length === 0 && (
