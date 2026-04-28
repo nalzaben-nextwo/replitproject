@@ -369,7 +369,74 @@ router.delete("/policies/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to delete policy" }); }
 });
 
-// ─── POST /policies/import — extract text from uploaded file ──────────────────
+// ─── Parsed policy shape returned by AI import ────────────────────────────────
+interface ParsedPolicy {
+  title?: string;
+  purpose?: string;
+  scope?: string;
+  definitions?: Array<{ term: string; definition: string }>;
+  policy_statement?: string;
+  procedures?: Array<{ step: string; description?: string }>;
+  roles_responsibilities?: string;
+  compliance_exceptions?: string;
+  references?: Array<{ title: string; url?: string }>;
+  revision_history?: Array<{ version: string; date: string; author: string; changes: string }>;
+  tags?: string[];
+}
+
+/**
+ * Use OpenAI to map raw document text to the policy template fields.
+ * Falls back to putting everything in policy_statement if the call fails or
+ * returns unparseable JSON.
+ */
+async function parseWithAI(text: string, filename: string): Promise<ParsedPolicy> {
+  const truncated = text.slice(0, 14000);
+  const systemPrompt = `You are a document analysis assistant for a company policy management system.
+Extract information from the provided document and map it to the following policy template fields.
+Return ONLY a valid JSON object — no markdown, no explanation, no code fences.
+
+Required JSON shape (omit any key that has no relevant content in the document):
+{
+  "title": "string — the policy title (derive from filename if not stated)",
+  "purpose": "string — why this policy exists",
+  "scope": "string — who and what it applies to",
+  "definitions": [{"term": "string", "definition": "string"}],
+  "policy_statement": "string — main policy content; PRESERVE any numbered clause structure (e.g. 1., 1.1, 4.2.3) exactly as in the source",
+  "procedures": [{"step": "string — step title or summary", "description": "string — detail (optional)"}],
+  "roles_responsibilities": "string — who is responsible for what",
+  "compliance_exceptions": "string — non-compliance consequences and exception handling",
+  "references": [{"title": "string", "url": "string (optional)"}],
+  "revision_history": [{"version": "string", "date": "string", "author": "string", "changes": "string"}],
+  "tags": ["string — short topic tag, 1-3 words each, 3-7 total"]
+}`;
+
+  try {
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      temperature: 0,
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user",   content: `Filename: ${filename}\n\n---\n\n${truncated}` },
+      ],
+    });
+
+    const raw = completion.choices[0]?.message?.content ?? "{}";
+    const parsed = JSON.parse(raw) as ParsedPolicy;
+    // Guarantee title falls back to filename stem
+    if (!parsed.title) parsed.title = filename.replace(/\.[^.]+$/, "");
+    return parsed;
+  } catch (err) {
+    console.error("AI import parse error:", err);
+    // Graceful fallback: put everything into policy_statement
+    return {
+      title: filename.replace(/\.[^.]+$/, ""),
+      policy_statement: text.trim(),
+    };
+  }
+}
+
+// ─── POST /policies/import — extract + AI-parse uploaded file ──────────────────
 router.post("/policies/import", requireAuth, upload.single("file"), async (req, res) => {
   try {
     const file = req.file;
@@ -422,58 +489,17 @@ router.post("/policies/import", requireAuth, upload.single("file"), async (req, 
       return void res.status(400).json({ message: `Unsupported file type: .${ext}` });
     }
 
-    // Parse extracted text into structured sections
-    const sections = parseTextIntoSections(text.trim());
-    res.json({ text: text.trim(), sections, filename: file.originalname });
+    if (!text.trim()) {
+      return void res.status(422).json({ message: "No readable text found in the file." });
+    }
+
+    // AI-powered mapping to template fields
+    const parsed = await parseWithAI(text.trim(), file.originalname);
+    res.json({ filename: file.originalname, parsed });
   } catch (err) {
     console.error("Policy import error:", err);
     res.status(500).json({ message: "Failed to extract content from file" });
   }
 });
-
-/** Convert raw extracted text into policy sections by detecting headings. */
-function parseTextIntoSections(text: string): Array<{ title: string; content: string }> {
-  if (!text) return [];
-  const lines = text.split(/\r?\n/);
-  const sections: Array<{ title: string; content: string }> = [];
-  let currentTitle = "";
-  let currentBody: string[] = [];
-
-  function flush() {
-    const body = currentBody.join("\n").trim();
-    if (currentTitle || body) {
-      sections.push({ title: currentTitle || "Section", content: body });
-    }
-    currentBody = [];
-    currentTitle = "";
-  }
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed) {
-      if (currentBody.length > 0) currentBody.push("");
-      continue;
-    }
-    // Detect headings: ALL CAPS line, numbered "1. Title", or short line ending with ":"
-    const isHeading =
-      /^\d+[\.\)]\s+\S/.test(trimmed) ||
-      /^[A-Z][A-Z\s\-\/&]{4,}$/.test(trimmed) ||
-      (trimmed.length < 80 && trimmed.endsWith(":") && !trimmed.includes(".")) ||
-      /^#{1,4}\s/.test(trimmed);
-
-    if (isHeading) {
-      flush();
-      currentTitle = trimmed.replace(/^#{1,4}\s/, "").replace(/:$/, "").trim();
-    } else {
-      currentBody.push(trimmed);
-    }
-  }
-  flush();
-
-  if (sections.length === 0) {
-    return [{ title: "Content", content: text.trim() }];
-  }
-  return sections.filter(s => s.title || s.content);
-}
 
 export default router;

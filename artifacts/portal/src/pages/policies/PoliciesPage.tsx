@@ -551,16 +551,16 @@ function PolicyModal({
     review_date:            policy?.review_date            ?? initial?.review_date            ?? "",
     owner:                  policy?.owner                  ?? initial?.owner                  ?? "",
     status:                 (policy?.status as PolicyFormData["status"]) ?? "draft",
-    purpose:                policy?.purpose                ?? "",
-    scope:                  policy?.scope                  ?? "",
-    definitions:            policy?.definitions            ?? [],
-    policy_statement:       policy?.policy_statement       ?? "",
-    procedures:             policy?.procedures             ?? [],
-    roles_responsibilities: policy?.roles_responsibilities ?? "",
-    compliance_exceptions:  policy?.compliance_exceptions  ?? "",
-    references:             policy?.references             ?? [],
-    revision_history:       policy?.revision_history       ?? [],
-    tags:                   policy?.tags                   ?? [],
+    purpose:                policy?.purpose                ?? initial?.purpose                ?? "",
+    scope:                  policy?.scope                  ?? initial?.scope                  ?? "",
+    definitions:            policy?.definitions            ?? initial?.definitions            ?? [],
+    policy_statement:       policy?.policy_statement       ?? initial?.policy_statement       ?? "",
+    procedures:             policy?.procedures             ?? initial?.procedures             ?? [],
+    roles_responsibilities: policy?.roles_responsibilities ?? initial?.roles_responsibilities ?? "",
+    compliance_exceptions:  policy?.compliance_exceptions  ?? initial?.compliance_exceptions  ?? "",
+    references:             policy?.references             ?? initial?.references             ?? [],
+    revision_history:       policy?.revision_history       ?? initial?.revision_history       ?? [],
+    tags:                   policy?.tags                   ?? initial?.tags                   ?? [],
   });
 
   const [busy,  setBusy]  = useState(false);
@@ -778,38 +778,81 @@ function ConfirmDelete({ label, onClose, onConfirm }: {
 }
 
 // ─── Import Preview ───────────────────────────────────────────────────────────
-function ImportPreviewModal({ preview, deptName, onAccept, onClose }: {
-  preview: { filename: string; text: string; sections: Array<{ title: string; content: string }> };
-  deptName: string | null;
+type ImportParsed = {
+  title?: string; purpose?: string; scope?: string;
+  definitions?: Array<{ term: string; definition: string }>;
+  policy_statement?: string;
+  procedures?: Array<{ step: string; description?: string }>;
+  roles_responsibilities?: string; compliance_exceptions?: string;
+  references?: Array<{ title: string; url?: string }>;
+  revision_history?: Array<{ version: string; date: string; author: string; changes: string }>;
+  tags?: string[];
+};
+
+function ImportPreviewModal({ preview, onAccept, onClose }: {
+  preview: { filename: string; parsed: ImportParsed };
   onAccept: () => void;
   onClose: () => void;
 }) {
+  const { filename, parsed } = preview;
+
+  // Build a summary of which template sections were found
+  const found: Array<{ label: string; snippet: string }> = [];
+  if (parsed.title)                  found.push({ label: "Title",                  snippet: parsed.title });
+  if (parsed.purpose)                found.push({ label: "Purpose",                snippet: parsed.purpose.slice(0, 120) });
+  if (parsed.scope)                  found.push({ label: "Scope",                  snippet: parsed.scope.slice(0, 120) });
+  if (parsed.definitions?.length)    found.push({ label: "Definitions",            snippet: `${parsed.definitions.length} term(s): ${parsed.definitions.map(d => d.term).join(", ")}` });
+  if (parsed.policy_statement)       found.push({ label: "Policy Statement",       snippet: parsed.policy_statement.slice(0, 200) });
+  if (parsed.procedures?.length)     found.push({ label: "Procedures",             snippet: `${parsed.procedures.length} step(s): ${parsed.procedures.map(p => p.step).join(", ")}` });
+  if (parsed.roles_responsibilities) found.push({ label: "Roles & Responsibilities", snippet: parsed.roles_responsibilities.slice(0, 120) });
+  if (parsed.compliance_exceptions)  found.push({ label: "Compliance & Exceptions", snippet: parsed.compliance_exceptions.slice(0, 120) });
+  if (parsed.references?.length)     found.push({ label: "References",             snippet: parsed.references.map(r => r.title).join(", ") });
+  if (parsed.revision_history?.length) found.push({ label: "Revision History",    snippet: `${parsed.revision_history.length} entr${parsed.revision_history.length === 1 ? "y" : "ies"}` });
+  if (parsed.tags?.length)           found.push({ label: "Tags",                   snippet: parsed.tags.join(", ") });
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
-      <div className="roblox-card w-full max-w-lg z-10 flex flex-col max-h-[80vh] overflow-hidden">
+      <div className="roblox-card w-full max-w-lg z-10 flex flex-col max-h-[82vh] overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
-          <h2 className="font-black text-base">📄 Import Preview</h2>
+          <div>
+            <h2 className="font-black text-base">📄 Import Preview</h2>
+            <p className="text-[10px] text-muted-foreground mt-0.5">AI extracted {found.length} template section{found.length !== 1 ? "s" : ""} from this document</p>
+          </div>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
         </div>
-        <div className="overflow-y-auto flex-1 p-5 space-y-3">
-          <p className="text-xs text-muted-foreground">
-            <strong className="text-foreground">{preview.filename}</strong> — {preview.sections.length} sections detected
+
+        <div className="overflow-y-auto flex-1 p-5 space-y-2">
+          <p className="text-[10px] font-black text-muted-foreground uppercase tracking-wider mb-3">
+            📎 {filename}
           </p>
-          {preview.sections.slice(0, 6).map((s, i) => (
-            <div key={i} className="bg-white/[0.02] rounded-xl p-3">
-              <p className="font-black text-xs text-foreground mb-1">{s.title || "(no heading)"}</p>
-              <p className="text-xs text-muted-foreground line-clamp-2">{s.content}</p>
-            </div>
-          ))}
-          {preview.sections.length > 6 && (
-            <p className="text-xs text-muted-foreground text-center">+ {preview.sections.length - 6} more sections</p>
+
+          {found.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-8">
+              No structured content could be extracted. The raw text will be placed in the Policy Statement field.
+            </p>
+          ) : (
+            found.map((f, i) => (
+              <div key={i} className="flex gap-3 bg-white/[0.02] rounded-xl px-4 py-3">
+                <div className="flex-shrink-0 w-1 rounded-full bg-emerald-500/50 my-0.5" />
+                <div className="min-w-0">
+                  <p className="font-black text-[10px] text-emerald-400 uppercase tracking-wider mb-0.5">{f.label}</p>
+                  <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">{f.snippet}</p>
+                </div>
+              </div>
+            ))
           )}
+        </div>
+
+        <div className="px-5 py-3 bg-white/[0.02] border-t border-border flex-shrink-0">
+          <p className="text-[10px] text-muted-foreground">
+            All extracted fields will be pre-filled in the editor. You can review and adjust them before saving.
+          </p>
         </div>
         <div className="flex gap-3 px-5 py-4 border-t border-border flex-shrink-0">
           <button onClick={onClose} className="roblox-btn roblox-btn-ghost flex-1">Cancel</button>
           <button onClick={onAccept} className="roblox-btn roblox-btn-blue flex-1 flex items-center justify-center gap-2">
-            <FileText size={14} /> Continue to Edit
+            <FileText size={14} /> Open in Editor
           </button>
         </div>
       </div>
@@ -833,7 +876,17 @@ export function PoliciesPage() {
   const [allDepartments,  setAllDepartments] = useState<Array<{ id: number; name: string }>>([]);
   const [importing,       setImporting]      = useState(false);
   const [importPreview,   setImportPreview]  = useState<{
-    filename: string; text: string; sections: Array<{ title: string; content: string }>;
+    filename: string;
+    parsed: {
+      title?: string; purpose?: string; scope?: string;
+      definitions?: Array<{ term: string; definition: string }>;
+      policy_statement?: string;
+      procedures?: Array<{ step: string; description?: string }>;
+      roles_responsibilities?: string; compliance_exceptions?: string;
+      references?: Array<{ title: string; url?: string }>;
+      revision_history?: Array<{ version: string; date: string; author: string; changes: string }>;
+      tags?: string[];
+    };
   } | null>(null);
   const [importInitial,   setImportInitial]  = useState<Partial<Policy> | null>(null);
   const [filterStatus,    setFilterStatus]   = useState<string>("all");
@@ -895,20 +948,27 @@ export function PoliciesPage() {
 
   function acceptImport() {
     if (!importPreview) return;
-    const filename = importPreview.filename.replace(/\.[^.]+$/, "");
+    const { parsed, filename } = importPreview;
     const deptId = allDepartments.find(d => d.name === (deptName ?? ""))?.id ?? allDepartments[0]?.id ?? null;
     setImportPreview(null);
     setImportInitial({
-      title: filename,
-      doc_id: "",
-      department_id: deptId,
-      version: "1.0",
-      effective_date: "",
-      owner: "",
-      policy_statement: importPreview.sections.map(s =>
-        s.title ? `${s.title}\n${s.content}` : s.content
-      ).join("\n\n"),
-    });
+      title:                  parsed.title ?? filename.replace(/\.[^.]+$/, ""),
+      doc_id:                 "",
+      department_id:          deptId,
+      version:                "1.0",
+      effective_date:         "",
+      owner:                  "",
+      purpose:                parsed.purpose ?? "",
+      scope:                  parsed.scope ?? "",
+      definitions:            parsed.definitions ?? [],
+      policy_statement:       parsed.policy_statement ?? "",
+      procedures:             parsed.procedures ?? [],
+      roles_responsibilities: parsed.roles_responsibilities ?? "",
+      compliance_exceptions:  parsed.compliance_exceptions ?? "",
+      references:             parsed.references ?? [],
+      revision_history:       parsed.revision_history ?? [],
+      tags:                   parsed.tags ?? [],
+    } as Partial<Policy>);
     setEditing("new");
   }
 
@@ -1119,7 +1179,7 @@ export function PoliciesPage() {
 
       {/* Modals */}
       {importPreview && (
-        <ImportPreviewModal preview={importPreview} deptName={deptName}
+        <ImportPreviewModal preview={importPreview}
           onAccept={acceptImport} onClose={() => setImportPreview(null)} />
       )}
 
