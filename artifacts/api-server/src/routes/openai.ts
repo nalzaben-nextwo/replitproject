@@ -4,8 +4,13 @@ import { CreateConversationBody, SendMessageBody } from "@workspace/api-zod";
 import { eq, and, asc } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai-server";
+import Anthropic from "@anthropic-ai/sdk";
 import { requireAuth } from "../middlewares/auth";
 import "../types";
+
+// Claude client — used for reasoning (chat completions)
+// OpenAI client is kept for embeddings only.
+const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
 /** Resolve the department name for a user (null if not assigned or super admin). */
 async function resolveDeptName(departmentId: number | null | undefined): Promise<string | null> {
@@ -440,35 +445,41 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
 
     let fullResponse = "";
 
-    // Use an AbortController so the upstream OpenAI request is cancelled when
-    // the client disconnects, preventing runaway completions and quota waste.
-    // res.on("close") fires on the response socket lifecycle (client disconnect
-    // during streaming), which is the correct hook for SSE/streaming handlers.
-    // req.on("close") fires when the request body is done, making it unreliable
-    // for detecting downstream disconnects during a long-lived streamed response.
-    const abortController = new AbortController();
-    res.on("close", () => {
-      abortController.abort();
-    });
+    // Anthropic requires the system prompt as a top-level parameter, not inside
+    // the messages array. Extract it from the front of chatMessages.
+    const systemMessage = chatMessages.find(m => m.role === "system");
+    const systemPrompt  = systemMessage?.content ?? "";
+    const userAssistantMsgs = chatMessages
+      .filter(m => m.role !== "system")
+      .map(m => ({ role: m.role as "user" | "assistant", content: m.content }));
 
-    const stream = await openai.chat.completions.create({
-      model: "gpt-5.2",
-      max_completion_tokens: 8192,
-      messages: chatMessages,
-      stream: true,
-    }, { signal: abortController.signal });
+    // Cancel upstream Claude request when the client disconnects.
+    const abortController = new AbortController();
+    res.on("close", () => abortController.abort());
+
+    const stream = anthropic.messages.stream(
+      {
+        model: "claude-sonnet-4-6",
+        max_tokens: 8192,
+        system: systemPrompt,
+        messages: userAssistantMsgs,
+      },
+      { signal: abortController.signal },
+    );
 
     try {
-      for await (const chunk of stream) {
-        const content = chunk.choices[0]?.delta?.content;
-        if (content) {
-          fullResponse += content;
-          res.write(`data: ${JSON.stringify({ content })}\n\n`);
+      for await (const event of stream) {
+        if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+          fullResponse += event.delta.text;
+          res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
         }
       }
     } catch (streamErr: unknown) {
-      // If the client disconnected and aborted the stream, skip saving and exit cleanly.
-      if ((streamErr as { name?: string })?.name === "AbortError") {
+      // Client disconnected — abort already fired, exit cleanly without saving.
+      if (
+        (streamErr as { name?: string })?.name === "AbortError" ||
+        (streamErr as { status?: number })?.status === undefined && abortController.signal.aborted
+      ) {
         return;
       }
       throw streamErr;
