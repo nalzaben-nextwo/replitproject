@@ -102,8 +102,8 @@ function SectionBlock({ title, children }: { title: string; children: React.Reac
   );
 }
 
-function PolicyViewer({ policy }: { policy: Policy }) {
-  const [tab, setTab] = useState("overview");
+function PolicyViewer({ policy, highlightClause }: { policy: Policy; highlightClause?: string | null }) {
+  const [tab, setTab] = useState(highlightClause ? "statement" : "overview");
 
   const dept = policy.department_name ?? policy.category ?? "—";
   const defs = policy.definitions ?? [];
@@ -197,8 +197,16 @@ function PolicyViewer({ policy }: { policy: Policy }) {
                     const clauseMatch = trimmed.match(/^(\d+(?:\.\d+)*)\.?\s+(.+)/);
                     if (clauseMatch) {
                       const depth = clauseMatch[1].split(".").length;
+                      const isHighlighted = highlightClause === clauseMatch[1];
                       return (
-                        <div key={i} className={cn("flex gap-3", depth === 1 && "mt-4 first:mt-0")}>
+                        <div key={i}
+                          data-clause={clauseMatch[1]}
+                          className={cn(
+                            "flex gap-3 rounded-lg transition-colors duration-300",
+                            depth === 1 && "mt-4 first:mt-0",
+                            isHighlighted && "bg-primary/10 ring-1 ring-primary/30 px-3 py-1.5 -mx-3"
+                          )}
+                        >
                           <span className={cn(
                             "font-black flex-shrink-0 text-primary",
                             depth === 1 ? "text-sm w-8" : depth === 2 ? "text-xs w-8 pl-4" : "text-xs w-12 pl-8"
@@ -206,7 +214,8 @@ function PolicyViewer({ policy }: { policy: Policy }) {
                             {clauseMatch[1]}
                           </span>
                           <p className={cn("leading-relaxed flex-1",
-                            depth === 1 ? "text-sm font-bold text-foreground" : "text-sm text-muted-foreground"
+                            depth === 1 ? "text-sm font-bold text-foreground" : "text-sm text-muted-foreground",
+                            isHighlighted && "text-foreground"
                           )}>
                             {clauseMatch[2]}
                           </p>
@@ -870,6 +879,7 @@ export function PoliciesPage() {
   const [policies,        setPolicies]       = useState<Policy[]>([]);
   const [loading,         setLoading]        = useState(true);
   const [active,          setActive]         = useState<number | null>(null);
+  const [highlightClause, setHighlightClause] = useState<string | null>(null);
   const [editing,         setEditing]        = useState<Policy | null | "new">(null);
   const [deleting,        setDeleting]       = useState<Policy | null>(null);
   const [deptName,        setDeptName]       = useState<string | null>(null);
@@ -920,6 +930,34 @@ export function PoliciesPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Deep-link: /policies?policyId=7&clause=3.2 — navigated from Ask Me citation cards
+  useEffect(() => {
+    if (policies.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const policyId = params.get("policyId");
+    const clause   = params.get("clause");
+    if (!policyId) return;
+    const id = parseInt(policyId, 10);
+    if (isNaN(id)) return;
+    const found = policies.find(p => p.id === id);
+    if (!found) return;
+    setActive(id);
+    if (clause) {
+      setHighlightClause(clause);
+      // Scroll to clause after render — needs a short delay for the tab to mount
+      setTimeout(() => {
+        const el = document.querySelector(`[data-clause="${CSS.escape(clause)}"]`);
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+        // Clear highlight after 3 s
+        setTimeout(() => setHighlightClause(null), 3000);
+      }, 400);
+    }
+    // Remove params from URL without reloading so back-nav works cleanly
+    window.history.replaceState({}, "", window.location.pathname);
+  }, [policies]);
 
   async function doDelete(p: Policy) {
     await fetch(`${API}/api/policies/${p.id}`, { method: "DELETE", credentials: "include" });
@@ -1166,7 +1204,7 @@ export function PoliciesPage() {
                     )}
                   </div>
                 )}
-                <PolicyViewer policy={activePolicy} />
+                <PolicyViewer policy={activePolicy} highlightClause={highlightClause} />
               </div>
             ) : (
               <div className="roblox-card py-16 text-center text-muted-foreground text-sm">
