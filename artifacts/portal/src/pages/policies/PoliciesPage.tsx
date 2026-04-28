@@ -53,6 +53,33 @@ const STATUS_COLOR: Record<string, string> = {
   published: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
   archived:  "bg-zinc-500/15 text-zinc-400 border-zinc-500/30",
 };
+
+// ─── Department icons & display labels ────────────────────────────────────────
+const DEPT_CONFIG: Record<string, { icon: string; label: string }> = {
+  "HR":                 { icon: "👥", label: "HR Policies & Procedures" },
+  "Account Management": { icon: "🤝", label: "Account Management Policies & Procedures" },
+  "Finance":            { icon: "💰", label: "Finance Policies & Procedures" },
+  "Commercial":         { icon: "🏢", label: "Commercial Policies & Procedures" },
+  "IT Operations":      { icon: "💻", label: "IT Operations Policies & Procedures" },
+  "HR Operations":      { icon: "🛠️", label: "HR Operations Policies & Procedures" },
+  "Sales":              { icon: "🎯", label: "Sales Policies & Procedures" },
+};
+function getDeptConfig(name: string): { icon: string; label: string } {
+  return DEPT_CONFIG[name] ?? { icon: "📋", label: `${name} Policies & Procedures` };
+}
+
+function DeptSectionHeader({ dept }: { dept: string }) {
+  const { icon, label } = getDeptConfig(dept);
+  return (
+    <div className="flex items-center gap-2.5 pt-3 pb-2 border-b border-border/40">
+      <span className="text-lg leading-none">{icon}</span>
+      <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground leading-none">
+        {label}
+      </span>
+    </div>
+  );
+}
+
 function StatusBadge({ status }: { status: string | null }) {
   const s = status ?? "draft";
   return (
@@ -1142,8 +1169,9 @@ export function PoliciesPage() {
             {/* Policy groups */}
             {isAdmin ? (
               filterDept !== "all" ? (
-                // Single-dept mode: flat list, no group label
+                // Single-dept mode: section header + flat list
                 <div className="space-y-1">
+                  <DeptSectionHeader dept={filterDept} />
                   {filtered.map(p => (
                     <PolicyListItem key={p.id} policy={p} isActive={active === p.id}
                       canDelete={canDelete} canManage={canManage}
@@ -1153,10 +1181,10 @@ export function PoliciesPage() {
                   ))}
                 </div>
               ) : (
-                // All-dept mode: grouped with department headings
+                // All-dept mode: grouped with styled department section headers
                 Object.entries(grouped).sort(([a], [b]) => a.localeCompare(b)).map(([dept, deptPolicies]) => (
                   <div key={dept} className="space-y-1">
-                    <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground px-1">{dept}</p>
+                    <DeptSectionHeader dept={dept} />
                     {deptPolicies.map(p => (
                       <PolicyListItem key={p.id} policy={p} isActive={active === p.id}
                         canDelete={canDelete} canManage={canManage}
@@ -1168,7 +1196,9 @@ export function PoliciesPage() {
                 ))
               )
             ) : (
+              // Non-admin: show their department's section header + flat list
               <div className="space-y-1">
+                {deptName && <DeptSectionHeader dept={deptName} />}
                 {filtered.map(p => (
                   <PolicyListItem key={p.id} policy={p} isActive={active === p.id}
                     canDelete={canDelete} canManage={canManage}
