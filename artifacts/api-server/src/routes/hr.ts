@@ -364,7 +364,7 @@ const HR_OPS_SEED = [
 ];
 
 // GET /hr/kpi-templates?role=&department=
-router.get("/hr/kpi-templates", requireAuth, async (req, res) => {
+router.get("/hr/kpi-templates", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
   try {
     const role       = req.query["role"]       as string | undefined;
     const department = req.query["department"] as string | undefined;
