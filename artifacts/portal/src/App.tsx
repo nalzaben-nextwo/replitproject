@@ -26,17 +26,34 @@ import { useEffect } from "react";
 
 const queryClient = new QueryClient();
 
-function ProtectedRoute({ component: Component, allowedRoles }: { component: React.ElementType, allowedRoles?: string[] }) {
+function ProtectedRoute({
+  component: Component,
+  allowedRoles,
+  allowedDeptKeywords,
+}: {
+  component: React.ElementType;
+  allowedRoles?: string[];
+  allowedDeptKeywords?: string[];
+}) {
   const { user, isLoading } = useAuth();
   const [, setLocation] = useLocation();
+
+  const deptName = ((user as unknown as { departmentName?: string | null })?.departmentName ?? "").toLowerCase();
+  const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const hasDeptAccess =
+    !allowedDeptKeywords ||
+    isSuperAdmin ||
+    allowedDeptKeywords.some((kw) => deptName.includes(kw));
 
   useEffect(() => {
     if (!isLoading && !user) setLocation("/login");
     else if (!isLoading && user && allowedRoles && !allowedRoles.includes(user.role)) setLocation("/");
-  }, [user, isLoading, allowedRoles, setLocation]);
+    else if (!isLoading && user && !hasDeptAccess) setLocation("/");
+  }, [user, isLoading, allowedRoles, hasDeptAccess, setLocation]);
 
   if (isLoading || !user) return null;
   if (allowedRoles && !allowedRoles.includes(user.role)) return null;
+  if (!hasDeptAccess) return null;
   return <Component />;
 }
 
@@ -83,7 +100,7 @@ function Router() {
         <Layout><ProtectedRoute component={WarRoomPage} /></Layout>
       </Route>
       <Route path="/am-kpis">
-        <Layout><ProtectedRoute component={AMDashboardHome} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
+        <Layout><ProtectedRoute component={AMDashboardHome} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["am", "account"]} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>

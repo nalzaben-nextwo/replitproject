@@ -1,12 +1,43 @@
 import { Router, type IRouter } from "express";
+import type { Request, Response, NextFunction } from "express";
 import { db } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import "../types";
 
 const router: IRouter = Router();
 
 function rows(r: unknown): unknown[] {
   return (r as { rows?: unknown[] }).rows ?? [];
+}
+
+/**
+ * Restricts AM Ops endpoints to SUPER_ADMIN or managers who belong to the
+ * Account Management department. Mirrors the requireHrAccess guard in hr-ops.ts.
+ * The department is identified by a name lookup so the check is not fragile to
+ * numeric ID changes across environments.
+ */
+async function requireAmAccess(req: Request, res: Response, next: NextFunction) {
+  if (!req.user) return void res.status(401).json({ error: "Unauthorized" });
+  if (req.user.role === "SUPER_ADMIN") return next();
+
+  const deptId = req.user.departmentId;
+  if (!deptId) return void res.status(403).json({ error: "Account Management department access only" });
+
+  try {
+    const r = await db.execute(sql`SELECT name FROM departments WHERE id = ${deptId} LIMIT 1`);
+    const deptRows = rows(r) as { name: string }[];
+    if (!deptRows.length) return void res.status(403).json({ error: "Account Management department access only" });
+
+    const deptName = deptRows[0].name.toLowerCase();
+    const isAmDept = deptName.includes("account") || deptName === "am" || deptName.startsWith("am ");
+    if (!isAmDept) {
+      return void res.status(403).json({ error: "Account Management department access only" });
+    }
+    return next();
+  } catch {
+    return void res.status(500).json({ error: "Failed to verify department access" });
+  }
 }
 
 // ─── KPI Definitions ─────────────────────────────────────────────────────────
@@ -182,7 +213,7 @@ async function buildAmScorecard(year: number, viewQuarter?: number) {
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
 
-router.get("/am-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.get("/am-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
   try {
     const year    = Number(req.query.year)    || 2026;
     const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
@@ -202,7 +233,7 @@ router.get("/am-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to get AM KPI snapshot" }); }
 });
 
-router.get("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.get("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM am_ops_setup WHERE year = ${year}`);
@@ -210,7 +241,7 @@ router.get("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), 
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
-router.post("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.post("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
   try {
     const { year = 2026, baseline_mrr, total_clients, clients_over_30_days } = req.body as Record<string, unknown>;
     const r = await db.execute(sql`
@@ -227,7 +258,7 @@ router.post("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"),
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
-router.get("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.get("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM am_ops_monthly WHERE year = ${year} ORDER BY month`);
@@ -235,7 +266,7 @@ router.get("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
-router.post("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.post("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
   try {
     const { year = 2026, month, data } = req.body as Record<string, unknown>;
     if (!month) return void res.status(400).json({ message: "month required" });
@@ -250,7 +281,7 @@ router.post("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
-router.get("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.get("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM am_ops_quarterly WHERE year = ${year} ORDER BY quarter`);
@@ -258,7 +289,7 @@ router.get("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
-router.post("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+router.post("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
   try {
     const { year = 2026, quarter, data } = req.body as Record<string, unknown>;
     if (!quarter) return void res.status(400).json({ message: "quarter required" });
