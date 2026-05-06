@@ -65,11 +65,12 @@ router.get("/kpi-tasks", requireAuth, async (req, res) => {
       if (kpiId) conditions.push(eq(kpiTasksTable.kpiId, kpiId));
       tasks = await db.select().from(kpiTasksTable).where(and(...conditions)) as RawTask[];
     } else if (user.role === "MANAGER") {
-      const deptKpis = user.departmentId
-        ? await db.select({ id: objectivesTable.id })
+      if (!user.departmentId) {
+        return void res.status(403).json({ message: "Manager account has no department assigned" });
+      }
+      const deptKpis = await db.select({ id: objectivesTable.id })
             .from(objectivesTable)
-            .where(and(eq(objectivesTable.type, "KPI"), eq(objectivesTable.departmentId, user.departmentId)))
-        : await db.select({ id: objectivesTable.id }).from(objectivesTable).where(eq(objectivesTable.type, "KPI"));
+            .where(and(eq(objectivesTable.type, "KPI"), eq(objectivesTable.departmentId, user.departmentId)));
       const kpiIds = deptKpis.map(k => k.id);
       if (kpiIds.length === 0) return void res.json([]);
       const conditions = [inArray(kpiTasksTable.kpiId, kpiIds)];

@@ -40,9 +40,11 @@ router.get("/objectives", requireAuth, async (req, res) => {
         conditions.push(eq(objectivesTable.assignedUserId, currentUser.id));
       }
     } else if (currentUser.role === "MANAGER") {
-      if (currentUser.departmentId) {
-        conditions.push(eq(objectivesTable.departmentId, currentUser.departmentId));
+      if (!currentUser.departmentId) {
+        res.status(403).json({ message: "Manager account has no department assigned" });
+        return;
       }
+      conditions.push(eq(objectivesTable.departmentId, currentUser.departmentId));
     } else if (departmentId) {
       conditions.push(eq(objectivesTable.departmentId, departmentId));
     }
