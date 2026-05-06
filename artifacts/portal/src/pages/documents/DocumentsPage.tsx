@@ -254,7 +254,7 @@ function SubmitEvidenceModal({ doc, onClose, onSuccess }: {
             onGetUploadParameters={async (file) => {
               const { uploadUrl, objectPath } = await requestUploadUrl(file.name, file.type as string);
               pendingPathRef.current = objectPath;
-              return { method: "PUT" as const, url: uploadUrl };
+              return { method: "PUT" as const, url: uploadUrl, objectPath };
             }}
             onComplete={(result) => {
               const successes = result.successful ?? [];
@@ -532,7 +532,7 @@ export function DocumentsPage() {
             onGetUploadParameters={async (file) => {
               const { uploadUrl, objectPath } = await requestUploadUrl(file.name, file.type as string);
               pendingFormPath.current = objectPath;
-              return { method: "PUT" as const, url: uploadUrl };
+              return { method: "PUT" as const, url: uploadUrl, objectPath };
             }}
             onComplete={(result) => {
               const successes = result.successful ?? [];

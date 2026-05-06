@@ -14,6 +14,11 @@ interface ObjectUploaderProps {
    * Function to get upload parameters for each file.
    * IMPORTANT: This receives the file object - use file.name, file.size, file.type
    * to request per-file presigned URLs from your backend.
+   *
+   * If `objectPath` is included in the returned value, the component will
+   * automatically call the server-side verify endpoint (`storageBasePath +
+   * /uploads/verify`) after each successful upload, enforcing size/content-type
+   * policy before the upload is considered complete.
    */
   onGetUploadParameters: (
     file: UppyFile<Record<string, unknown>, Record<string, unknown>>
@@ -21,10 +26,17 @@ interface ObjectUploaderProps {
     method: "PUT";
     url: string;
     headers?: Record<string, string>;
+    /** objectPath returned by /storage/uploads/request-url. Include to enable post-upload verification. */
+    objectPath?: string;
   }>;
   onComplete?: (
     result: UploadResult<Record<string, unknown>, Record<string, unknown>>
   ) => void;
+  /**
+   * Base path for storage API routes (default: "/api/storage").
+   * Used to call the `/uploads/verify` endpoint after successful uploads.
+   */
+  storageBasePath?: string;
   buttonClassName?: string;
   children: ReactNode;
 }
@@ -40,6 +52,9 @@ interface ObjectUploaderProps {
  *   - File preview
  *   - Upload progress tracking
  *   - Upload status display
+ * - Automatic post-upload verification: if `onGetUploadParameters` returns an
+ *   `objectPath`, the component calls the server-side verify endpoint to enforce
+ *   size/content-type policy before the upload is accepted.
  *
  * The component uses Uppy v5 under the hood to handle all file upload functionality.
  * All file management features are automatically handled by the Uppy dashboard modal.
@@ -51,25 +66,30 @@ interface ObjectUploaderProps {
  * @param props.onGetUploadParameters - Function to get upload parameters for each file.
  *   Receives the UppyFile object with file.name, file.size, file.type properties.
  *   Use these to request per-file presigned URLs from your backend. Returns method,
- *   url, and optional headers for the upload request.
- * @param props.onComplete - Callback function called when upload is complete. Typically
- *   used to make post-upload API calls to update server state and set object ACL
- *   policies.
+ *   url, optional headers, and optional objectPath for post-upload verification.
+ * @param props.onComplete - Callback function called when upload is complete.
+ * @param props.storageBasePath - Base path for storage routes (default: "/api/storage").
  * @param props.buttonClassName - Optional CSS class name for the button
  * @param props.children - Content to be rendered inside the button
  */
 export function ObjectUploader({
   maxNumberOfFiles = 1,
-  maxFileSize = 10485760, // 10MB default
+  maxFileSize = 10485760,
   onGetUploadParameters,
   onComplete,
+  storageBasePath = "/api/storage",
   buttonClassName,
   children,
 }: ObjectUploaderProps) {
   const onCompleteRef = useRef(onComplete);
   const onGetUploadParametersRef = useRef(onGetUploadParameters);
+  const storageBasePathRef = useRef(storageBasePath);
   useEffect(() => { onCompleteRef.current = onComplete; }, [onComplete]);
   useEffect(() => { onGetUploadParametersRef.current = onGetUploadParameters; }, [onGetUploadParameters]);
+  useEffect(() => { storageBasePathRef.current = storageBasePath; }, [storageBasePath]);
+
+  /** Maps Uppy file ID → objectPath for post-upload verification. */
+  const objectPathMapRef = useRef<Map<string, string>>(new Map());
 
   const [showModal, setShowModal] = useState(false);
   const [uppy] = useState(() =>
@@ -82,7 +102,46 @@ export function ObjectUploader({
     })
       .use(AwsS3, {
         shouldUseMultipart: false,
-        getUploadParameters: (file) => onGetUploadParametersRef.current(file),
+        getUploadParameters: async (file) => {
+          const params = await onGetUploadParametersRef.current(file);
+          if (params.objectPath) {
+            objectPathMapRef.current.set(file.id, params.objectPath);
+          }
+          return { method: params.method, url: params.url, headers: params.headers };
+        },
+      })
+      .on("upload-success", async (file, _response) => {
+        if (!file) return;
+        const objectPath = objectPathMapRef.current.get(file.id);
+        if (!objectPath) return;
+        try {
+          const res = await fetch(`${storageBasePathRef.current}/uploads/verify`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({ objectPath }),
+          });
+          if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            const reason = body.error ?? res.statusText;
+            console.error("Upload verification failed:", reason);
+            uppy.setFileState(file.id, {
+              error: `Server rejected upload: ${reason}`,
+              progress: { uploadComplete: false, uploadStarted: true, percentage: 0, bytesUploaded: 0, bytesTotal: file.size },
+            });
+            uppy.emit("upload-error", uppy.getFile(file.id)!, new Error(reason));
+          }
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : "Verification request failed";
+          console.error("Upload verification request failed:", err);
+          uppy.setFileState(file.id, {
+            error: msg,
+            progress: { uploadComplete: false, uploadStarted: true, percentage: 0, bytesUploaded: 0, bytesTotal: file.size },
+          });
+          uppy.emit("upload-error", uppy.getFile(file.id)!, err instanceof Error ? err : new Error(msg));
+        } finally {
+          objectPathMapRef.current.delete(file.id);
+        }
       })
       .on("complete", (result) => {
         onCompleteRef.current?.(result);

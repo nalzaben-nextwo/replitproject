@@ -100,6 +100,23 @@ export function useUpload(options: UseUploadOptions = {}) {
     []
   );
 
+  const verifyUpload = useCallback(
+    async (objectPath: string): Promise<void> => {
+      const response = await fetch(`${basePath}/uploads/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ objectPath }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || "Server rejected the uploaded file");
+      }
+    },
+    [basePath]
+  );
+
   const uploadFile = useCallback(
     async (file: File): Promise<UploadResponse | null> => {
       setIsUploading(true);
@@ -113,6 +130,9 @@ export function useUpload(options: UseUploadOptions = {}) {
         setProgress(30);
         await uploadToPresignedUrl(file, uploadResponse.uploadURL);
 
+        setProgress(70);
+        await verifyUpload(uploadResponse.objectPath);
+
         setProgress(100);
         options.onSuccess?.(uploadResponse);
         return uploadResponse;
@@ -125,7 +145,7 @@ export function useUpload(options: UseUploadOptions = {}) {
         setIsUploading(false);
       }
     },
-    [requestUploadUrl, uploadToPresignedUrl, options]
+    [requestUploadUrl, uploadToPresignedUrl, verifyUpload, options]
   );
 
   const getUploadParameters = useCallback(

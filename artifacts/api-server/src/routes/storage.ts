@@ -7,11 +7,77 @@ import {
 import { ObjectStorageService, ObjectNotFoundError } from "../lib/objectStorage";
 import { requireAuth } from "../middlewares/auth";
 import { db, objectUploadGrantsTable } from "@workspace/db";
-import { sql, eq } from "drizzle-orm";
+import { sql, eq, count, isNull, and, lt } from "drizzle-orm";
 import "../types";
 
 const router: IRouter = Router();
 const objectStorageService = new ObjectStorageService();
+
+/** Maximum declared file size we will accept for a presigned upload (10 MB). */
+const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Allowlist of MIME types that may be uploaded through the presigned URL flow.
+ * Anything not on this list is rejected before a signed URL is issued.
+ */
+const ALLOWED_CONTENT_TYPES = new Set([
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "application/msword",
+  "text/plain",
+  "text/csv",
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+]);
+
+/** Maximum number of upload grants a single user may hold in total. */
+const MAX_GRANTS_PER_USER = 100;
+
+/**
+ * Unverified grants older than this window are treated as abandoned.
+ * Matches the signed URL TTL (900 s) plus a grace period for slow clients.
+ */
+const UNVERIFIED_GRANT_TTL_MS = 30 * 60 * 1000;
+
+/**
+ * Purge grants that are older than UNVERIFIED_GRANT_TTL_MS and have never
+ * been verified. For each stale grant, attempt to delete the underlying
+ * storage object before removing the DB row. Fire-and-forget — errors are
+ * logged but do not block the caller.
+ */
+async function purgeStaleUnverifiedGrants(): Promise<void> {
+  try {
+    const cutoff = new Date(Date.now() - UNVERIFIED_GRANT_TTL_MS);
+    const stale = await db
+      .select()
+      .from(objectUploadGrantsTable)
+      .where(
+        and(
+          isNull(objectUploadGrantsTable.verifiedAt),
+          lt(objectUploadGrantsTable.createdAt, cutoff)
+        )
+      )
+      .limit(20);
+
+    for (const grant of stale) {
+      try {
+        const objectFile = await objectStorageService.getObjectEntityFile(grant.objectPath);
+        await objectFile.delete();
+      } catch {
+        // Object may already be gone — still revoke the grant.
+      }
+      await db
+        .delete(objectUploadGrantsTable)
+        .where(eq(objectUploadGrantsTable.objectPath, grant.objectPath));
+    }
+  } catch (err) {
+    console.error("Error purging stale unverified grants:", err);
+  }
+}
 
 /**
  * POST /storage/uploads/request-url
@@ -19,6 +85,11 @@ const objectStorageService = new ObjectStorageService();
  * Request a presigned URL for file upload.
  * The client sends JSON metadata (name, size, contentType) — NOT the file.
  * Then uploads the file directly to the returned presigned URL.
+ *
+ * Enforces:
+ *  - Declared file size ≤ MAX_UPLOAD_SIZE_BYTES
+ *  - contentType must be in the ALLOWED_CONTENT_TYPES allowlist
+ *  - Per-user grant count ≤ MAX_GRANTS_PER_USER
  *
  * Side effect: records (objectPath, userId, departmentId) in object_upload_grants
  * so that the download route can verify ownership without trusting client-controlled
@@ -31,9 +102,42 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
     return;
   }
 
+  const { name, size, contentType } = parsed.data;
+
+  if (size > MAX_UPLOAD_SIZE_BYTES) {
+    res.status(413).json({
+      error: `File too large. Maximum allowed size is ${MAX_UPLOAD_SIZE_BYTES / (1024 * 1024)} MB.`,
+    });
+    return;
+  }
+
+  const normalizedType = contentType.toLowerCase().split(";")[0].trim();
+  if (!ALLOWED_CONTENT_TYPES.has(normalizedType)) {
+    res.status(415).json({
+      error: `Unsupported file type: ${normalizedType}. Only document, spreadsheet, and common image formats are accepted.`,
+    });
+    return;
+  }
+
   try {
-    const { name, size, contentType } = parsed.data;
     const currentUser = req.user!;
+
+    // Piggyback: purge stale unverified uploads from all users (fire-and-forget).
+    purgeStaleUnverifiedGrants().catch((e) =>
+      console.error("Background purge error:", e)
+    );
+
+    const [{ grantCount }] = await db
+      .select({ grantCount: count() })
+      .from(objectUploadGrantsTable)
+      .where(eq(objectUploadGrantsTable.userId, currentUser.id));
+
+    if (grantCount >= MAX_GRANTS_PER_USER) {
+      res.status(429).json({
+        error: "Upload quota exceeded. Please contact an administrator.",
+      });
+      return;
+    }
 
     const uploadURL = await objectStorageService.getObjectEntityUploadURL();
     const objectPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
@@ -56,6 +160,96 @@ router.post("/storage/uploads/request-url", requireAuth, async (req: Request, re
   } catch (error) {
     console.error("Error generating upload URL:", error);
     res.status(500).json({ error: "Failed to generate upload URL" });
+  }
+});
+
+/**
+ * POST /storage/uploads/verify
+ *
+ * Server-side post-upload verification. Must be called after the client has
+ * PUT the file to the presigned URL.
+ *
+ * The server fetches the actual object metadata from GCS (real size and
+ * content-type), compares them against hard limits, and:
+ *  - Deletes the object AND its grant if either limit is violated.
+ *  - Returns 422 with a descriptive error for non-compliant objects.
+ *  - Returns 200 with actual metadata for compliant objects.
+ *
+ * Because compliance is also re-checked at download time, skipping this
+ * endpoint does not help an attacker — any non-compliant object will be
+ * detected and deleted on first download attempt.
+ */
+router.post("/storage/uploads/verify", requireAuth, async (req: Request, res: Response) => {
+  const { objectPath } = req.body as { objectPath?: string };
+  if (!objectPath || typeof objectPath !== "string") {
+    res.status(400).json({ error: "objectPath is required" });
+    return;
+  }
+
+  const currentUser = req.user!;
+
+  try {
+    const [grant] = await db
+      .select()
+      .from(objectUploadGrantsTable)
+      .where(eq(objectUploadGrantsTable.objectPath, objectPath))
+      .limit(1);
+
+    if (!grant) {
+      res.status(404).json({ error: "No upload grant found for this object path" });
+      return;
+    }
+
+    if (grant.userId !== currentUser.id && currentUser.role !== "SUPER_ADMIN") {
+      res.status(403).json({ error: "Forbidden" });
+      return;
+    }
+
+    let objectFile: import("@google-cloud/storage").File;
+    try {
+      objectFile = await objectStorageService.getObjectEntityFile(objectPath);
+    } catch {
+      res.status(404).json({ error: "Object not found in storage" });
+      return;
+    }
+
+    const [metadata] = await objectFile.getMetadata();
+    const actualSize = Number(metadata.size ?? 0);
+    const actualContentType = ((metadata.contentType as string) || "application/octet-stream")
+      .toLowerCase()
+      .split(";")[0]
+      .trim();
+
+    const sizeViolation = actualSize > MAX_UPLOAD_SIZE_BYTES;
+    const typeViolation = !ALLOWED_CONTENT_TYPES.has(actualContentType);
+
+    if (sizeViolation || typeViolation) {
+      try {
+        await objectFile.delete();
+      } catch (delErr) {
+        console.error("Failed to delete non-compliant object:", delErr);
+      }
+      await db
+        .delete(objectUploadGrantsTable)
+        .where(eq(objectUploadGrantsTable.objectPath, objectPath));
+
+      const reason = sizeViolation
+        ? `File size (${actualSize} bytes) exceeds the ${MAX_UPLOAD_SIZE_BYTES / (1024 * 1024)} MB limit.`
+        : `Content type "${actualContentType}" is not permitted.`;
+      res.status(422).json({ error: `Upload rejected: ${reason}` });
+      return;
+    }
+
+    // Mark grant as verified so it is not pruned by the TTL cleanup.
+    await db
+      .update(objectUploadGrantsTable)
+      .set({ verifiedAt: new Date() })
+      .where(eq(objectUploadGrantsTable.objectPath, objectPath));
+
+    res.json({ ok: true, size: actualSize, contentType: actualContentType });
+  } catch (error) {
+    console.error("Error verifying upload:", error);
+    res.status(500).json({ error: "Failed to verify upload" });
   }
 });
 
@@ -181,6 +375,30 @@ router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Resp
     }
 
     const objectFile = await objectStorageService.getObjectEntityFile(objectPath);
+
+    // Enforce size/type compliance at serve time so that objects bypassing the
+    // verify endpoint cannot be downloaded. Non-compliant objects are deleted
+    // eagerly, which also revokes the grant.
+    const [objectMeta] = await objectFile.getMetadata();
+    const actualSize = Number(objectMeta.size ?? 0);
+    const actualContentType = ((objectMeta.contentType as string) || "application/octet-stream")
+      .toLowerCase()
+      .split(";")[0]
+      .trim();
+
+    if (actualSize > MAX_UPLOAD_SIZE_BYTES || !ALLOWED_CONTENT_TYPES.has(actualContentType)) {
+      try {
+        await objectFile.delete();
+      } catch (delErr) {
+        console.error("Failed to delete non-compliant object during download:", delErr);
+      }
+      await db
+        .delete(objectUploadGrantsTable)
+        .where(eq(objectUploadGrantsTable.objectPath, objectPath));
+      res.status(403).json({ error: "Object does not meet upload policy and has been removed." });
+      return;
+    }
+
     const response = await objectStorageService.downloadObject(objectFile);
 
     res.status(response.status);

@@ -337,6 +337,14 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // verified_at — set by POST /storage/uploads/verify after compliance check passes.
+  // NULL = unverified (pending or abandoned). Unverified grants older than the TTL
+  // window are purged by purgeStaleUnverifiedGrants() in the storage route.
+  await db.execute(sql`
+    ALTER TABLE object_upload_grants
+      ADD COLUMN IF NOT EXISTS verified_at TIMESTAMPTZ
+  `);
+
   // Backfill grants for file_url values that existed before this table was introduced.
   // Attributes each existing object to its document author (or completion submitter) and
   // the document's department so that historical attachments remain accessible.

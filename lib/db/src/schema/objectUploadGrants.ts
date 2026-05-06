@@ -7,6 +7,7 @@ export const objectUploadGrantsTable = pgTable("object_upload_grants", {
   userId: integer("user_id").notNull().references(() => usersTable.id),
   departmentId: integer("department_id"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+  verifiedAt: timestamp("verified_at"),
 });
 
 export type ObjectUploadGrant = typeof objectUploadGrantsTable.$inferSelect;

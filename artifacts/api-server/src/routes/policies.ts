@@ -476,7 +476,7 @@ Required JSON shape (omit any key that has no relevant content in the document):
 }
 
 // ─── POST /policies/import — extract + AI-parse uploaded file ──────────────────
-router.post("/policies/import", requireAuth, upload.single("file"), async (req, res) => {
+router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN"), upload.single("file"), async (req, res) => {
   try {
     const file = req.file;
     if (!file) return void res.status(400).json({ message: "No file uploaded" });

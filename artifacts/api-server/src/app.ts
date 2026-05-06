@@ -93,6 +93,36 @@ const aiRateLimit = rateLimit({
 
 app.use("/api/openai", aiRateLimit);
 
+const policyImportRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const userId = req.session.userId;
+    return userId !== undefined ? `user:${userId}` : "unauthenticated";
+  },
+  validate: { xForwardedForHeader: false },
+  message: { message: "Policy import limit reached. Please wait before importing more files." },
+});
+
+app.use("/api/policies/import", policyImportRateLimit);
+
+const storageUploadRateLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 50,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const userId = req.session.userId;
+    return userId !== undefined ? `user:${userId}` : "unauthenticated";
+  },
+  validate: { xForwardedForHeader: false },
+  message: { message: "Upload limit reached. Please wait before requesting more upload URLs." },
+});
+
+app.use("/api/storage/uploads/request-url", storageUploadRateLimit);
+
 app.use("/api", enforceOrigin);
 app.use("/api", router);
 
