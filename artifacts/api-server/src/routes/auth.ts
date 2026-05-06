@@ -1,5 +1,5 @@
 import { Router, type IRouter, type Request } from "express";
-import { db, usersTable, otpCodesTable, type User } from "@workspace/db";
+import { db, usersTable, otpCodesTable, departmentsTable, type User } from "@workspace/db";
 import { RegisterBody, VerifyOtpBody, LoginBody } from "@workspace/api-zod";
 import { eq } from "drizzle-orm";
 import crypto from "crypto";
@@ -154,6 +154,12 @@ router.post("/auth/verify-otp", async (req, res) => {
   }
 });
 
+async function getDepartmentName(departmentId: number | null | undefined): Promise<string | null> {
+  if (!departmentId) return null;
+  const [dept] = await db.select({ name: departmentsTable.name }).from(departmentsTable).where(eq(departmentsTable.id, departmentId)).limit(1);
+  return dept?.name ?? null;
+}
+
 router.post("/auth/login", async (req, res) => {
   try {
     const origin = req.headers.origin as string | undefined;
@@ -203,7 +209,8 @@ router.post("/auth/login", async (req, res) => {
       ipAddress: getIp(req),
     });
 
-    res.json({ user: formatUser(user) });
+    const departmentName = await getDepartmentName(user.departmentId);
+    res.json({ user: { ...formatUser(user), departmentName } });
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Login failed";
     res.status(401).json({ message });
@@ -238,7 +245,8 @@ router.get("/auth/session", async (req, res) => {
     return;
   }
 
-  res.json({ user: formatUser(user) });
+  const departmentName = await getDepartmentName(user.departmentId);
+  res.json({ user: { ...formatUser(user), departmentName } });
 });
 
 export default router;

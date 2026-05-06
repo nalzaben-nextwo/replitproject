@@ -39,6 +39,12 @@ interface KpiSection {
   /** If set, the parent row itself is also a navigation link */
   href?: string;
   items: NavSubItem[];
+  /**
+   * Keywords matched (case-insensitive) against the logged-in user's
+   * department name to determine visibility for MANAGER / EMPLOYEE roles.
+   * SUPER_ADMIN always sees every section regardless.
+   */
+  deptKeywords?: string[];
 }
 
 interface FlatNavItem {
@@ -60,6 +66,7 @@ const KPI_SECTIONS: KpiSection[] = [
     accentColor: "#818cf8",
     role: null,
     href: "/",
+    deptKeywords: ["hr"],
     items: [
       { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis", role: null },
     ],
@@ -70,6 +77,7 @@ const KPI_SECTIONS: KpiSection[] = [
     accentColor: "#34d399",
     role: null,
     href: "/am-kpis",
+    deptKeywords: ["am", "account"],
     items: [
       { label: "My AM KPIs", emoji: "🎯", href: "/my-am-kpis", role: null },
     ],
@@ -275,6 +283,28 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
   const isAdmin = user.role === "SUPER_ADMIN";
   const canManage = isAdmin || user.role === "MANAGER";
+  const isEmployee = user.role === "EMPLOYEE";
+
+  // Department name for role-based KPI section filtering (comes from session)
+  const deptName = ((user as unknown as { departmentName?: string | null }).departmentName ?? "").toLowerCase();
+
+  /**
+   * Compute which KPI sections to show and how:
+   * - SUPER_ADMIN  → all sections, parent nav enabled
+   * - MANAGER      → only sections whose deptKeywords match their dept, parent nav enabled
+   * - EMPLOYEE     → only matching section(s), but parent href removed (no dashboard link shown)
+   */
+  const visibleKpiSections: KpiSection[] = KPI_SECTIONS
+    .filter(section => {
+      if (isAdmin) return true; // SUPER_ADMIN sees everything
+      if (!section.deptKeywords || section.deptKeywords.length === 0) return true;
+      return section.deptKeywords.some(kw => deptName.includes(kw));
+    })
+    .map(section => {
+      // Employees see the section label + My KPIs submenu, but no parent dashboard navigation
+      if (isEmployee) return { ...section, href: undefined };
+      return section;
+    });
 
   // Auto-open KPI sections if the current route belongs to one (/ = HR Dashboard = HR KPIs parent)
   const kpiRoutes = ["/", "/hr-kpis", "/my-kpis", "/am-kpis", "/my-am-kpis"];
@@ -329,18 +359,20 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <FlatNavLink key={item.href} item={item} isAdmin={isAdmin} canManage={canManage} />
           ))}
 
-          {/* Departments — KPI sections */}
-          <NavSection label="Departments">
-            {KPI_SECTIONS.map(section => (
-              <KpiNavSection
-                key={section.label}
-                section={section}
-                isAdmin={isAdmin}
-                canManage={canManage}
-                defaultOpen={onKpiRoute}
-              />
-            ))}
-          </NavSection>
+          {/* Departments — KPI sections (role + dept filtered) */}
+          {visibleKpiSections.length > 0 && (
+            <NavSection label="Departments">
+              {visibleKpiSections.map(section => (
+                <KpiNavSection
+                  key={section.label}
+                  section={section}
+                  isAdmin={isAdmin}
+                  canManage={canManage}
+                  defaultOpen={onKpiRoute}
+                />
+              ))}
+            </NavSection>
+          )}
 
           {/* Resources */}
           <NavSection label="Resources">
