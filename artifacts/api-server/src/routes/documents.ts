@@ -181,12 +181,14 @@ router.post("/documents", requireAuth, async (req, res) => {
 router.get("/documents/my-completions", requireAuth, async (req, res) => {
   try {
     const userId = req.user!.id;
+    const departmentId = req.user!.departmentId;
     const rows = await db.execute(sql`
       SELECT pc.id, pc.document_id, pc.status, pc.file_url, pc.file_name, pc.created_at,
              d.title AS doc_title, d.type AS doc_type
       FROM policy_completions pc
       JOIN documents d ON d.id = pc.document_id
       WHERE pc.user_id = ${userId}
+        AND d.department_id = ${departmentId}
       ORDER BY pc.created_at DESC
     `);
     res.json(rows.rows);
@@ -351,6 +353,13 @@ router.post("/documents/:id/submit-completion", requireAuth, async (req, res) =>
         res.status(403).json({ message: "Insufficient permissions" });
         return;
       }
+    }
+
+    // Only APPROVED documents may receive completion submissions.
+    // Submitting against a DRAFT would reveal unpublished document metadata.
+    if (doc.status !== "APPROVED") {
+      res.status(403).json({ message: "Completions can only be submitted for approved documents" });
+      return;
     }
 
     // Validate that the attached file was legitimately uploaded by this user / their department.
