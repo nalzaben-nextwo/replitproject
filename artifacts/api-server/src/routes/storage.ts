@@ -342,14 +342,16 @@ router.get("/storage/objects/*path", requireAuth, async (req: Request, res: Resp
         return;
       }
 
-      // Allow the original uploader, or any user sharing the uploader's department.
-      const isOwner = grant.userId === currentUser.id;
+      // Allow access only when the user's *current* department matches the grant's
+      // department. Uploader identity alone is intentionally not sufficient — a user
+      // transferred to a different department must not retain access to files that
+      // belong to their prior department.
       const sameDept =
         grant.departmentId !== null &&
         currentUser.departmentId !== null &&
         grant.departmentId === currentUser.departmentId;
 
-      if (!isOwner && !sameDept) {
+      if (!sameDept) {
         // Fallback: if the grant has no department (e.g. uploaded by SUPER_ADMIN),
         // check whether the object is referenced by a document or completion that
         // belongs to the caller's department.

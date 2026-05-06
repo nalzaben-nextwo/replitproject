@@ -3,6 +3,7 @@ import {
   db, usersTable, type User, AVAILABLE_AVATARS, AVAILABLE_SKINS, AVAILABLE_TITLES,
   otpCodesTable, objectivesTable, conversations as conversationsTable,
   feedPostsTable, documentsTable, recognitionsTable, transactionsTable, kpiTasksTable,
+  objectUploadGrantsTable,
 } from "@workspace/db";
 import { eq, or } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
@@ -263,8 +264,25 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
       updateData.passwordHash = hashPassword(password);
     }
 
+    // Fetch current state before applying the update so we can detect a department change.
+    const [beforeUpdate] = await db.select({ departmentId: usersTable.departmentId }).from(usersTable).where(eq(usersTable.id, id)).limit(1);
+
     const [updated] = await db.update(usersTable).set(updateData).where(eq(usersTable.id, id)).returning();
     if (!updated) { res.status(404).json({ message: "User not found" }); return; }
+
+    // When a user is transferred to a different department, revoke all of their
+    // existing upload grants. Those grants record the old department and would
+    // otherwise allow the transferred user to keep downloading or reusing files
+    // that belong to their prior department.
+    if (
+      departmentId !== undefined &&
+      beforeUpdate &&
+      beforeUpdate.departmentId !== departmentId
+    ) {
+      await db
+        .delete(objectUploadGrantsTable)
+        .where(eq(objectUploadGrantsTable.userId, id));
+    }
 
     res.json(formatUser(updated));
   } catch (error: unknown) {

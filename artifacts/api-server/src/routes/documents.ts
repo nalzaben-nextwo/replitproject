@@ -29,7 +29,9 @@ async function isAuthorizedFileRef(
     .limit(1);
   if (!grant) return false; // no grant record — not issued by us
   if (role === "SUPER_ADMIN") return true;
-  if (grant.userId === userId) return true;
+  // Authorization is based on the user's *current* department, not uploader identity.
+  // This ensures that a user transferred to a new department cannot reuse files that
+  // belong to their prior department in new documents or completion submissions.
   if (
     grant.departmentId !== null &&
     departmentId !== null &&
