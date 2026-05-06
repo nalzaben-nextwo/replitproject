@@ -479,6 +479,15 @@ export async function runMigrations(): Promise<void> {
     WHERE embedding IS NOT NULL
   `);
 
+  // === Canonical departments seed ===
+  // Ensures core departments (e.g. Account Management) exist so dept-scoped
+  // policies, users and KPIs can be attached. Idempotent via UNIQUE(name).
+  await db.execute(sql`
+    INSERT INTO departments (name, description) VALUES
+      ('Account Management', 'Account Management department')
+    ON CONFLICT (name) DO NOTHING;
+  `);
+
   // ── Department policy stubs ───────────────────────────────────────────────
   // Ensures every department has at least one draft policy so staff immediately
   // see structure when they open the Policies tab.
