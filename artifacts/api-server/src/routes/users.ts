@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import {
-  db, usersTable, type User, AVAILABLE_AVATARS, AVAILABLE_SKINS, AVAILABLE_TITLES,
+  db, pool, usersTable, type User, AVAILABLE_AVATARS, AVAILABLE_SKINS, AVAILABLE_TITLES,
   otpCodesTable, objectivesTable, conversations as conversationsTable,
   feedPostsTable, documentsTable, recognitionsTable, transactionsTable, kpiTasksTable,
   objectUploadGrantsTable,
@@ -260,7 +260,8 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     }
 
     // Password reset
-    if (password && password.length >= 6) {
+    const isPasswordReset = password && password.length >= 6;
+    if (isPasswordReset) {
       updateData.passwordHash = hashPassword(password);
     }
 
@@ -269,6 +270,15 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
 
     const [updated] = await db.update(usersTable).set(updateData).where(eq(usersTable.id, id)).returning();
     if (!updated) { res.status(404).json({ message: "User not found" }); return; }
+
+    // Password reset: revoke all active sessions for the affected user so that
+    // any stolen session cookie becomes immediately invalid.
+    if (isPasswordReset) {
+      await pool.query(
+        "DELETE FROM user_sessions WHERE sess->>'userId' = $1::text",
+        [String(id)]
+      );
+    }
 
     // When a user is transferred to a different department, revoke all of their
     // existing upload grants. Those grants record the old department and would

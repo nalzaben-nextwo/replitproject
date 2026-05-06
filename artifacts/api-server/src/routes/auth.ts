@@ -200,6 +200,13 @@ router.post("/auth/login", async (req, res) => {
       return;
     }
 
+    await new Promise<void>((resolve, reject) => {
+      req.session.regenerate((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+
     req.session.userId = user.id;
 
     logActivity({
