@@ -1141,7 +1141,7 @@ export function PoliciesPage() {
       {/* Department chips — admin: fixed short-label chips; non-admin: their dept locked */}
       {!loading && (isAdmin ? (
         <div className="flex items-center gap-1.5 flex-wrap">
-          {DEPT_CHIPS.map(({ label, value }) => (
+          {[{ label: "All", value: "all" }, ...allDepartments.map(d => ({ label: d.name, value: d.name }))].map(({ label, value }) => (
             <button key={value} onClick={() => {
               setFilterDept(value);
               const first = value === "all"
