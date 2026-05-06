@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth-context";
 import { Loader2, TrendingUp, Building2, AlertTriangle, CheckCircle, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AMKpiImportModal } from "./AMKpiImportModal";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -143,6 +144,9 @@ export function AMDashboardHome() {
   const [year, setYear]       = useState(now.getFullYear());
   const [quarter, setQuarter] = useState(currentQ);
 
+  const [showImport, setShowImport] = useState(false);
+  const queryClient = useQueryClient();
+
   const { data, isLoading } = useQuery<KpiSnapshot>({
     queryKey: ["am-kpi-snapshot", year, quarter],
     queryFn: async () => {
@@ -200,7 +204,7 @@ export function AMDashboardHome() {
               Q{q}
             </button>
           ))}
-          <button className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
+          <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
             ✏️ Edit KPIs
           </button>
         </div>
@@ -269,7 +273,7 @@ export function AMDashboardHome() {
               <p className="text-xs text-muted-foreground mt-1">
                 Enter the {["January–March", "April–June", "July–September", "October–December"][quarter - 1]} monthly data to calculate Q{quarter} scores.
               </p>
-              <button className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
+              <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
                 Enter Monthly Data →
               </button>
             </div>
@@ -297,7 +301,7 @@ export function AMDashboardHome() {
       <div className="roblox-card overflow-hidden">
         <div className="px-5 py-3 border-b border-border bg-white/[0.02] flex items-center justify-between">
           <span className="font-black text-sm text-foreground">AM KPI Framework — Weights & Targets</span>
-          <button className="text-xs font-bold hover:underline" style={{ color: AM_COLOR }}>Enter Data →</button>
+          <button onClick={() => setShowImport(true)} className="text-xs font-bold hover:underline" style={{ color: AM_COLOR }}>Enter Data →</button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -332,6 +336,18 @@ export function AMDashboardHome() {
           </table>
         </div>
       </div>
+
+      {showImport && (
+        <AMKpiImportModal
+          year={year}
+          quarter={quarter}
+          onClose={() => setShowImport(false)}
+          onSaved={() => {
+            setShowImport(false);
+            queryClient.invalidateQueries({ queryKey: ["am-kpi-snapshot"] });
+          }}
+        />
+      )}
     </div>
   );
 }

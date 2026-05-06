@@ -68,7 +68,8 @@ const KPI_SECTIONS: KpiSection[] = [
     href: "/",
     deptKeywords: ["hr"],
     items: [
-      { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis", role: null },
+      { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis",   role: null },
+      { label: "Policies",   emoji: "📋", href: "/policies",  role: null },
     ],
   },
   {
@@ -80,6 +81,7 @@ const KPI_SECTIONS: KpiSection[] = [
     deptKeywords: ["am", "account"],
     items: [
       { label: "My AM KPIs", emoji: "🎯", href: "/my-am-kpis", role: null },
+      { label: "Policies",   emoji: "📋", href: "/policies",   role: null },
     ],
   },
 ];
