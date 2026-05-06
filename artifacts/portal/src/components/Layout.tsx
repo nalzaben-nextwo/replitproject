@@ -36,6 +36,8 @@ interface KpiSection {
   accentColor: string;
   /** Role required to see this parent row at all (null = everyone) */
   role: NavRole;
+  /** If set, the parent row itself is also a navigation link */
+  href?: string;
   items: NavSubItem[];
 }
 
@@ -48,9 +50,7 @@ interface FlatNavItem {
 }
 
 // ─── Top ──────────────────────────────────────────────────────────────────────
-const TOP_NAV: FlatNavItem[] = [
-  { label: "Dashboard", emoji: "🏠", href: "/", role: null },
-];
+const TOP_NAV: FlatNavItem[] = [];
 
 // ─── Departments (expandable KPI groups) ──────────────────────────────────────
 const KPI_SECTIONS: KpiSection[] = [
@@ -59,8 +59,9 @@ const KPI_SECTIONS: KpiSection[] = [
     icon: "📊",
     accentColor: "#818cf8",
     role: null,
+    href: "/",                          // parent row links to the HR Dashboard
     items: [
-      { label: "HR KPIs",    emoji: "📊", href: "/hr-kpis", role: "manage" },
+      { label: "Team KPIs",  emoji: "📊", href: "/hr-kpis", role: "manage" },
       { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis", role: null },
     ],
   },
@@ -162,31 +163,59 @@ function KpiNavSection({
 
   if (visibleItems.length === 0) return null;
 
-  const anyActive = visibleItems.some(item =>
+  // Also consider the parent href itself as "active" (e.g. / = HR Dashboard)
+  const parentActive = section.href
+    ? (location === section.href)
+    : false;
+
+  const anyActive = parentActive || visibleItems.some(item =>
     location === item.href || (item.href !== "/" && location.startsWith(item.href))
+  );
+
+  const rowBase = cn(
+    "flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150",
+    anyActive
+      ? "text-foreground"
+      : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
   );
 
   return (
     <div>
-      <button
-        onClick={() => setOpen(o => !o)}
-        className={cn(
-          "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150",
-          anyActive
-            ? "text-foreground"
-            : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
-        )}
-      >
-        <span className="text-base w-5 text-center">{section.icon}</span>
-        <span className="flex-1 text-left">{section.label}</span>
-        {anyActive && !open && (
-          <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: section.accentColor }} />
-        )}
-        {open
-          ? <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-          : <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
-        }
-      </button>
+      {section.href ? (
+        // Parent row: label area navigates, chevron area toggles
+        <div className={cn(rowBase, "w-full cursor-pointer")}>
+          <Link href={section.href} className="flex items-center gap-2.5 flex-1 min-w-0"
+            onClick={() => setOpen(true)}>
+            <span className="text-base w-5 text-center shrink-0">{section.icon}</span>
+            <span className="flex-1 truncate">{section.label}</span>
+            {parentActive && (
+              <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: section.accentColor }} />
+            )}
+          </Link>
+          <span onClick={e => { e.preventDefault(); setOpen(o => !o); }} className="shrink-0 p-0.5 -mr-0.5 rounded hover:bg-white/10 transition-colors cursor-pointer">
+            {open
+              ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+              : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
+            }
+          </span>
+        </div>
+      ) : (
+        // Parent row: whole row just toggles
+        <button
+          onClick={() => setOpen(o => !o)}
+          className={cn(rowBase, "w-full")}
+        >
+          <span className="text-base w-5 text-center">{section.icon}</span>
+          <span className="flex-1 text-left">{section.label}</span>
+          {anyActive && !open && (
+            <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: section.accentColor }} />
+          )}
+          {open
+            ? <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+            : <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+          }
+        </button>
+      )}
 
       {open && (
         <div className="ml-4 pl-3 border-l border-border/60 mt-0.5 mb-1 space-y-0.5">
@@ -251,9 +280,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isAdmin = user.role === "SUPER_ADMIN";
   const canManage = isAdmin || user.role === "MANAGER";
 
-  // Auto-open KPI sections if the current route belongs to one
-  const kpiRoutes = ["/hr-kpis", "/my-kpis", "/am-kpis", "/my-am-kpis"];
-  const onKpiRoute = kpiRoutes.some(r => location === r || location.startsWith(r));
+  // Auto-open KPI sections if the current route belongs to one (/ = HR Dashboard = HR KPIs parent)
+  const kpiRoutes = ["/", "/hr-kpis", "/my-kpis", "/am-kpis", "/my-am-kpis"];
+  const onKpiRoute = kpiRoutes.some(r => location === r || (r !== "/" && location.startsWith(r)));
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-background">
