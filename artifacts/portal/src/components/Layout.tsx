@@ -68,8 +68,8 @@ const KPI_SECTIONS: KpiSection[] = [
     href: "/",
     deptKeywords: ["hr"],
     items: [
-      { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis",   role: null },
-      { label: "Policies",   emoji: "📋", href: "/policies",  role: null },
+      { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis",                        role: null },
+      { label: "Policies",   emoji: "📋", href: "/policies?dept=HR",               role: null },
     ],
   },
   {
@@ -80,8 +80,8 @@ const KPI_SECTIONS: KpiSection[] = [
     href: "/am-kpis",
     deptKeywords: ["am", "account"],
     items: [
-      { label: "My AM KPIs", emoji: "🎯", href: "/my-am-kpis", role: null },
-      { label: "Policies",   emoji: "📋", href: "/policies",   role: null },
+      { label: "My AM KPIs", emoji: "🎯", href: "/my-am-kpis",                            role: null },
+      { label: "Policies",   emoji: "📋", href: "/policies?dept=Account+Management",      role: null },
     ],
   },
 ];
@@ -174,9 +174,11 @@ function KpiNavSection({
     ? (location === section.href)
     : false;
 
-  const anyActive = parentActive || visibleItems.some(item =>
-    location === item.href || (item.href !== "/" && location.startsWith(item.href))
-  );
+  // Strip query params before comparing — items may have ?dept=… suffixes
+  const anyActive = parentActive || visibleItems.some(item => {
+    const itemPath = item.href.split("?")[0];
+    return location === itemPath || (itemPath !== "/" && location.startsWith(itemPath));
+  });
 
   const rowBase = cn(
     "flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150",
@@ -226,7 +228,8 @@ function KpiNavSection({
       {open && (
         <div className="ml-4 pl-3 border-l border-border/60 mt-0.5 mb-1 space-y-0.5">
           {visibleItems.map(item => {
-            const isActive = location === item.href || (item.href !== "/" && location.startsWith(item.href));
+            const itemPath = item.href.split("?")[0];
+            const isActive = location === itemPath || (itemPath !== "/" && location.startsWith(itemPath));
             return (
               <Link key={`${section.label}-${item.href}`} href={item.href}>
                 <div className={cn(

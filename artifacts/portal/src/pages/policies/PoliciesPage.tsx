@@ -961,7 +961,12 @@ export function PoliciesPage() {
   } | null>(null);
   const [importInitial,   setImportInitial]  = useState<Partial<Policy> | null>(null);
   const [filterStatus,    setFilterStatus]   = useState<string>("all");
-  const [filterDept,      setFilterDept]     = useState<string>("all");
+  const [filterDept,      setFilterDept]     = useState<string>(() => {
+    // Read ?dept= from URL on initial render so sidebar dept links auto-filter
+    const params = new URLSearchParams(window.location.search);
+    const d = params.get("dept");
+    return d ? decodeURIComponent(d) : "all";
+  });
   const [collapsedDepts,  setCollapsedDepts] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
 
