@@ -357,15 +357,45 @@ router.post("/documents/:id/submit-completion", requireAuth, async (req, res) =>
       return;
     }
 
-    // Upsert — employee can re-submit if previously rejected
-    await db.execute(sql`
+    // Guard: only allow submission if no existing record, or existing record is REJECTED.
+    // PENDING and APPROVED records must not be overwritten by the submitting employee.
+    const existingRows = await db.execute(sql`
+      SELECT status FROM policy_completions
+      WHERE document_id = ${docId} AND user_id = ${userId}
+      LIMIT 1
+    `);
+    const existingRecord = existingRows.rows[0] as { status: string } | undefined;
+    if (existingRecord) {
+      if (existingRecord.status === "APPROVED") {
+        res.status(409).json({ message: "This submission has already been approved and cannot be changed" });
+        return;
+      }
+      if (existingRecord.status === "PENDING") {
+        res.status(409).json({ message: "A submission is already pending review for this document" });
+        return;
+      }
+    }
+
+    // Upsert — only allowed for a new record or a previously rejected one.
+    // The WHERE clause on the conflict target is the atomic guard: if a concurrent request
+    // has already advanced the row to PENDING or APPROVED, the conflict predicate will not
+    // match and rowCount will be 0, which we detect and surface as a 409.
+    const upsertResult = await db.execute(sql`
       INSERT INTO policy_completions (document_id, user_id, file_url, file_name, notes, status, created_at)
       VALUES (${docId}, ${userId}, ${file_url ?? null}, ${file_name ?? null}, ${notes ?? null}, 'PENDING', NOW())
       ON CONFLICT (document_id, user_id)
       DO UPDATE SET file_url = EXCLUDED.file_url, file_name = EXCLUDED.file_name,
                     notes = EXCLUDED.notes, status = 'PENDING', reviewed_by = NULL,
                     reviewed_at = NULL, created_at = NOW()
+      WHERE policy_completions.status = 'REJECTED'
     `);
+
+    // rowCount of 0 means the conflict target existed but was not in REJECTED state
+    // (e.g., a concurrent request advanced it to PENDING/APPROVED between our pre-check and this write).
+    if ((upsertResult as unknown as { rowCount: number }).rowCount === 0) {
+      res.status(409).json({ message: "This submission cannot be changed in its current state" });
+      return;
+    }
 
     logActivity({ userId, action: "DOC_COMPLETE", entityId: docId, entityTitle: doc.title });
     res.json({ message: "Completion submitted" });

@@ -32,26 +32,33 @@ router.post("/shop/purchase/:itemId", requireAuth, async (req, res) => {
     const [item] = await db.select().from(shopItemsTable).where(eq(shopItemsTable.id, itemId));
     if (!item) return void res.status(404).json({ message: "Item not found" });
 
-    const [currentUser] = await db.select().from(usersTable).where(eq(usersTable.id, user.id));
-    if (!currentUser) return void res.status(404).json({ message: "User not found" });
+    // Atomically deduct gold only if the balance is still sufficient at the moment of update.
+    // This prevents concurrent requests from both passing a pre-check on the same balance snapshot.
+    const deducted = await db.transaction(async (tx) => {
+      const updated = await tx.update(usersTable)
+        .set({ goldBalance: sql`${usersTable.goldBalance} - ${item.cost}` })
+        .where(sql`${usersTable.id} = ${user.id} AND ${usersTable.goldBalance} >= ${item.cost}`)
+        .returning({ goldBalance: usersTable.goldBalance });
 
-    if (currentUser.goldBalance < item.cost) {
+      if (updated.length === 0) {
+        return null;
+      }
+
+      await tx.insert(transactionsTable).values({
+        userId: user.id,
+        amount: item.cost,
+        type: "SPEND",
+        description: `Purchased: ${item.name}`,
+      });
+
+      return updated[0];
+    });
+
+    if (!deducted) {
       return void res.status(400).json({ message: "Not enough gold! Keep clearing quests to earn more." });
     }
 
-    await db.update(usersTable)
-      .set({ goldBalance: sql`${usersTable.goldBalance} - ${item.cost}` })
-      .where(eq(usersTable.id, user.id));
-
-    await db.insert(transactionsTable).values({
-      userId: user.id,
-      amount: item.cost,
-      type: "SPEND",
-      description: `Purchased: ${item.name}`,
-    });
-
-    const [updated] = await db.select().from(usersTable).where(eq(usersTable.id, user.id));
-    res.json({ success: true, newGoldBalance: updated.goldBalance, item });
+    res.json({ success: true, newGoldBalance: deducted.goldBalance, item });
   } catch {
     res.status(500).json({ message: "Purchase failed" });
   }
