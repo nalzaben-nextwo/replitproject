@@ -6,15 +6,36 @@ import connectPgSimple from "connect-pg-simple";
 import rateLimit from "express-rate-limit";
 import { pool } from "@workspace/db";
 import router from "./routes";
+import { enforceOrigin } from "./middlewares/enforceOrigin";
+import { getAllowedOrigins } from "./lib/allowedOrigins";
 import "./types";
 
 const app: Express = express();
 
 app.set("trust proxy", 1);
 
+function buildCorsOrigin() {
+  const list = getAllowedOrigins();
+  if (list.length > 0) {
+    return (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+      if (!origin || list.includes(origin)) {
+        cb(null, true);
+      } else {
+        cb(null, false);
+      }
+    };
+  }
+  if (process.env.NODE_ENV === "production") {
+    return false;
+  }
+  return (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+    cb(null, true);
+  };
+}
+
 app.use(cors({
   credentials: true,
-  origin: true,
+  origin: buildCorsOrigin(),
 }));
 app.use(express.json({ limit: "50kb" }));
 app.use(express.urlencoded({ extended: true }));
@@ -72,6 +93,7 @@ const aiRateLimit = rateLimit({
 
 app.use("/api/openai", aiRateLimit);
 
+app.use("/api", enforceOrigin);
 app.use("/api", router);
 
 if (isProduction) {
