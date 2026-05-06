@@ -18,6 +18,7 @@ import spinRouter from "./spin";
 import warRoomRouter from "./war-room";
 import policiesRouter from "./policies";
 import employeeKpisRouter from "./employee-kpis";
+import amOpsRouter from "./am-ops";
 
 const router: IRouter = Router();
 
@@ -40,5 +41,6 @@ router.use(spinRouter);
 router.use(warRoomRouter);
 router.use(policiesRouter);
 router.use(employeeKpisRouter);
+router.use(amOpsRouter);
 
 export default router;

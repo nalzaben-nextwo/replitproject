@@ -1,0 +1,276 @@
+import { Router, type IRouter } from "express";
+import { db } from "@workspace/db";
+import { sql } from "drizzle-orm";
+import { requireAuth, requireRole } from "../middlewares/auth";
+
+const router: IRouter = Router();
+
+function rows(r: unknown): unknown[] {
+  return (r as { rows?: unknown[] }).rows ?? [];
+}
+
+// ─── KPI Definitions ─────────────────────────────────────────────────────────
+
+const AM_KPI_DEFS = [
+  { id: 1, code: "AM1", name: "Net Revenue Retention (NRR)",       weight: 0.20, target: "≥100% NRR" },
+  { id: 2, code: "AM2", name: "Upselling Revenue",                 weight: 0.20, target: "325K JOD/Q" },
+  { id: 3, code: "AM3", name: "Collection On Time",                weight: 0.20, target: "≥90%" },
+  { id: 4, code: "AM4", name: "Client Satisfaction Score",         weight: 0.10, target: "≥80% per client" },
+  { id: 5, code: "AM5", name: "Client Engagement (Visits + QBRs)", weight: 0.08, target: "100%" },
+  { id: 6, code: "AM6", name: "Client Visits (Client to Nextwo)",  weight: 0.05, target: "≥6/year cumulative" },
+  { id: 7, code: "AM7", name: "Stability & Engagement",            weight: 0.07, target: "≥95% resolution" },
+  { id: 8, code: "AM8", name: "Payment Terms Improvement",         weight: 0.05, target: "4 clients by year-end" },
+  { id: 9, code: "AM9", name: "Audit Compliance",                  weight: 0.05, target: "Effective + ≥90%" },
+];
+
+// ─── Score Calculation ────────────────────────────────────────────────────────
+
+type MonthRow = { month: number; data: Record<string, unknown> };
+
+function calculateAmKpiScore(
+  kpiId: number,
+  quarter: number,
+  allMonthly: MonthRow[],
+  setup: { baseline_mrr: number },
+  quarterlyData?: Record<string, unknown>,
+): number | null {
+  const qMonths = [(quarter - 1) * 3 + 1, (quarter - 1) * 3 + 2, (quarter - 1) * 3 + 3];
+  const qData   = allMonthly.filter(m => qMonths.includes(Number(m.month)));
+
+  switch (kpiId) {
+    case 1: { // NRR: current_mrr at end of Q / baseline_mrr
+      const lastMonth = qMonths[2];
+      const entry     = allMonthly.find(m => Number(m.month) === lastMonth);
+      if (!entry) return null;
+      const mrr = Number(entry.data["current_mrr"] ?? 0);
+      if (!setup.baseline_mrr) return null;
+      return Math.min(mrr / setup.baseline_mrr, 1.5);
+    }
+    case 2: { // Upselling: quarterly sum / 325 000
+      if (qData.length === 0) return null;
+      const total = qData.reduce((s, m) => s + Number(m.data["upsell_revenue"] ?? 0), 0);
+      return Math.min(total / 325_000, 1.5);
+    }
+    case 3: { // Collection On Time
+      if (qData.length === 0) return null;
+      const due       = qData.reduce((s, m) => s + Number(m.data["invoices_due"] ?? 0), 0);
+      const collected = qData.reduce((s, m) => s + Number(m.data["collected_on_time"] ?? 0), 0);
+      if (due === 0) return 1.0;
+      return Math.min(collected / due, 1.0);
+    }
+    case 4: { // Client Satisfaction
+      const surveyed = qData.reduce((s, m) => s + Number(m.data["clients_surveyed"] ?? 0), 0);
+      const meeting  = qData.reduce((s, m) => s + Number(m.data["clients_meeting_target"] ?? 0), 0);
+      if (surveyed === 0) return null;
+      return Math.min(meeting / surveyed, 1.0);
+    }
+    case 5: { // Client Engagement (Visits + QBRs)
+      const vPlanned   = qData.reduce((s, m) => s + Number(m.data["visits_planned"] ?? 0), 0);
+      const vCompleted = qData.reduce((s, m) => s + Number(m.data["visits_completed"] ?? 0), 0);
+      const qDue       = qData.reduce((s, m) => s + Number(m.data["qbrs_due"] ?? 0), 0);
+      const qDone      = qData.reduce((s, m) => s + Number(m.data["qbrs_completed"] ?? 0), 0);
+      const visitsRate = vPlanned > 0 ? Math.min(vCompleted / vPlanned, 1.0) : null;
+      const qbrRate    = qDue    > 0 ? Math.min(qDone    / qDue,    1.0) : null;
+      if (visitsRate === null && qbrRate === null) return null;
+      if (visitsRate !== null && qbrRate !== null) return (visitsRate + qbrRate) / 2;
+      return visitsRate ?? qbrRate;
+    }
+    case 6: { // Client Visits to Nextwo — cumulative
+      const upToQ       = allMonthly.filter(m => Number(m.month) <= qMonths[2]);
+      if (upToQ.length === 0) return null;
+      const cumulative  = upToQ.reduce((s, m) => s + Number(m.data["visits_to_nextwo"] ?? 0), 0);
+      const qTarget     = quarter * 1.5; // 1.5, 3, 4.5, 6
+      return Math.min(cumulative / qTarget, 1.5);
+    }
+    case 7: { // Stability & Engagement
+      if (qData.length === 0) return null;
+      const received = qData.reduce((s, m) => s + Number(m.data["issues_received"] ?? 0), 0);
+      const resolved = qData.reduce((s, m) => s + Number(m.data["issues_resolved"] ?? 0), 0);
+      if (received === 0) return 1.0;
+      return Math.min(resolved / received, 1.0);
+    }
+    case 8: { // Payment Terms Improvement — cumulative at end of Q
+      const endMonth  = qMonths[2];
+      const upTo      = allMonthly.filter(m => Number(m.month) <= endMonth).sort((a, b) => Number(b.month) - Number(a.month));
+      if (upTo.length === 0) return null;
+      const cumulative = Number(upTo[0].data["payment_terms_improved"] ?? 0);
+      return Math.min(cumulative / 4, 1.5);
+    }
+    case 9: { // Audit Compliance
+      const total    = qData.reduce((s, m) => s + Number(m.data["audit_findings_total"] ?? 0), 0);
+      const closed   = qData.reduce((s, m) => s + Number(m.data["audit_findings_closed"] ?? 0), 0);
+      const closureRate = qData.length === 0 ? null : (total === 0 ? 1.0 : Math.min(closed / total, 1.0));
+      const ratingMap: Record<string, number> = { Effective: 1.0, Satisfactory: 0.7, "Needs Improvement": 0.3 };
+      const auditRating = quarterlyData?.["audit_rating"] as string | undefined;
+      const ratingScore = auditRating ? (ratingMap[auditRating] ?? null) : null;
+      if (quarter === 4 && ratingScore !== null) {
+        const cr = closureRate ?? 1.0;
+        return Math.min(ratingScore * 0.5 + cr * 0.5, 1.0);
+      }
+      return closureRate;
+    }
+    default: return null;
+  }
+}
+
+// ─── Scorecard Builder ────────────────────────────────────────────────────────
+
+async function buildAmScorecard(year: number, viewQuarter?: number) {
+  const [setupRows, monthlyRows, quarterlyRows] = await Promise.all([
+    db.execute(sql`SELECT * FROM am_ops_setup WHERE year = ${year}`),
+    db.execute(sql`SELECT * FROM am_ops_monthly WHERE year = ${year} ORDER BY month`),
+    db.execute(sql`SELECT * FROM am_ops_quarterly WHERE year = ${year} ORDER BY quarter`),
+  ]);
+
+  const setup     = (rows(setupRows)[0] as any) ?? { baseline_mrr: 0, total_clients: 0, clients_over_30_days: 0 };
+  const monthly   = rows(monthlyRows) as MonthRow[];
+  const quarterly = rows(quarterlyRows) as Array<{ quarter: number; data: Record<string, unknown> }>;
+
+  const quarterHasData = (q: number): boolean => {
+    const qMonths = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
+    return monthly.some(m => qMonths.includes(Number(m.month)));
+  };
+
+  const kpiScores = AM_KPI_DEFS.map(kpi => {
+    const quarterScores: Record<number, number | null> = {};
+    for (const q of [1, 2, 3, 4]) {
+      const qData = quarterly.find(d => d.quarter === q);
+      quarterScores[q] = calculateAmKpiScore(kpi.id, q, monthly, setup, qData?.data);
+    }
+
+    const ytdByQuarter: Record<number, number | null> = {};
+    for (const maxQ of [1, 2, 3, 4]) {
+      const scores = ([1, 2, 3, 4] as const)
+        .filter(q => q <= maxQ)
+        .map(q => quarterScores[q])
+        .filter((s): s is number => s !== null)
+        .map(s => Math.min(s, 1.0));
+      ytdByQuarter[maxQ] = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+    }
+
+    const lastDataQ = ([4, 3, 2, 1] as const)
+      .filter(q => viewQuarter === undefined || q <= viewQuarter)
+      .find(q => quarterScores[q] !== null) ?? 0;
+    const ytdQ = viewQuarter ?? lastDataQ;
+    const ytd  = ytdQ > 0 ? (ytdByQuarter[ytdQ] ?? null) : null;
+
+    return { ...kpi, q1: quarterScores[1], q2: quarterScores[2], q3: quarterScores[3], q4: quarterScores[4], ytd, ytdByQuarter };
+  });
+
+  const weightedTotals: Record<string, number | null> = {};
+  for (const q of [1, 2, 3, 4]) {
+    const hasAny = kpiScores.some(k => (k as any)[`q${q}`] !== null);
+    if (!hasAny) { weightedTotals[`q${q}`] = null; continue; }
+    let wSum = 0, wActive = 0;
+    for (const k of kpiScores) {
+      const score = (k as any)[`q${q}`] as number | null;
+      if (score !== null) { wSum += Math.min(score, 1.1) * k.weight; wActive += k.weight; }
+    }
+    weightedTotals[`q${q}`] = wActive > 0 ? wSum / wActive : null;
+  }
+
+  const maxQForYtd = viewQuarter ?? 4;
+  const validWt    = ([1, 2, 3, 4] as const)
+    .filter(q => q <= maxQForYtd)
+    .map(q => weightedTotals[`q${q}`])
+    .filter((s): s is number => s !== null);
+  const ytdTotal = validWt.length > 0 ? validWt.reduce((a, b) => a + b, 0) / validWt.length : null;
+  const hasData  = { q1: quarterHasData(1), q2: quarterHasData(2), q3: quarterHasData(3), q4: quarterHasData(4) };
+
+  return { year, setup, kpiScores, weightedTotals, ytdTotal, hasData };
+}
+
+// ─── Routes ───────────────────────────────────────────────────────────────────
+
+router.get("/am-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const year    = Number(req.query.year)    || 2026;
+    const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
+    const data    = await buildAmScorecard(year, quarter);
+    const qKey    = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
+    const kpis    = data.kpiScores.map(k => ({
+      id:     k.id,
+      name:   k.name,
+      weight: k.weight,
+      target: k.target,
+      score:  (k as any)[qKey] as number | null,
+      ytd:    ((k as any).ytdByQuarter as Record<number, number | null>)[quarter] ?? null,
+    }));
+    const weightedTotal = (data.weightedTotals as any)[qKey] as number | null;
+    const hasData       = (data.hasData as any)[qKey] as boolean;
+    res.json({ year, quarter, kpis, weightedTotal, ytdTotal: data.ytdTotal, setup: data.setup, hasData });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to get AM KPI snapshot" }); }
+});
+
+router.get("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const year = Number(req.query.year) || 2026;
+    const r = await db.execute(sql`SELECT * FROM am_ops_setup WHERE year = ${year}`);
+    res.json(rows(r)[0] ?? { year, baseline_mrr: 0, total_clients: 0, clients_over_30_days: 0 });
+  } catch (err) { res.status(500).json({ message: "Failed" }); }
+});
+
+router.post("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year = 2026, baseline_mrr, total_clients, clients_over_30_days } = req.body as Record<string, unknown>;
+    const r = await db.execute(sql`
+      INSERT INTO am_ops_setup (year, baseline_mrr, total_clients, clients_over_30_days, updated_at)
+      VALUES (${Number(year)}, ${Number(baseline_mrr) || 0}, ${Number(total_clients) || 0}, ${Number(clients_over_30_days) || 0}, NOW())
+      ON CONFLICT (year) DO UPDATE SET
+        baseline_mrr         = EXCLUDED.baseline_mrr,
+        total_clients        = EXCLUDED.total_clients,
+        clients_over_30_days = EXCLUDED.clients_over_30_days,
+        updated_at           = NOW()
+      RETURNING *
+    `);
+    res.json(rows(r)[0]);
+  } catch (err) { res.status(500).json({ message: "Failed" }); }
+});
+
+router.get("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const year = Number(req.query.year) || 2026;
+    const r = await db.execute(sql`SELECT * FROM am_ops_monthly WHERE year = ${year} ORDER BY month`);
+    res.json(rows(r));
+  } catch (err) { res.status(500).json({ message: "Failed" }); }
+});
+
+router.post("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year = 2026, month, data } = req.body as Record<string, unknown>;
+    if (!month) return void res.status(400).json({ message: "month required" });
+    const dataStr = JSON.stringify(data ?? {});
+    const r = await db.execute(sql`
+      INSERT INTO am_ops_monthly (year, month, data, updated_at)
+      VALUES (${Number(year)}, ${Number(month)}, ${dataStr}::jsonb, NOW())
+      ON CONFLICT (year, month) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
+      RETURNING *
+    `);
+    res.json(rows(r)[0]);
+  } catch (err) { res.status(500).json({ message: "Failed" }); }
+});
+
+router.get("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const year = Number(req.query.year) || 2026;
+    const r = await db.execute(sql`SELECT * FROM am_ops_quarterly WHERE year = ${year} ORDER BY quarter`);
+    res.json(rows(r));
+  } catch (err) { res.status(500).json({ message: "Failed" }); }
+});
+
+router.post("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async (req, res) => {
+  try {
+    const { year = 2026, quarter, data } = req.body as Record<string, unknown>;
+    if (!quarter) return void res.status(400).json({ message: "quarter required" });
+    const dataStr = JSON.stringify(data ?? {});
+    const r = await db.execute(sql`
+      INSERT INTO am_ops_quarterly (year, quarter, data, updated_at)
+      VALUES (${Number(year)}, ${Number(quarter)}, ${dataStr}::jsonb, NOW())
+      ON CONFLICT (year, quarter) DO UPDATE SET data = EXCLUDED.data, updated_at = NOW()
+      RETURNING *
+    `);
+    res.json(rows(r)[0]);
+  } catch (err) { res.status(500).json({ message: "Failed" }); }
+});
+
+export default router;

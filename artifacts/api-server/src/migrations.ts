@@ -518,5 +518,37 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // ── AM Ops Scorecard ─────────────────────────────────────────────────────
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS am_ops_setup (
+      id                   SERIAL PRIMARY KEY,
+      year                 INTEGER NOT NULL UNIQUE DEFAULT 2026,
+      baseline_mrr         NUMERIC(15,2) NOT NULL DEFAULT 0,
+      total_clients        INTEGER NOT NULL DEFAULT 0,
+      clients_over_30_days INTEGER NOT NULL DEFAULT 0,
+      updated_at           TIMESTAMP NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS am_ops_monthly (
+      id         SERIAL PRIMARY KEY,
+      year       INTEGER NOT NULL,
+      month      INTEGER NOT NULL,
+      data       JSONB   NOT NULL DEFAULT '{}',
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      UNIQUE(year, month)
+    )
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS am_ops_quarterly (
+      id         SERIAL PRIMARY KEY,
+      year       INTEGER NOT NULL,
+      quarter    INTEGER NOT NULL,
+      data       JSONB   NOT NULL DEFAULT '{}',
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      UNIQUE(year, quarter)
+    )
+  `);
+
   console.log("Migrations applied.");
 }

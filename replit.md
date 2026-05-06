@@ -49,6 +49,7 @@ artifacts-monorepo/
 |---|---|---|
 | `/` | HR Dashboard | All (KPI data only for MANAGER/ADMIN) |
 | `/hr-kpis` | HR KPIs | MANAGER, SUPER_ADMIN |
+| `/am-kpis` | AM KPI Dashboard | MANAGER, SUPER_ADMIN |
 | `/policies` | Policies | All authenticated |
 | `/chat` | AI Oracle | All |
 | `/spin` | Daily Spin | All |
@@ -72,6 +73,22 @@ artifacts-monorepo/
 - **HRDashboardHome** (`/src/pages/dashboard/HRDashboardHome.tsx`) — Overall HR score gauge, 7 KPI cards, year/quarter selector, summary stats
 - **HRKpiPage** (`/src/pages/hr-kpis/HRKpiPage.tsx`) — Data entry for all 7 KPIs (accordion cards), Setup tab (cohort size, leaders, clients), Timesheet tab (per-client monthly HR5 data)
 - **PoliciesPage** (`/src/pages/policies/PoliciesPage.tsx`) — HR, Sales, AM policy documents with subsections
+
+### AM KPI Framework — 9 KPIs (from 2026 AM KPI Tracker)
+| Code | Name | Weight | Target | Freq |
+|---|---|---|---|---|
+| AM1 | Net Revenue Retention (NRR) | 20% | ≥100% | Monthly MRR → Q score |
+| AM2 | Upselling Revenue | 20% | 325K JOD/Q | Monthly sum → Q |
+| AM3 | Collection On Time | 20% | ≥90% | collected/due ratio |
+| AM4 | Client Satisfaction Score | 10% | ≥80% per client | surveyed/meeting ratio |
+| AM5 | Client Engagement (Visits + QBRs) | 8% | 100% | visits+QBR rate avg |
+| AM6 | Client Visits (Client to Nextwo) | 5% | ≥6/year cumulative | cumulative/Q*1.5 |
+| AM7 | Stability & Engagement | 7% | ≥95% resolution | resolved/received |
+| AM8 | Payment Terms Improvement | 5% | 4 clients by year-end | cumulative count/4 |
+| AM9 | Audit Compliance | 5% | Effective + ≥90% | closure rate + Q4 rating |
+
+**DB Tables**: `am_ops_setup` (year, baseline_mrr, total_clients, clients_over_30_days), `am_ops_monthly` (year, month, data JSONB), `am_ops_quarterly` (year, quarter, data JSONB)
+**AM Ops API**: `GET/POST /am-ops/setup`, `GET/POST /am-ops/monthly`, `GET/POST /am-ops/quarterly`, `GET /am-ops/kpi-snapshot?year=&quarter=`
 
 ### Backend HR Ops Routes (mounted at /api/hr-ops)
 - `GET /hr-ops/setup?year=YYYY` — fetch year setup (cohort, leaders, clients)

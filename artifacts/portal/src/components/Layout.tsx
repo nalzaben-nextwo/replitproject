@@ -70,6 +70,7 @@ const KPI_SECTIONS: KpiSection[] = [
     icon: "🤝",
     accentColor: "#34d399",
     role: null,
+    href: "/am-kpis",
     items: [
       // Future pages — nav structure ready
       { label: "AM KPIs",    emoji: "📊", href: "/am-kpis",    role: "manage" },

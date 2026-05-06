@@ -21,6 +21,7 @@ import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
 import { PoliciesPage } from "@/pages/policies/PoliciesPage";
 import { EmployeeKpisPage } from "@/pages/employee-kpis/EmployeeKpisPage";
 import { WarRoomPage } from "@/pages/war-room/WarRoomPage";
+import { AMDashboardHome } from "@/pages/am-kpis/AMDashboardHome";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -77,6 +78,9 @@ function Router() {
       </Route>
       <Route path="/war-room">
         <Layout><ProtectedRoute component={WarRoomPage} /></Layout>
+      </Route>
+      <Route path="/am-kpis">
+        <Layout><ProtectedRoute component={AMDashboardHome} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>
