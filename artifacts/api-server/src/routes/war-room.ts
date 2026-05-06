@@ -16,7 +16,7 @@ const router: IRouter = Router();
 async function getUserDeptName(departmentId: number | null | undefined): Promise<string | null> {
   if (!departmentId) return null;
   const r = await db.execute(sql`SELECT name FROM departments WHERE id = ${departmentId}`);
-  const rows = (r as { rows?: { name: string }[] }).rows ?? [];
+  const rows = (r as unknown as { rows?: { name: string }[] }).rows ?? [];
   return rows[0]?.name ?? null;
 }
 

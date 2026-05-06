@@ -38,7 +38,6 @@ function formatUser(user: User) {
     workStartDate: user.workStartDate ?? null,
     employmentStatus: user.employmentStatus ?? "ACTIVE",
     clientName: user.clientName ?? null,
-    position: user.position ?? null,
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -163,7 +162,6 @@ router.post("/users", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), async 
       role: role as User["role"],
       departmentId: assignedDeptId ?? null,
       isVerified: true,
-      position: position ?? null,
     }).returning();
 
     res.status(201).json(formatUser(newUser));
@@ -241,7 +239,6 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     if (workStartDate !== undefined)    updateData.workStartDate = workStartDate;
     if (employmentStatus !== undefined) updateData.employmentStatus = employmentStatus;
     if (clientName !== undefined)       updateData.clientName = clientName;
-    if (position !== undefined)         updateData.position = position;
 
     // Username — check uniqueness
     if (username !== undefined) {

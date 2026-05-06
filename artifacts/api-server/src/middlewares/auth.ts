@@ -33,7 +33,7 @@ export function requireRole(...roles: string[]) {
 
 export function requireDepartmentAccess(
   getDepartmentId: (req: Request) => number | null = (req: Request) => {
-    const v = parseInt(req.params.departmentId, 10);
+    const v = parseInt(String(req.params.departmentId), 10);
     return isNaN(v) ? null : v;
   }
 ) {

@@ -55,7 +55,7 @@ async function getDeptId(name: string): Promise<number | null> {
   const r = await db.execute(
     sql`SELECT id FROM departments WHERE name = ${name} LIMIT 1`,
   );
-  return (r as { rows: { id: number }[] }).rows[0]?.id ?? null;
+  return (r as unknown as { rows: { id: number }[] }).rows[0]?.id ?? null;
 }
 
 async function seedTestPolicy(
@@ -70,7 +70,7 @@ async function seedTestPolicy(
       (${title}, ${TEST_MARKER}, ${deptId}, 'draft', ${policyStatement}, NOW(), NOW())
     RETURNING id
   `);
-  return (r as { rows: { id: number }[] }).rows[0]!.id;
+  return (r as unknown as { rows: { id: number }[] }).rows[0]!.id;
 }
 
 /**
@@ -109,7 +109,7 @@ async function runClauseQuery(
     WHERE c.policy_id = ${policyId}
     ORDER BY c.clause_number
   `);
-  return (r as { rows: Array<{ policy_id: number; clause_number: string; text: string }> }).rows;
+  return (r as unknown as { rows: Array<{ policy_id: number; clause_number: string; text: string }> }).rows;
 }
 
 function formatClauseContext(

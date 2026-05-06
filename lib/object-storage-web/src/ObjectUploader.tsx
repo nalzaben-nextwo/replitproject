@@ -127,7 +127,7 @@ export function ObjectUploader({
             console.error("Upload verification failed:", reason);
             uppy.setFileState(file.id, {
               error: `Server rejected upload: ${reason}`,
-              progress: { uploadComplete: false, uploadStarted: true, percentage: 0, bytesUploaded: 0, bytesTotal: file.size },
+              progress: { uploadComplete: false, uploadStarted: Date.now(), percentage: 0, bytesUploaded: 0, bytesTotal: file.size },
             });
             uppy.emit("upload-error", uppy.getFile(file.id)!, new Error(reason));
           }
@@ -136,7 +136,7 @@ export function ObjectUploader({
           console.error("Upload verification request failed:", err);
           uppy.setFileState(file.id, {
             error: msg,
-            progress: { uploadComplete: false, uploadStarted: true, percentage: 0, bytesUploaded: 0, bytesTotal: file.size },
+            progress: { uploadComplete: false, uploadStarted: Date.now(), percentage: 0, bytesUploaded: 0, bytesTotal: file.size },
           });
           uppy.emit("upload-error", uppy.getFile(file.id)!, err instanceof Error ? err : new Error(msg));
         } finally {
