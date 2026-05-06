@@ -31,7 +31,7 @@ Production assumptions for this repository:
 ## Scan Anchors
 
 - **Production entry points**: `artifacts/api-server/src/index.ts`, `artifacts/api-server/src/app.ts`, `artifacts/api-server/src/routes/**`, `artifacts/portal/src/main.tsx`
- - **Highest-risk code areas**: `artifacts/api-server/src/routes/auth.ts`, `artifacts/api-server/src/middlewares/auth.ts`, `artifacts/api-server/src/routes/storage.ts`, `artifacts/api-server/src/routes/documents.ts`, `artifacts/api-server/src/routes/policies.ts`, `artifacts/api-server/src/routes/openai.ts`, `artifacts/api-server/src/routes/users.ts`, `artifacts/api-server/src/routes/hr-ops.ts`, `artifacts/api-server/src/routes/employee-kpis.ts`, `artifacts/api-server/src/routes/kpiTasks.ts`, `artifacts/api-server/src/routes/feed.ts`, `artifacts/api-server/src/routes/recognitions.ts`, `artifacts/api-server/src/routes/spin.ts`, `artifacts/api-server/src/lib/objectStorage.ts`, `artifacts/api-server/src/lib/objectAcl.ts`
+- **Highest-risk code areas**: `artifacts/api-server/src/routes/auth.ts`, `artifacts/api-server/src/middlewares/auth.ts`, `artifacts/api-server/src/routes/storage.ts`, `artifacts/api-server/src/routes/documents.ts`, `artifacts/api-server/src/routes/policies.ts`, `artifacts/api-server/src/routes/openai.ts`, `artifacts/api-server/src/routes/users.ts`, `artifacts/api-server/src/routes/hr-ops.ts`, `artifacts/api-server/src/routes/am-ops.ts`, `artifacts/api-server/src/routes/employee-kpis.ts`, `artifacts/api-server/src/routes/kpiTasks.ts`, `artifacts/api-server/src/routes/feed.ts`, `artifacts/api-server/src/routes/recognitions.ts`, `artifacts/api-server/src/routes/shop.ts`, `artifacts/api-server/src/routes/spin.ts`, `artifacts/api-server/src/lib/objectStorage.ts`, `artifacts/api-server/src/lib/objectAcl.ts`
 - **Public surface**: `/healthz`, static frontend assets, any explicitly public storage objects route
 - **Authenticated surface**: most `/api/*` business routes using `requireAuth`
 - **Privileged surface**: manager/admin user management, document approval, department management, activity logs, HR ops, KPI/task mutation endpoints
@@ -42,6 +42,8 @@ Production assumptions for this repository:
 ### Spoofing
 
 Authentication relies on session cookies backed by `express-session` and a PostgreSQL session store. The application must require a valid session on every protected route, use a strong production `SESSION_SECRET`, and prevent attackers from forging or reusing sessions. Login and registration flows must not weaken identity assurance through inconsistent verification or session handling.
+
+Because the app uses cookie-backed API authentication, origin controls also matter: permissive credentialed CORS or missing origin checks can turn a signed-in browser into a cross-origin API client when the deployment topology permits attacker-controlled same-site origins.
 
 ### Tampering
 
@@ -62,3 +64,5 @@ Public or broadly reachable endpoints such as login, registration, AI chat, file
 ### Elevation of Privilege
 
 The app’s core security property is server-side enforcement of role and department boundaries. Managers must stay confined to their own department, employees must be limited to their own resources where applicable, and object-storage or record identifiers must not become insecure direct object references. Every privileged route must re-check ownership, role, and department membership on the server before reading or mutating data.
+
+Department-specialized operational dashboards such as HR Ops and AM Ops are part of this privileged surface and must not rely on frontend navigation rules for isolation.
