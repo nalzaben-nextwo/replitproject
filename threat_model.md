@@ -65,4 +65,6 @@ Public or broadly reachable endpoints such as login, registration, AI chat, file
 
 The app’s core security property is server-side enforcement of role and department boundaries. Managers must stay confined to their own department, employees must be limited to their own resources where applicable, and object-storage or record identifiers must not become insecure direct object references. Every privileged route must re-check ownership, role, and department membership on the server before reading or mutating data.
 
+Explicit product exception: the War Room all-departments scorecard (`GET /war-room/scorecard`, surfaced by `/scorecard`) is intentionally available to both `MANAGER` and `SUPER_ADMIN` roles, as documented in `replit.md` and the portal UI. Future scans should not report that specific cross-department view as a vulnerability unless the intended role access changes.
+
 Department-specialized operational dashboards such as HR Ops and AM Ops are part of this privileged surface and must not rely on frontend navigation rules for isolation.
