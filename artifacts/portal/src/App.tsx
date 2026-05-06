@@ -19,7 +19,7 @@ import { ShopPage } from "@/pages/shop/ShopPage";
 import { SpinPage } from "@/pages/spin/SpinPage";
 import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
 import { PoliciesPage } from "@/pages/policies/PoliciesPage";
-import { EmployeeKpisPage } from "@/pages/employee-kpis/EmployeeKpisPage";
+import { MyHRKpisPage, MyAMKpisPage } from "@/pages/my-kpis/MyPersonalKpisPage";
 import { WarRoomPage } from "@/pages/war-room/WarRoomPage";
 import { AMDashboardHome } from "@/pages/am-kpis/AMDashboardHome";
 import { useEffect } from "react";
@@ -53,7 +53,10 @@ function Router() {
         <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
       </Route>
       <Route path="/my-kpis">
-        <Layout><ProtectedRoute component={EmployeeKpisPage} /></Layout>
+        <Layout><ProtectedRoute component={MyHRKpisPage} /></Layout>
+      </Route>
+      <Route path="/my-am-kpis">
+        <Layout><ProtectedRoute component={MyAMKpisPage} /></Layout>
       </Route>
       <Route path="/policies">
         <Layout><ProtectedRoute component={PoliciesPage} /></Layout>
