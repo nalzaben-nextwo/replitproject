@@ -288,9 +288,4 @@ export async function seedIfEmpty() {
   ]);
 
   console.log("Database seeded successfully.");
-  console.log("Login credentials:");
-  console.log("  Game Master (Admin): admin@company.com / admin123");
-  console.log("  Guild Leader (Manager): manager@company.com / manager123");
-  console.log("  Adventurer (Employee): john@company.com / employee123");
-  console.log("  Adventurer (Engineer): alice@company.com / alice123");
 }
