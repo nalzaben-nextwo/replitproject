@@ -30,10 +30,12 @@ interface NavSubItem {
   role: NavRole;
 }
 
-interface DeptSection {
-  dept: string;
+interface KpiSection {
+  label: string;
   icon: string;
   accentColor: string;
+  /** Role required to see this parent row at all (null = everyone) */
+  role: NavRole;
   items: NavSubItem[];
 }
 
@@ -45,38 +47,45 @@ interface FlatNavItem {
   role: NavRole;
 }
 
+// ─── Top ──────────────────────────────────────────────────────────────────────
 const TOP_NAV: FlatNavItem[] = [
   { label: "Dashboard", emoji: "🏠", href: "/", role: null },
 ];
 
-const DEPT_SECTIONS: DeptSection[] = [
+// ─── Departments (expandable KPI groups) ──────────────────────────────────────
+const KPI_SECTIONS: KpiSection[] = [
   {
-    dept: "HR",
-    icon: "👥",
+    label: "HR KPIs",
+    icon: "📊",
     accentColor: "#818cf8",
+    role: null,
     items: [
       { label: "HR KPIs",    emoji: "📊", href: "/hr-kpis", role: "manage" },
       { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis", role: null },
-      { label: "Policies",   emoji: "📋", href: "/policies", role: null },
-      { label: "Ask Me",     emoji: "💬", href: "/chat",     role: null },
     ],
   },
   {
-    dept: "AM",
+    label: "AM KPIs",
     icon: "🤝",
     accentColor: "#34d399",
+    role: null,
     items: [
-      { label: "Policies",   emoji: "📋", href: "/policies", role: null },
-      { label: "Ask Me",     emoji: "💬", href: "/chat",     role: null },
-      // Future: { label: "AM KPIs", emoji: "📊", href: "/am-kpis", role: "manage" },
-      // Future: { label: "Sales KPIs", emoji: "📈", href: "/sales-kpis", role: "manage" },
+      // Future pages — nav structure ready
+      { label: "AM KPIs",    emoji: "📊", href: "/am-kpis",    role: "manage" },
+      { label: "My AM KPIs", emoji: "🎯", href: "/my-am-kpis", role: null },
     ],
   },
-  // Future departments — add here:
-  // { dept: "Sales",    icon: "🎯", accentColor: "#f59e0b", items: [...] },
-  // { dept: "Finance",  icon: "💰", accentColor: "#10b981", items: [...] },
+  // Future — add more KPI sections here, e.g.:
+  // { label: "Sales KPIs", icon: "🎯", accentColor: "#f59e0b", role: null, items: [...] },
 ];
 
+// ─── Resources ────────────────────────────────────────────────────────────────
+const RESOURCES_NAV: FlatNavItem[] = [
+  { label: "Policies", emoji: "📋", href: "/policies", role: null },
+  { label: "Ask Me",   emoji: "💬", href: "/chat",     role: null },
+];
+
+// ─── Platform ─────────────────────────────────────────────────────────────────
 const PLATFORM_NAV: FlatNavItem[] = [
   { label: "The War Room", icon: Swords, href: "/war-room",     role: "admin" },
   { label: "Daily Spin",   emoji: "🎰",  href: "/spin",         role: null },
@@ -85,6 +94,8 @@ const PLATFORM_NAV: FlatNavItem[] = [
   { label: "Departments",  emoji: "🏢",  href: "/departments",  role: "admin" },
   { label: "Activity Log", emoji: "📝",  href: "/activity-log", role: "admin" },
 ];
+
+// ─── Components ───────────────────────────────────────────────────────────────
 
 function XpBar({ level, xp }: { level: number; xp: number }) {
   const xpForNext = level * 200;
@@ -126,19 +137,22 @@ function FlatNavLink({ item, isAdmin, canManage }: { item: FlatNavItem; isAdmin:
   );
 }
 
-function DeptNavSection({
+function KpiNavSection({
   section,
   isAdmin,
   canManage,
   defaultOpen,
 }: {
-  section: DeptSection;
+  section: KpiSection;
   isAdmin: boolean;
   canManage: boolean;
   defaultOpen: boolean;
 }) {
   const [location] = useLocation();
   const [open, setOpen] = useState(defaultOpen);
+
+  if (section.role === "admin" && !isAdmin) return null;
+  if (section.role === "manage" && !canManage) return null;
 
   const visibleItems = section.items.filter(item =>
     item.role === null ||
@@ -154,34 +168,32 @@ function DeptNavSection({
 
   return (
     <div>
-      {/* Dept header row */}
       <button
         onClick={() => setOpen(o => !o)}
         className={cn(
-          "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer",
-          anyActive && !open
-            ? "text-foreground bg-white/[0.06]"
-            : "text-foreground hover:bg-white/[0.04]"
+          "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150",
+          anyActive
+            ? "text-foreground"
+            : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
         )}
       >
         <span className="text-base w-5 text-center">{section.icon}</span>
-        <span className="flex-1 text-left">{section.dept}</span>
+        <span className="flex-1 text-left">{section.label}</span>
         {anyActive && !open && (
-          <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: section.accentColor }} />
+          <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: section.accentColor }} />
         )}
         {open
-          ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-          : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          ? <ChevronDown className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+          : <ChevronRight className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
         }
       </button>
 
-      {/* Sub-items */}
       {open && (
         <div className="ml-4 pl-3 border-l border-border/60 mt-0.5 mb-1 space-y-0.5">
           {visibleItems.map(item => {
             const isActive = location === item.href || (item.href !== "/" && location.startsWith(item.href));
             return (
-              <Link key={`${section.dept}-${item.href}-${item.label}`} href={item.href}>
+              <Link key={`${section.label}-${item.href}`} href={item.href}>
                 <div className={cn(
                   "flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition-all duration-150 cursor-pointer",
                   isActive
@@ -200,6 +212,17 @@ function DeptNavSection({
     </div>
   );
 }
+
+function NavSection({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="pt-2 pb-0.5">
+      <p className="px-3 text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 mb-1">{label}</p>
+      <div className="space-y-0.5">{children}</div>
+    </div>
+  );
+}
+
+// ─── Layout ───────────────────────────────────────────────────────────────────
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const { user, isLoading, logout } = useAuth();
@@ -228,13 +251,14 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isAdmin = user.role === "SUPER_ADMIN";
   const canManage = isAdmin || user.role === "MANAGER";
 
-  // Determine which dept section to auto-open based on current route
-  const deptRoutes = ["/hr-kpis", "/my-kpis", "/policies", "/chat"];
-  const onDeptRoute = deptRoutes.some(r => location === r || location.startsWith(r));
+  // Auto-open KPI sections if the current route belongs to one
+  const kpiRoutes = ["/hr-kpis", "/my-kpis", "/am-kpis", "/my-am-kpis"];
+  const onKpiRoute = kpiRoutes.some(r => location === r || location.startsWith(r));
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-background">
       <aside className="w-full md:w-60 bg-card border-r border-border flex flex-col shrink-0 z-20" style={{ minHeight: "100dvh" }}>
+
         {/* Logo */}
         <div className="px-4 py-3 border-b border-border flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-primary/20 border border-primary/30 flex items-center justify-center text-base">⚡</div>
@@ -275,36 +299,37 @@ export function Layout({ children }: { children: React.ReactNode }) {
         {/* Nav */}
         <nav className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
 
-          {/* Top flat items */}
+          {/* Dashboard */}
           {TOP_NAV.map(item => (
             <FlatNavLink key={item.href} item={item} isAdmin={isAdmin} canManage={canManage} />
           ))}
 
-          {/* Departments section */}
-          <div className="pt-2 pb-0.5">
-            <p className="px-3 text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 mb-1">Departments</p>
-            <div className="space-y-0.5">
-              {DEPT_SECTIONS.map(section => (
-                <DeptNavSection
-                  key={section.dept}
-                  section={section}
-                  isAdmin={isAdmin}
-                  canManage={canManage}
-                  defaultOpen={onDeptRoute}
-                />
-              ))}
-            </div>
-          </div>
+          {/* Departments — KPI sections */}
+          <NavSection label="Departments">
+            {KPI_SECTIONS.map(section => (
+              <KpiNavSection
+                key={section.label}
+                section={section}
+                isAdmin={isAdmin}
+                canManage={canManage}
+                defaultOpen={onKpiRoute}
+              />
+            ))}
+          </NavSection>
 
-          {/* Platform section */}
-          <div className="pt-2 pb-0.5">
-            <p className="px-3 text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 mb-1">Platform</p>
-            <div className="space-y-0.5">
-              {PLATFORM_NAV.map(item => (
-                <FlatNavLink key={item.href} item={item} isAdmin={isAdmin} canManage={canManage} />
-              ))}
-            </div>
-          </div>
+          {/* Resources */}
+          <NavSection label="Resources">
+            {RESOURCES_NAV.map(item => (
+              <FlatNavLink key={item.href} item={item} isAdmin={isAdmin} canManage={canManage} />
+            ))}
+          </NavSection>
+
+          {/* Platform */}
+          <NavSection label="Platform">
+            {PLATFORM_NAV.map(item => (
+              <FlatNavLink key={item.href} item={item} isAdmin={isAdmin} canManage={canManage} />
+            ))}
+          </NavSection>
 
         </nav>
 
