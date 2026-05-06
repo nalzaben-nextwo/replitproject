@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth-context";
-import { Loader2, TrendingUp, Users, Building2, AlertTriangle, CheckCircle, Clock } from "lucide-react";
+import { Loader2, TrendingUp, Building2, AlertTriangle, CheckCircle, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -23,6 +23,8 @@ interface KpiSnapshot {
   setup: { baseline_mrr: number; total_clients: number; clients_over_30_days: number };
   hasData: boolean;
 }
+
+const AM_COLOR = "#34d399";
 
 const KPI_META: Record<number, { emoji: string; color: string; desc: string; code: string }> = {
   1: { emoji: "📈", color: "#10b981", desc: "Net Revenue Retention (NRR)",       code: "AM1" },
@@ -71,7 +73,7 @@ function KpiCard({ kpi, showYtd = true }: { kpi: KpiSnapshotItem; showYtd?: bool
   const tier   = healthTier(pct);
   const ytdPct = scorePct(kpi.ytd);
   return (
-    <div className="roblox-card p-4 flex flex-col gap-3 hover:border-primary/30 transition-all duration-200">
+    <div className="roblox-card p-4 flex flex-col gap-3 hover:border-primary/30 transition-all duration-200 group">
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex items-center gap-1.5 mb-1">
@@ -161,7 +163,9 @@ export function AMDashboardHome() {
     return (
       <div className="space-y-6">
         <div>
-          <h1 className="font-display text-3xl text-foreground"><span style={{ color: "#34d399" }}>AM</span> Dashboard</h1>
+          <h1 className="font-display text-3xl text-foreground">
+            <span style={{ color: AM_COLOR }}>AM</span> Dashboard
+          </h1>
           <p className="text-muted-foreground text-sm mt-1">Welcome to the Nextwo AM Portal</p>
         </div>
         <div className="roblox-card py-20 text-center">
@@ -178,7 +182,7 @@ export function AMDashboardHome() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl text-foreground">
-            <span style={{ color: "#34d399" }}>AM</span> Dashboard
+            <span style={{ color: AM_COLOR }}>AM</span> Dashboard
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">Account Management KPI scorecard · {`Q${quarter} ${year}`}</p>
         </div>
@@ -190,12 +194,15 @@ export function AMDashboardHome() {
             <button key={q} onClick={() => setQuarter(q)} className={cn(
               "px-4 py-1.5 rounded-lg text-sm font-bold border transition-all",
               quarter === q
-                ? "text-white border-transparent"
+                ? "border-transparent text-white"
                 : "bg-card text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
-            )} style={quarter === q ? { background: "#34d399", borderColor: "#34d399" } : {}}>
+            )} style={quarter === q ? { background: AM_COLOR, borderColor: AM_COLOR } : {}}>
               Q{q}
             </button>
           ))}
+          <button className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
+            ✏️ Edit KPIs
+          </button>
         </div>
       </div>
 
@@ -228,14 +235,14 @@ export function AMDashboardHome() {
             </div>
             <div className="flex gap-4 flex-wrap text-center">
               {[
-                { label: "KPIs with Data", val: `${kpisWithData}/${kpisTotal}`, icon: <CheckCircle className="w-4 h-4" />, color: "#4ade80" },
-                { label: "Total Clients",  val: data?.setup?.total_clients ?? "—", icon: <Building2 className="w-4 h-4" />, color: "#60a5fa" },
-                { label: "Baseline MRR",   val: data?.setup?.baseline_mrr ? `${Math.round(Number(data.setup.baseline_mrr) / 1000)}K` : "—", icon: <TrendingUp className="w-4 h-4" />, color: "#34d399" },
+                { label: "KPIs with Data", val: `${kpisWithData}/${kpisTotal}`,                                                                                  icon: <CheckCircle className="w-4 h-4" />, color: "#4ade80" },
+                { label: "Total Clients",  val: String(data?.setup?.total_clients ?? "—"),                                                                       icon: <Building2 className="w-4 h-4" />,   color: "#60a5fa" },
+                { label: "Baseline MRR",   val: data?.setup?.baseline_mrr ? `${Math.round(Number(data.setup.baseline_mrr) / 1000)}K` : "—",                      icon: <TrendingUp className="w-4 h-4" />,  color: AM_COLOR   },
               ].map(({ label, val, icon, color }) => (
                 <div key={label} className="flex flex-col items-center gap-1">
                   <div className="w-10 h-10 rounded-xl flex items-center justify-center border"
                     style={{ background: `${color}18`, borderColor: `${color}33`, color }}>{icon}</div>
-                  <div className="text-lg font-black text-foreground">{String(val)}</div>
+                  <div className="text-lg font-black text-foreground">{val}</div>
                   <div className="text-[9px] font-bold text-muted-foreground uppercase tracking-wider">{label}</div>
                 </div>
               ))}
@@ -246,15 +253,15 @@ export function AMDashboardHome() {
 
       {/* Summary row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <SummaryBadge label="Total Clients"  value={data?.setup?.total_clients ? String(data.setup.total_clients) : "—"} icon={<Building2 className="w-4 h-4" />}    color="#6366f1" />
-        <SummaryBadge label="YTD Score"      value={data?.ytdTotal !== null && data?.ytdTotal !== undefined ? `${Math.round(data.ytdTotal * 100)}%` : "—"} icon={<TrendingUp className="w-4 h-4" />}   color="#10b981" />
-        <SummaryBadge label="Quarter"        value={`Q${quarter} / ${year}`}                                             icon={<Clock className="w-4 h-4" />}         color="#f59e0b" />
-        <SummaryBadge label="KPI Framework"  value="9 KPIs"                                                              icon={<AlertTriangle className="w-4 h-4" />} color="#f97316" />
+        <SummaryBadge label="Total Clients" value={data?.setup?.total_clients ? String(data.setup.total_clients) : "—"}      icon={<Building2 className="w-4 h-4" />}     color="#6366f1" />
+        <SummaryBadge label="YTD Score"     value={data?.ytdTotal !== null && data?.ytdTotal !== undefined ? `${Math.round(data.ytdTotal * 100)}%` : "—"} icon={<TrendingUp className="w-4 h-4" />}    color="#10b981" />
+        <SummaryBadge label="Quarter"       value={`Q${quarter} / ${year}`}                                                  icon={<Clock className="w-4 h-4" />}          color="#f59e0b" />
+        <SummaryBadge label="KPI Framework" value="9 KPIs"                                                                   icon={<AlertTriangle className="w-4 h-4" />}  color="#f97316" />
       </div>
 
       {/* No-data banner */}
       {!isLoading && data && !data.hasData && (
-        <div className="roblox-card px-6 py-5 border-dashed" style={{ borderColor: "#34d39955", background: "#34d39908" }}>
+        <div className="roblox-card px-6 py-5 border-dashed" style={{ borderColor: `${AM_COLOR}55`, background: `${AM_COLOR}08` }}>
           <div className="flex items-start gap-4">
             <div className="text-2xl flex-shrink-0">📂</div>
             <div>
@@ -262,6 +269,9 @@ export function AMDashboardHome() {
               <p className="text-xs text-muted-foreground mt-1">
                 Enter the {["January–March", "April–June", "July–September", "October–December"][quarter - 1]} monthly data to calculate Q{quarter} scores.
               </p>
+              <button className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
+                Enter Monthly Data →
+              </button>
             </div>
           </div>
         </div>
@@ -279,7 +289,7 @@ export function AMDashboardHome() {
             target: "—",
             score: null,
             ytd: null,
-          }))).map(kpi => <KpiCard key={kpi.id} kpi={kpi} showYtd={data?.hasData ?? false} />)}
+          }))).map(kpi => <KpiCard key={kpi.id} kpi={kpi} showYtd={data?.hasData ?? true} />)}
         </div>
       )}
 
@@ -287,6 +297,7 @@ export function AMDashboardHome() {
       <div className="roblox-card overflow-hidden">
         <div className="px-5 py-3 border-b border-border bg-white/[0.02] flex items-center justify-between">
           <span className="font-black text-sm text-foreground">AM KPI Framework — Weights & Targets</span>
+          <button className="text-xs font-bold hover:underline" style={{ color: AM_COLOR }}>Enter Data →</button>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -294,25 +305,25 @@ export function AMDashboardHome() {
               <th className="text-left px-4 py-2.5 text-muted-foreground font-bold">Code</th>
               <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">KPI Name</th>
               <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Weight</th>
-              <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Target</th>
+              <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Standard Target</th>
               <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Frequency</th>
             </tr></thead>
             <tbody>
               {[
-                { code: "AM1", name: "Net Revenue Retention (NRR)",       weight: "20%", target: "≥100%",                           freq: "Quarterly" },
-                { code: "AM2", name: "Upselling Revenue",                 weight: "20%", target: "325K JOD/Q",                      freq: "Monthly → Quarterly" },
-                { code: "AM3", name: "Collection On Time",                weight: "20%", target: "≥90%",                            freq: "Monthly → Quarterly" },
-                { code: "AM4", name: "Client Satisfaction Score",         weight: "10%", target: "≥80% per client",                 freq: "Monthly → Quarterly" },
-                { code: "AM5", name: "Client Engagement (Visits + QBRs)", weight: "8%",  target: "100% (QBRs: Mar/Jun/Sep/Dec)",    freq: "Monthly → Quarterly" },
-                { code: "AM6", name: "Client Visits (Client to Nextwo)",  weight: "5%",  target: "≥6/year cumulative",              freq: "Monthly (cumulative)" },
-                { code: "AM7", name: "Stability & Engagement",            weight: "7%",  target: "≥95% issue resolution",           freq: "Monthly → Quarterly" },
-                { code: "AM8", name: "Payment Terms Improvement",         weight: "5%",  target: "4 clients to ≤30 days by year-end", freq: "Cumulative" },
-                { code: "AM9", name: "Audit Compliance",                  weight: "5%",  target: "Effective + ≥90% findings closed", freq: "Quarterly + Annual (Q4)" },
+                { code: "AM1", name: "Net Revenue Retention (NRR)",       weight: "20%", target: "≥100% NRR",                           freq: "Quarterly" },
+                { code: "AM2", name: "Upselling Revenue",                 weight: "20%", target: "325K JOD per quarter",                 freq: "Monthly → Quarterly" },
+                { code: "AM3", name: "Collection On Time",                weight: "20%", target: "≥90% collected within terms",          freq: "Monthly → Quarterly" },
+                { code: "AM4", name: "Client Satisfaction Score",         weight: "10%", target: "≥80% of clients meet target",          freq: "Monthly → Quarterly" },
+                { code: "AM5", name: "Client Engagement (Visits + QBRs)", weight: "8%",  target: "100% visits + QBRs (Mar/Jun/Sep/Dec)", freq: "Monthly → Quarterly" },
+                { code: "AM6", name: "Client Visits (Client to Nextwo)",  weight: "5%",  target: "≥6 visits/year cumulative",            freq: "Monthly (cumulative)" },
+                { code: "AM7", name: "Stability & Engagement",            weight: "7%",  target: "≥95% issues resolved in 5 days",       freq: "Monthly → Quarterly" },
+                { code: "AM8", name: "Payment Terms Improvement",         weight: "5%",  target: "4 clients to ≤30 days by year-end",    freq: "Cumulative" },
+                { code: "AM9", name: "Audit Compliance",                  weight: "5%",  target: "Effective + ≥90% findings closed",     freq: "Quarterly + Annual (Q4)" },
               ].map((row, i) => (
                 <tr key={row.code} className={cn("border-b border-border/50", i % 2 === 0 ? "" : "bg-white/[0.015]")}>
-                  <td className="px-4 py-2.5"><span className="font-black font-mono" style={{ color: "#34d399" }}>{row.code}</span></td>
+                  <td className="px-4 py-2.5"><span className="font-black font-mono" style={{ color: AM_COLOR }}>{row.code}</span></td>
                   <td className="px-3 py-2.5 text-foreground font-medium">{row.name}</td>
-                  <td className="px-3 py-2.5 text-center font-black" style={{ color: "#34d399" }}>{row.weight}</td>
+                  <td className="px-3 py-2.5 text-center font-black" style={{ color: AM_COLOR }}>{row.weight}</td>
                   <td className="px-3 py-2.5 text-muted-foreground">{row.target}</td>
                   <td className="px-3 py-2.5 text-center text-muted-foreground">{row.freq}</td>
                 </tr>

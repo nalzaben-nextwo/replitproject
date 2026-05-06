@@ -59,9 +59,8 @@ const KPI_SECTIONS: KpiSection[] = [
     icon: "📊",
     accentColor: "#818cf8",
     role: null,
-    href: "/",                          // parent row links to the HR Dashboard
+    href: "/",
     items: [
-      { label: "Team KPIs",  emoji: "📊", href: "/hr-kpis", role: "manage" },
       { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis", role: null },
     ],
   },
@@ -72,13 +71,9 @@ const KPI_SECTIONS: KpiSection[] = [
     role: null,
     href: "/am-kpis",
     items: [
-      // Future pages — nav structure ready
-      { label: "AM KPIs",    emoji: "📊", href: "/am-kpis",    role: "manage" },
       { label: "My AM KPIs", emoji: "🎯", href: "/my-am-kpis", role: null },
     ],
   },
-  // Future — add more KPI sections here, e.g.:
-  // { label: "Sales KPIs", icon: "🎯", accentColor: "#f59e0b", role: null, items: [...] },
 ];
 
 // ─── Resources ────────────────────────────────────────────────────────────────
