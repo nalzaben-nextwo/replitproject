@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth-context";
-import { Loader2, LogOut, Swords } from "lucide-react";
+import { Loader2, LogOut, Swords, ChevronDown, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { CharacterSelector } from "./CharacterSelector";
 
@@ -21,18 +21,69 @@ const SKIN_ACCENT: Record<string, string> = {
   gold: "#fcd34d", royal: "#c084fc", storm: "#93c5fd", void: "#94a3b8",
 };
 
-const NAV: { label: string; emoji?: string; icon?: React.ElementType; href: string; role: string | null }[] = [
-  { label: "Dashboard",        emoji: "🏠",  href: "/",          role: null },
-  { label: "HR KPIs",          emoji: "📊",  href: "/hr-kpis",   role: "manage" },
-  { label: "⚔️ The War Room",  icon: Swords, href: "/war-room",  role: "admin" },
-  { label: "My HR KPIs",       emoji: "🎯",  href: "/my-kpis",   role: null },
-  { label: "Policies",     emoji: "📋", href: "/policies",     role: null },
-  { label: "Ask Me",       emoji: "💬", href: "/chat",         role: null },
-  { label: "Daily Spin",   emoji: "🎰", href: "/spin",         role: null },
-  { label: "Loot Shop",    emoji: "🛒", href: "/shop",         role: null },
-  { label: "Users",        emoji: "👥", href: "/users",        role: "manage" },
-  { label: "Departments",  emoji: "🏢", href: "/departments",  role: "admin" },
-  { label: "Activity Log", emoji: "📝", href: "/activity-log", role: "admin" },
+type NavRole = null | "manage" | "admin";
+
+interface NavSubItem {
+  label: string;
+  emoji: string;
+  href: string;
+  role: NavRole;
+}
+
+interface DeptSection {
+  dept: string;
+  icon: string;
+  accentColor: string;
+  items: NavSubItem[];
+}
+
+interface FlatNavItem {
+  label: string;
+  emoji?: string;
+  icon?: React.ElementType;
+  href: string;
+  role: NavRole;
+}
+
+const TOP_NAV: FlatNavItem[] = [
+  { label: "Dashboard", emoji: "🏠", href: "/", role: null },
+];
+
+const DEPT_SECTIONS: DeptSection[] = [
+  {
+    dept: "HR",
+    icon: "👥",
+    accentColor: "#818cf8",
+    items: [
+      { label: "HR KPIs",    emoji: "📊", href: "/hr-kpis", role: "manage" },
+      { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis", role: null },
+      { label: "Policies",   emoji: "📋", href: "/policies", role: null },
+      { label: "Ask Me",     emoji: "💬", href: "/chat",     role: null },
+    ],
+  },
+  {
+    dept: "AM",
+    icon: "🤝",
+    accentColor: "#34d399",
+    items: [
+      { label: "Policies",   emoji: "📋", href: "/policies", role: null },
+      { label: "Ask Me",     emoji: "💬", href: "/chat",     role: null },
+      // Future: { label: "AM KPIs", emoji: "📊", href: "/am-kpis", role: "manage" },
+      // Future: { label: "Sales KPIs", emoji: "📈", href: "/sales-kpis", role: "manage" },
+    ],
+  },
+  // Future departments — add here:
+  // { dept: "Sales",    icon: "🎯", accentColor: "#f59e0b", items: [...] },
+  // { dept: "Finance",  icon: "💰", accentColor: "#10b981", items: [...] },
+];
+
+const PLATFORM_NAV: FlatNavItem[] = [
+  { label: "The War Room", icon: Swords, href: "/war-room",     role: "admin" },
+  { label: "Daily Spin",   emoji: "🎰",  href: "/spin",         role: null },
+  { label: "Loot Shop",    emoji: "🛒",  href: "/shop",         role: null },
+  { label: "Users",        emoji: "👥",  href: "/users",        role: "manage" },
+  { label: "Departments",  emoji: "🏢",  href: "/departments",  role: "admin" },
+  { label: "Activity Log", emoji: "📝",  href: "/activity-log", role: "admin" },
 ];
 
 function XpBar({ level, xp }: { level: number; xp: number }) {
@@ -47,6 +98,105 @@ function XpBar({ level, xp }: { level: number; xp: number }) {
       <div className="bar-track">
         <div className="bar-fill-xp" style={{ width: `${pct}%` }} />
       </div>
+    </div>
+  );
+}
+
+function FlatNavLink({ item, isAdmin, canManage }: { item: FlatNavItem; isAdmin: boolean; canManage: boolean }) {
+  const [location] = useLocation();
+  if (item.role === "admin" && !isAdmin) return null;
+  if (item.role === "manage" && !canManage) return null;
+
+  const isActive = location === item.href || (item.href !== "/" && location.startsWith(item.href));
+  return (
+    <Link href={item.href}>
+      <div className={cn(
+        "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer",
+        isActive
+          ? "bg-primary/15 text-primary border border-primary/20"
+          : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
+      )}>
+        {item.icon
+          ? <item.icon className="w-4 h-4 shrink-0" />
+          : <span className="text-base w-5 text-center">{item.emoji}</span>}
+        <span>{item.label}</span>
+        {isActive && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />}
+      </div>
+    </Link>
+  );
+}
+
+function DeptNavSection({
+  section,
+  isAdmin,
+  canManage,
+  defaultOpen,
+}: {
+  section: DeptSection;
+  isAdmin: boolean;
+  canManage: boolean;
+  defaultOpen: boolean;
+}) {
+  const [location] = useLocation();
+  const [open, setOpen] = useState(defaultOpen);
+
+  const visibleItems = section.items.filter(item =>
+    item.role === null ||
+    (item.role === "manage" && canManage) ||
+    (item.role === "admin" && isAdmin)
+  );
+
+  if (visibleItems.length === 0) return null;
+
+  const anyActive = visibleItems.some(item =>
+    location === item.href || (item.href !== "/" && location.startsWith(item.href))
+  );
+
+  return (
+    <div>
+      {/* Dept header row */}
+      <button
+        onClick={() => setOpen(o => !o)}
+        className={cn(
+          "w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer",
+          anyActive && !open
+            ? "text-foreground bg-white/[0.06]"
+            : "text-foreground hover:bg-white/[0.04]"
+        )}
+      >
+        <span className="text-base w-5 text-center">{section.icon}</span>
+        <span className="flex-1 text-left">{section.dept}</span>
+        {anyActive && !open && (
+          <div className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: section.accentColor }} />
+        )}
+        {open
+          ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+        }
+      </button>
+
+      {/* Sub-items */}
+      {open && (
+        <div className="ml-4 pl-3 border-l border-border/60 mt-0.5 mb-1 space-y-0.5">
+          {visibleItems.map(item => {
+            const isActive = location === item.href || (item.href !== "/" && location.startsWith(item.href));
+            return (
+              <Link key={`${section.dept}-${item.href}-${item.label}`} href={item.href}>
+                <div className={cn(
+                  "flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-semibold transition-all duration-150 cursor-pointer",
+                  isActive
+                    ? "text-primary bg-primary/10 border border-primary/15"
+                    : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
+                )}>
+                  <span className="text-sm w-4 text-center">{item.emoji}</span>
+                  <span>{item.label}</span>
+                  {isActive && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />}
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -78,9 +228,9 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const isAdmin = user.role === "SUPER_ADMIN";
   const canManage = isAdmin || user.role === "MANAGER";
 
-  const visibleNav = NAV.filter(n =>
-    n.role === null || (n.role === "admin" && isAdmin) || (n.role === "manage" && canManage)
-  );
+  // Determine which dept section to auto-open based on current route
+  const deptRoutes = ["/hr-kpis", "/my-kpis", "/policies", "/chat"];
+  const onDeptRoute = deptRoutes.some(r => location === r || location.startsWith(r));
 
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-background">
@@ -123,26 +273,39 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Nav */}
-        <nav className="flex-1 overflow-y-auto px-2 pb-3">
-          <div className="space-y-0.5">
-            {visibleNav.map(item => {
-              const isActive = location === item.href || (item.href !== "/" && location.startsWith(item.href));
-              return (
-                <Link key={item.href} href={item.href}>
-                  <div className={cn(
-                    "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all duration-150 cursor-pointer",
-                    isActive ? "bg-primary/15 text-primary border border-primary/20" : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
-                  )}>
-                    {item.icon
-                      ? <item.icon className="w-4 h-4 shrink-0" />
-                      : <span className="text-base w-5 text-center">{item.emoji}</span>}
-                    <span>{item.label}</span>
-                    {isActive && <div className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />}
-                  </div>
-                </Link>
-              );
-            })}
+        <nav className="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
+
+          {/* Top flat items */}
+          {TOP_NAV.map(item => (
+            <FlatNavLink key={item.href} item={item} isAdmin={isAdmin} canManage={canManage} />
+          ))}
+
+          {/* Departments section */}
+          <div className="pt-2 pb-0.5">
+            <p className="px-3 text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 mb-1">Departments</p>
+            <div className="space-y-0.5">
+              {DEPT_SECTIONS.map(section => (
+                <DeptNavSection
+                  key={section.dept}
+                  section={section}
+                  isAdmin={isAdmin}
+                  canManage={canManage}
+                  defaultOpen={onDeptRoute}
+                />
+              ))}
+            </div>
           </div>
+
+          {/* Platform section */}
+          <div className="pt-2 pb-0.5">
+            <p className="px-3 text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 mb-1">Platform</p>
+            <div className="space-y-0.5">
+              {PLATFORM_NAV.map(item => (
+                <FlatNavLink key={item.href} item={item} isAdmin={isAdmin} canManage={canManage} />
+              ))}
+            </div>
+          </div>
+
         </nav>
 
         {/* Sign out */}
