@@ -460,6 +460,20 @@ export async function runMigrations(): Promise<void> {
   await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS revision_history       JSONB NOT NULL DEFAULT '[]'`);
   await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS tags                  TEXT[] NOT NULL DEFAULT '{}'`);
 
+  // ── Phase B audit/slug additions (idempotent) ─────────────────────────────────────────────────────────────────────
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS slug TEXT`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL`);
+  // Backfill slug from doc_id (lowercased) for any existing rows where slug is null
+  await db.execute(sql`UPDATE policies SET slug = LOWER(doc_id) WHERE slug IS NULL AND doc_id IS NOT NULL AND doc_id <> ''`);
+  // Unique index on slug (partial: skip nulls so we never reject inserts before backfill on legacy rows)
+  await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_policies_slug ON policies (slug) WHERE slug IS NOT NULL`);
+  // Composite index for the most common filter path (department + status)
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_policies_dept_status ON policies (department_id, status)`);
+  // Index on department_id alone for joins / dept-scoped lookups
+  await db.execute(sql`CREATE INDEX IF NOT EXISTS idx_policies_dept ON policies (department_id)`);
+  // Audit-friendly default for updated_at: ensure trigger-less updates still bump updated_at via app code
+  await db.execute(sql`ALTER TABLE policies ALTER COLUMN updated_at SET DEFAULT NOW()`);
+
   // ── Clauses: numbered policy statement clauses with vector embeddings ───────
   await db.execute(sql`
     CREATE TABLE IF NOT EXISTS clauses (

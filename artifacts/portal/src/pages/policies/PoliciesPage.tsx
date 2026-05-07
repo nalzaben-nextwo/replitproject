@@ -55,17 +55,6 @@ const STATUS_COLOR: Record<string, string> = {
   archived:  "bg-zinc-500/15 text-zinc-400 border-zinc-500/30",
 };
 
-// ─── Department filter chips (fixed order, short labels) ─────────────────────
-const DEPT_CHIPS: Array<{ label: string; value: string }> = [
-  { label: "All",        value: "all" },
-  { label: "HR",         value: "HR" },
-  { label: "Sales",      value: "Sales" },
-  { label: "AM",         value: "Account Management" },
-  { label: "Finance",    value: "Finance" },
-  { label: "Commercial", value: "Commercial" },
-  { label: "IT Ops",     value: "IT Operations" },
-  { label: "HR Ops",     value: "HR Operations" },
-];
 
 // ─── Department icons & display labels ────────────────────────────────────────
 const DEPT_CONFIG: Record<string, { icon: string; label: string }> = {
@@ -1107,9 +1096,18 @@ export function PoliciesPage() {
   }
 
   // ── Filter & group ────────────────────────────────────────────────────────
-  const filteredByDept = (isAdmin && filterDept !== "all")
-    ? policies.filter(p => (p.department_name ?? p.category ?? "General") === filterDept)
-    : policies;
+  // Defence-in-depth: non-admin users are locked to their own department even
+  // if the API somehow returns extra policies. SUPER_ADMIN gets full access
+  // with an optional per-department chip filter.
+  const filteredByDept = isAdmin
+    ? (filterDept !== "all"
+        ? policies.filter(p => (p.department_name ?? p.category ?? "General") === filterDept)
+        : policies)
+    : policies.filter(p =>
+        user?.departmentId != null
+          ? p.department_id === user.departmentId
+          : false
+      );
 
   const filtered = filterStatus === "all"
     ? filteredByDept

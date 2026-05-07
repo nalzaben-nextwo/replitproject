@@ -12,3 +12,5 @@ export * from "./transactions";
 export * from "./shopItems";
 export * from "./kpiTasks";
 export * from "./objectUploadGrants";
+export * from "./policies";
+export * from "./clauses";
