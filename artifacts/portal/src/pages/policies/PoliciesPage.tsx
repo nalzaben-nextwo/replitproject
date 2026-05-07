@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from "react";
+import { useSearch } from "wouter";
 import { useAuth } from "@/hooks/use-auth-context";
 import {
   Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp,
@@ -991,6 +992,27 @@ export function PoliciesPage() {
       .catch(() => {});
   }, [user?.departmentId, isAdmin]);
 
+  // Re-sync filterDept from URL on every navigation (e.g., sidebar HR/AM links).
+  // Without this, switching between /policies?dept=HR and /policies?dept=Account+Management
+  // does not update the active filter because the departments-fetch effect above only
+  // runs once per user/isAdmin change.
+  const __searchString = useSearch();
+  React.useEffect(() => {
+    const params = new URLSearchParams(__searchString);
+    const d = params.get("dept");
+    if (!d) {
+      if (isAdmin) {
+        setFilterDept("all");
+        setDeptName(null);
+      }
+      return;
+    }
+    const decoded = decodeURIComponent(d);
+    setFilterDept(decoded);
+    if (isAdmin) setDeptName(decoded);
+    setActive(null);
+  }, [__searchString, isAdmin]);
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -1092,6 +1114,18 @@ export function PoliciesPage() {
   const filtered = filterStatus === "all"
     ? filteredByDept
     : filteredByDept.filter(p => (p.status ?? "draft") === filterStatus);
+
+  // Auto-reset active policy when it falls outside the current filter.
+  // Without this, clicking a dept chip or navigating via /policies?dept=XX leaves
+  // the previously-selected policy visible in the detail panel even though it
+  // belongs to a different department.
+  React.useEffect(() => {
+    if (active === null) return;
+    const stillVisible = filtered.some(p => p.id === active);
+    if (!stillVisible) {
+      setActive(filtered[0]?.id ?? null);
+    }
+  }, [filterDept, filterStatus, filtered, active]);
 
   // Group by department for admin (only when showing "All")
   const grouped: Record<string, Policy[]> = {};
