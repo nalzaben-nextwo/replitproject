@@ -4,7 +4,6 @@ import { useAuth } from "@/hooks/use-auth-context";
 import {
   Loader2,
   LogOut,
-  Swords,
   ChevronDown,
   ChevronRight,
 } from "lucide-react";
@@ -110,7 +109,6 @@ const RESOURCES_NAV: FlatNavItem[] = [
 
 // ─── Platform ─────────────────────────────────────────────────────────────────
 const PLATFORM_NAV: FlatNavItem[] = [
-  { label: "The War Room", icon: Swords, href: "/war-room", role: "admin" },
   { label: "Daily Spin", emoji: "🎰", href: "/spin", role: null },
   { label: "Loot Shop", emoji: "🛒", href: "/shop", role: null },
   { label: "Users", emoji: "👥", href: "/users", role: "manage" },

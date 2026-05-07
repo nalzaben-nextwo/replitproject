@@ -20,7 +20,6 @@ import { SpinPage } from "@/pages/spin/SpinPage";
 import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
 import { PoliciesPage } from "@/pages/policies/PoliciesPage";
 import { MyHRKpisPage, MyAMKpisPage } from "@/pages/my-kpis/MyPersonalKpisPage";
-import { WarRoomPage } from "@/pages/war-room/WarRoomPage";
 import { AMDashboardHome } from "@/pages/am-kpis/AMDashboardHome";
 import { useEffect } from "react";
 
@@ -95,9 +94,6 @@ function Router() {
       </Route>
       <Route path="/spin">
         <Layout><ProtectedRoute component={SpinPage} /></Layout>
-      </Route>
-      <Route path="/war-room">
-        <Layout><ProtectedRoute component={WarRoomPage} /></Layout>
       </Route>
       <Route path="/am-kpis">
         <Layout><ProtectedRoute component={AMDashboardHome} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["am", "account"]} /></Layout>
