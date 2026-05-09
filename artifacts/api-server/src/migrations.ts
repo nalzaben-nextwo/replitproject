@@ -430,8 +430,21 @@ export async function runMigrations(): Promise<void> {
   // ── Phase B audit/slug additions (idempotent) ─────────────────────────────────────────────────────────────────────
   await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS slug TEXT`);
   await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL`);
-  // Backfill slug from doc_id (lowercased) for any existing rows where slug is null
-  await db.execute(sql`UPDATE policies SET slug = LOWER(doc_id) WHERE slug IS NULL AND doc_id IS NOT NULL AND doc_id <> ''`);
+  // Backfill slug from doc_id (lowercased) for any existing rows where slug is null.
+  // DISTINCT ON (LOWER(doc_id)) ensures we update at most one row per unique doc_id
+  // even when duplicates exist, preventing unique-constraint collisions on re-runs.
+  await db.execute(sql`
+    UPDATE policies SET slug = LOWER(doc_id)
+    WHERE id IN (
+      SELECT DISTINCT ON (LOWER(doc_id)) id
+      FROM policies
+      WHERE slug IS NULL AND doc_id IS NOT NULL AND doc_id <> ''
+        AND LOWER(doc_id) NOT IN (
+          SELECT slug FROM policies WHERE slug IS NOT NULL
+        )
+      ORDER BY LOWER(doc_id), id ASC
+    )
+  `);
   // Unique index on slug (partial: skip nulls so we never reject inserts before backfill on legacy rows)
   await db.execute(sql`CREATE UNIQUE INDEX IF NOT EXISTS idx_policies_slug ON policies (slug) WHERE slug IS NOT NULL`);
   // Composite index for the most common filter path (department + status)
