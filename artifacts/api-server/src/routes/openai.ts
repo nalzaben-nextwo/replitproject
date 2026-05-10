@@ -48,6 +48,7 @@ export async function findRelevantPolicies(
   deptName: string | null,
   departmentId: number | null,
   searchAll: boolean,
+  restrictToPublished: boolean = true,
 ): Promise<string> {
   try {
     if (!departmentId && !searchAll) return "";
@@ -75,6 +76,9 @@ export async function findRelevantPolicies(
       const deptFilter = (!searchAll && departmentId)
         ? sql`AND p.department_id = ${departmentId}`
         : sql``;
+      const statusFilter = restrictToPublished
+        ? sql`AND p.status = 'published'`
+        : sql``;
 
       const raw = await db.execute(sql`
         SELECT p.id, p.title,
@@ -83,7 +87,7 @@ export async function findRelevantPolicies(
                LEFT(COALESCE(NULLIF(p.policy_statement,''), p.purpose, p.content::text), 800) AS preview
         FROM policies p
         LEFT JOIN departments d ON d.id = p.department_id
-        WHERE (${likeConditions}) ${deptFilter}
+        WHERE (${likeConditions}) ${deptFilter} ${statusFilter}
         ORDER BY p.updated_at DESC
         LIMIT 4
       `) as { rows: typeof policyRows };
@@ -99,6 +103,9 @@ export async function findRelevantPolicies(
       const deptFilter = (!searchAll && departmentId)
         ? sql`AND p.department_id = ${departmentId}`
         : sql``;
+      const statusFilter = restrictToPublished
+        ? sql`AND p.status = 'published'`
+        : sql``;
 
       const raw = await db.execute(sql`
         SELECT c.clause_number, c.text,
@@ -110,7 +117,7 @@ export async function findRelevantPolicies(
         FROM clauses c
         JOIN policies p ON p.id = c.policy_id
         LEFT JOIN departments d ON d.id = p.department_id
-        WHERE c.embedding IS NOT NULL ${deptFilter}
+        WHERE c.embedding IS NOT NULL ${deptFilter} ${statusFilter}
         ORDER BY c.embedding <=> ${vecLiteral}::vector
         LIMIT 6
       `) as { rows: typeof clauseRows };
@@ -504,7 +511,7 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
     const searchQuery = recentUserContext
       ? `${recentUserContext} • ${body.content}`
       : body.content;
-    const policyContext = await findRelevantPolicies(searchQuery, scopedDeptName, effectiveDeptId, searchAll);
+    const policyContext = await findRelevantPolicies(searchQuery, scopedDeptName, effectiveDeptId, searchAll, !isSuperAdmin);
 
     // Build the fallback phrase the LLM must use when nothing is covered.
     // Use the scoped department name, or "company" when searching all departments.

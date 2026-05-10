@@ -1228,7 +1228,10 @@ export function PoliciesPage() {
           <div className="space-y-3">
             {/* Status filter */}
             <div className="flex gap-1 flex-wrap">
-              {(["all", "published", "draft", "archived"] as const).map(s => (
+              {(canManage
+                ? ["all", "published", "draft", "archived"]
+                : ["all", "published"]
+              ).map(s => (
                 <button key={s} onClick={() => setFilterStatus(s)}
                   className={cn("text-[10px] font-black px-2.5 py-1 rounded-full border transition-all",
                     filterStatus === s

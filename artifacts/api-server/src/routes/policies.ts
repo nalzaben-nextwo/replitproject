@@ -140,11 +140,14 @@ router.get("/policies", requireAuth, async (req, res) => {
       return void res.json(rows(r));
     }
     if (!user.departmentId) return void res.json([]);
+    const statusFilter = (user.role === "MANAGER")
+      ? sql``
+      : sql`AND p.status = 'published'`;
     const r = await db.execute(sql`
       SELECT p.*, d.name AS department_name
       FROM policies p
       LEFT JOIN departments d ON d.id = p.department_id
-      WHERE p.department_id = ${user.departmentId}
+      WHERE p.department_id = ${user.departmentId} ${statusFilter}
       ORDER BY p.created_at
     `);
     res.json(rows(r));
@@ -171,6 +174,9 @@ router.get("/policies/:id", requireAuth, async (req, res) => {
       if (!user.departmentId || policy.department_id !== user.departmentId) {
         return void res.status(403).json({ message: "Not authorized" });
       }
+      if (user.role !== "MANAGER" && policy.status !== "published") {
+        return void res.status(403).json({ message: "Not authorized" });
+      }
     }
     res.json(policy);
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed" }); }
@@ -183,12 +189,17 @@ router.get("/policies/:id/clauses", requireAuth, async (req, res) => {
     const id = Number(req.params.id);
 
     // Verify access
-    const pr = rows<{ department_id: number | null }>(
-      await db.execute(sql`SELECT department_id FROM policies WHERE id = ${id}`)
+    const pr = rows<{ department_id: number | null; status: string | null }>(
+      await db.execute(sql`SELECT department_id, status FROM policies WHERE id = ${id}`)
     );
     if (!pr[0]) return void res.status(404).json({ message: "Policy not found" });
-    if (user.role !== "SUPER_ADMIN" && pr[0].department_id !== user.departmentId) {
-      return void res.status(403).json({ message: "Not authorized" });
+    if (user.role !== "SUPER_ADMIN") {
+      if (pr[0].department_id !== user.departmentId) {
+        return void res.status(403).json({ message: "Not authorized" });
+      }
+      if (user.role !== "MANAGER" && pr[0].status !== "published") {
+        return void res.status(403).json({ message: "Not authorized" });
+      }
     }
 
     const r = await db.execute(sql`
