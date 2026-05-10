@@ -5,6 +5,7 @@ import { z } from "zod/v4";
 export const departmentsTable = pgTable("departments", {
   id: serial("id").primaryKey(),
   name: text("name").notNull().unique(),
+  code: text("code").unique(),
   description: text("description"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

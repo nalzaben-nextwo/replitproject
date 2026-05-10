@@ -1,24 +1,40 @@
 import { Router, type IRouter } from "express";
 import type { Request, Response, NextFunction } from "express";
-import { db } from "@workspace/db";
-import { sql } from "drizzle-orm";
+import { db, departmentsTable } from "@workspace/db";
+import { sql, eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import "../types";
 
 const router: IRouter = Router();
 
-// TODO: verify this ID against the departments table; defaulting to 1 (HR dept).
-const HR_DEPT_ID = 1;
+/**
+ * Resolves the HR department's numeric ID from the database by looking up the
+ * row whose `code` column equals the stable identifier 'HR'. This avoids
+ * relying on any hardcoded numeric constant and remains correct regardless of
+ * the order departments were inserted or the environment they came from.
+ */
+async function resolveHrDeptId(): Promise<number | null> {
+  const [hrDept] = await db
+    .select({ id: departmentsTable.id })
+    .from(departmentsTable)
+    .where(eq(departmentsTable.code, "HR"))
+    .limit(1);
+  return hrDept?.id ?? null;
+}
 
 /**
  * Restricts HR Ops endpoints to SUPER_ADMIN or managers/users who belong to
- * the HR department. This replaces the broken requireDepartmentAccess pattern
- * that compared a manager's department against their own department (always true).
+ * the HR department. The HR department is resolved by name from the database
+ * so that this check remains correct regardless of which numeric ID the HR
+ * department happens to have in any given environment.
  */
-function requireHrAccess(req: Request, res: Response, next: NextFunction) {
+async function requireHrAccess(req: Request, res: Response, next: NextFunction) {
   if (!req.user) return void res.status(401).json({ error: "Unauthorized" });
   if (req.user.role === "SUPER_ADMIN") return next();
-  if (req.user.departmentId !== HR_DEPT_ID) {
+
+  const hrDeptId = await resolveHrDeptId();
+
+  if (hrDeptId === null || req.user.departmentId !== hrDeptId) {
     return void res.status(403).json({ error: "HR department access only" });
   }
   return next();
@@ -184,19 +200,6 @@ function calculateKpiScore(
 // viewQuarter: when provided, bounds `ytd` and `ytdTotal` to Q1..viewQuarter only.
 // This prevents future-quarter data from leaking into a prior quarter's YTD display.
 async function buildScorecardForDepartment(departmentId: number, year: number, viewQuarter?: number) {
-  const resolvedDeptId = departmentId ?? HR_DEPT_ID;
-  if (resolvedDeptId !== HR_DEPT_ID) {
-    return {
-      year,
-      setup: { cohort_size: 0, leadership_count: 0, leadership_names: [], clients: [] },
-      kpiScores: [],
-      weightedTotals: { q1: null, q2: null, q3: null, q4: null } as Record<string, number | null>,
-      ytdTotal: null as number | null,
-      kpiDefs: KPI_DEFS,
-      hasData: { q1: false, q2: false, q3: false, q4: false },
-    };
-  }
-
   const [setupRows, quarterlyRows, timesheetRows, monthlyRows] = await Promise.all([
     db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`),
     db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`),
@@ -308,7 +311,9 @@ router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
   try {
     const year        = Number(req.query.year) || 2026;
     const viewQuarter = req.query.quarter ? Number(req.query.quarter) : undefined;
-    const data        = await buildScorecardForDepartment(HR_DEPT_ID, year, viewQuarter);
+    const hrDeptId    = await resolveHrDeptId();
+    if (hrDeptId === null) return void res.status(500).json({ message: "HR department not found" });
+    const data        = await buildScorecardForDepartment(hrDeptId, year, viewQuarter);
     res.json(data);
   } catch (err) {
     console.error(err);
@@ -324,7 +329,9 @@ router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
   try {
     const year    = Number(req.query.year)    || 2026;
     const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
-    const data    = await buildScorecardForDepartment(HR_DEPT_ID, year, quarter);   // viewQuarter bounds YTD
+    const hrDeptId = await resolveHrDeptId();
+    if (hrDeptId === null) return void res.status(500).json({ message: "HR department not found" });
+    const data    = await buildScorecardForDepartment(hrDeptId, year, quarter);   // viewQuarter bounds YTD
 
     const qKey = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
     const kpis = data.kpiScores.map(k => ({

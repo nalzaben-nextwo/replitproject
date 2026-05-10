@@ -18,6 +18,7 @@ export async function seedIfEmpty() {
 
   const [hrDept] = await db.insert(departmentsTable).values({
     name: "HR Guild",
+    code: "HR",
     description: "The Human Resources Guild — masters of policy and procedure.",
   }).returning();
 

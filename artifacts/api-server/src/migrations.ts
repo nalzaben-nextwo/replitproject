@@ -473,6 +473,43 @@ export async function runMigrations(): Promise<void> {
     WHERE embedding IS NOT NULL
   `);
 
+  // === Departments: stable code column ===
+  // Adds a unique `code` column used as a stable, environment-independent
+  // identifier for canonical departments (e.g. 'HR'). This replaces the
+  // previous pattern of relying on the numeric primary key being a certain
+  // value, which is not guaranteed across environments.
+  await db.execute(sql`
+    ALTER TABLE departments ADD COLUMN IF NOT EXISTS code TEXT UNIQUE
+  `);
+  // Stamp the HR department with code='HR' using the exact canonical name
+  // 'HR Guild' from the seed. This is an exact string match — no fuzzy
+  // patterns — so it cannot accidentally tag the wrong department.
+  // Idempotent: the WHERE clause skips rows that already have a code.
+  await db.execute(sql`
+    UPDATE departments
+    SET code = 'HR'
+    WHERE name = 'HR Guild'
+      AND code IS NULL
+  `);
+
+  // Post-migration invariant: exactly one department must carry code='HR'.
+  // If the invariant is violated (zero or more than one), the server logs a
+  // startup error and refuses to proceed so the problem surfaces immediately
+  // rather than silently granting or denying HR Ops access.
+  const hrCodeCheck = await db.execute(sql`
+    SELECT COUNT(*) AS cnt FROM departments WHERE code = 'HR'
+  `);
+  const hrCount = Number((hrCodeCheck.rows[0] as { cnt: string }).cnt);
+  if (hrCount !== 1) {
+    throw new Error(
+      `[migrations] HR department invariant violated: expected exactly 1 department ` +
+      `with code='HR', found ${hrCount}. ` +
+      `Manually identify your HR department and run: ` +
+      `UPDATE departments SET code='HR' WHERE name = '<your HR department name>'; ` +
+      `then restart the server.`
+    );
+  }
+
   // === Canonical departments seed ===
   // Ensures core departments (e.g. Account Management) exist so dept-scoped
   // policies, users and KPIs can be attached. Idempotent via UNIQUE(name).
