@@ -75,19 +75,40 @@ async function generateEmbedding(text: string): Promise<number[] | null> {
   }
 }
 
+/** Maximum number of clauses processed per policy sync. */
+const MAX_CLAUSES = 200;
+
 /**
  * Rebuild the clauses table for a policy.
- * Parses policy_statement into numbered clauses, generates embeddings, and upserts.
+ * Parses policy_statement into numbered clauses, generates embeddings in a single
+ * batched API call, and upserts. Clause count is capped to prevent cost exhaustion.
  * Runs asynchronously — callers should not await unless they need to block.
  */
 async function syncClauses(policyId: number, policyStatement: string): Promise<void> {
-  const parsed = parseClauseNumbers(policyStatement);
+  const allParsed = parseClauseNumbers(policyStatement);
+  // Cap clause count to prevent unbounded embedding fan-out
+  const parsed = allParsed.slice(0, MAX_CLAUSES);
+
   // Remove old clauses for this policy
   await db.execute(sql`DELETE FROM clauses WHERE policy_id = ${policyId}`);
   if (parsed.length === 0) return;
 
-  for (const clause of parsed) {
-    const embedding = await generateEmbedding(clause.text);
+  // Batch all embedding inputs into a single API call
+  let embeddings: (number[] | null)[] = parsed.map(() => null);
+  try {
+    const resp = await openai.embeddings.create({
+      model: "text-embedding-3-small",
+      input: parsed.map(c => c.text.slice(0, 8000)),
+      dimensions: 1536,
+    });
+    embeddings = parsed.map((_, i) => resp.data[i]?.embedding ?? null);
+  } catch (err) {
+    console.error("Batch embedding error:", err);
+  }
+
+  for (let i = 0; i < parsed.length; i++) {
+    const clause = parsed[i];
+    const embedding = embeddings[i];
     if (embedding) {
       const vecLiteral = `[${embedding.join(",")}]`;
       await db.execute(sql`
@@ -408,6 +429,103 @@ router.delete("/policies/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to delete policy" }); }
 });
 
+// ─── ZIP archive-bomb guard ───────────────────────────────────────────────────
+
+/**
+ * Inspect a ZIP buffer (OOXML .xlsx/.docx are ZIP containers) by reading the
+ * central directory metadata WITHOUT decompressing any entry content.
+ * Returns an error string if the archive looks like a bomb or is malformed,
+ * or null if safe.
+ *
+ * This function is intentionally fail-closed: any inconsistency in the
+ * central directory structure (missing entries, out-of-bounds offsets, wrong
+ * signatures) results in rejection rather than a silent pass.
+ *
+ * Note: ZIP64 archives use 0xFFFF/0xFFFFFFFF sentinel values in the EOCD
+ * header to indicate that the real counts/offsets live in a ZIP64 EOCD.
+ * We detect and reject ZIP64 archives because the standard EOCD sentinel
+ * values cannot be verified safely without a full ZIP64 parser.
+ *
+ * Limits:
+ *  - maxEntries: maximum number of ZIP entries allowed
+ *  - maxUncompressedBytes: maximum total uncompressed size across all entries
+ */
+function inspectZipBomb(
+  buf: Buffer,
+  maxEntries = 1000,
+  maxUncompressedBytes = 50 * 1024 * 1024,
+): string | null {
+  if (buf.length < 22) return "File is too small to be a valid ZIP archive";
+
+  const EOCD_SIG = 0x06054b50;
+
+  // Scan backward from end of buffer to find the EOCD record (up to 64 KB comment)
+  const scanStart = Math.max(0, buf.length - 65536 - 22);
+  let eocdOffset = -1;
+  for (let i = buf.length - 22; i >= scanStart; i--) {
+    if (buf.readUInt32LE(i) === EOCD_SIG) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset === -1) return "File is not a valid ZIP archive (EOCD record not found)";
+
+  const totalEntries = buf.readUInt16LE(eocdOffset + 10);
+  const cdSize       = buf.readUInt32LE(eocdOffset + 12);
+  const cdOffset     = buf.readUInt32LE(eocdOffset + 16);
+
+  // Detect ZIP64 archives (sentinel values 0xFFFF / 0xFFFFFFFF indicate ZIP64 EOCD)
+  if (totalEntries === 0xFFFF || cdSize === 0xFFFFFFFF || cdOffset === 0xFFFFFFFF) {
+    return "ZIP64 archives are not supported for policy import";
+  }
+
+  if (totalEntries > maxEntries) {
+    return `Archive contains too many entries (${totalEntries} > ${maxEntries} limit)`;
+  }
+
+  // Verify the central directory lies within the buffer
+  if (cdOffset > buf.length || cdOffset + cdSize > buf.length) {
+    return "Archive structure is invalid (central directory out of bounds)";
+  }
+
+  // Walk the central directory, accumulating uncompressed sizes — no decompression
+  const CD_SIG = 0x02014b50;
+  let pos = cdOffset;
+  let totalUncompressed = 0;
+  let entriesFound = 0;
+
+  for (let i = 0; i < totalEntries; i++) {
+    if (pos + 46 > buf.length) {
+      // Fail closed: EOCD claimed N entries but central directory ran short
+      return "Archive structure is invalid (central directory truncated)";
+    }
+    if (buf.readUInt32LE(pos) !== CD_SIG) {
+      // Fail closed: unexpected signature where a central directory entry was expected
+      return "Archive structure is invalid (unexpected signature in central directory)";
+    }
+
+    const uncompressedSize = buf.readUInt32LE(pos + 24);
+    totalUncompressed += uncompressedSize;
+
+    if (totalUncompressed > maxUncompressedBytes) {
+      return `Archive total uncompressed size exceeds the ${Math.round(maxUncompressedBytes / 1024 / 1024)} MB safety limit`;
+    }
+
+    const fileNameLen = buf.readUInt16LE(pos + 28);
+    const extraLen    = buf.readUInt16LE(pos + 30);
+    const commentLen  = buf.readUInt16LE(pos + 32);
+    pos += 46 + fileNameLen + extraLen + commentLen;
+    entriesFound++;
+  }
+
+  // Fail closed: if fewer entries were found than declared, reject
+  if (entriesFound !== totalEntries) {
+    return "Archive structure is invalid (entry count mismatch)";
+  }
+
+  return null; // archive passed all checks
+}
+
 // ─── Parsed policy shape returned by AI import ────────────────────────────────
 interface ParsedPolicy {
   title?: string;
@@ -489,15 +607,31 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
       text = file.buffer.toString("utf-8");
 
     } else if (ext === "xlsx" || mime.includes("spreadsheet") || mime.includes("excel")) {
+      // Pre-parse ZIP inspection — reject archive bombs before any decompression
+      const zipErr = inspectZipBomb(file.buffer);
+      if (zipErr) return void res.status(422).json({ message: `File rejected: ${zipErr}` });
+
       const ExcelJS = await import("exceljs");
       const wb = new ExcelJS.Workbook();
       // eslint-disable-next-line @typescript-eslint/ban-ts-comment
       // @ts-expect-error exceljs Buffer type predates Node generic Buffer
       await wb.xlsx.load(file.buffer);
       const lines: string[] = [];
+      // Cap sheets and rows as a secondary defence layer
+      const MAX_SHEETS = 10;
+      const MAX_ROWS_PER_SHEET = 2000;
+      const MAX_EXTRACTED_CHARS = 500_000;
+      let sheetCount = 0;
+      let totalChars = 0;
+      let bombed = false;
       wb.eachSheet((ws) => {
+        if (bombed || sheetCount >= MAX_SHEETS) return;
+        sheetCount++;
         const csvRows: string[] = [];
+        let rowCount = 0;
         ws.eachRow((row) => {
+          if (rowCount >= MAX_ROWS_PER_SHEET) return;
+          rowCount++;
           const vals = (row.values as unknown[]).slice(1).map((v) => {
             if (v === null || v === undefined) return "";
             if (typeof v === "object" && "text" in (v as object)) return String((v as { text: string }).text);
@@ -505,23 +639,45 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
           });
           csvRows.push(vals.join(","));
         });
-        if (csvRows.length) lines.push(`=== ${ws.name} ===\n${csvRows.join("\n")}`);
+        if (csvRows.length) {
+          const chunk = `=== ${ws.name} ===\n${csvRows.join("\n")}`;
+          totalChars += chunk.length;
+          if (totalChars > MAX_EXTRACTED_CHARS) { bombed = true; return; }
+          lines.push(chunk);
+        }
       });
+      if (bombed) {
+        return void res.status(422).json({ message: "File content is too large to process. Please upload a smaller file." });
+      }
       text = lines.join("\n\n");
 
     } else if (ext === "xls") {
       return void res.status(400).json({ message: "Legacy .xls format is not supported. Please save your file as .xlsx and try again." });
 
     } else if (ext === "docx" || mime.includes("wordprocessingml") || mime.includes("word")) {
+      // Pre-parse ZIP inspection — reject archive bombs before any decompression
+      const zipErr = inspectZipBomb(file.buffer);
+      if (zipErr) return void res.status(422).json({ message: `File rejected: ${zipErr}` });
+
       const mammoth = (await import("mammoth")).default;
       const result = await mammoth.extractRawText({ buffer: file.buffer });
+      // Secondary cap on extracted text size
+      const MAX_DOCX_CHARS = 500_000;
+      if (result.value.length > MAX_DOCX_CHARS) {
+        return void res.status(422).json({ message: "File content is too large to process. Please upload a smaller file." });
+      }
       text = result.value;
 
     } else if (ext === "pdf" || mime === "application/pdf") {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const pdfMod = await import("pdf-parse") as any;
       const pdfParse = pdfMod.default ?? pdfMod;
-      const data = await pdfParse(file.buffer);
+      const data = await pdfParse(file.buffer, { max: 100 });
+      // Cap extracted text to prevent large PDF abuse
+      const MAX_PDF_CHARS = 500_000;
+      if (data.text.length > MAX_PDF_CHARS) {
+        return void res.status(422).json({ message: "File content is too large to process. Please upload a smaller file." });
+      }
       text = data.text;
 
     } else {

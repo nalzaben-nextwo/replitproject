@@ -108,6 +108,22 @@ const policyImportRateLimit = rateLimit({
 
 app.use("/api/policies/import", policyImportRateLimit);
 
+const policyWriteRateLimit = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const userId = req.session.userId;
+    return userId !== undefined ? `user:${userId}` : "unauthenticated";
+  },
+  validate: { xForwardedForHeader: false },
+  message: { message: "Policy write limit reached. Please wait before creating or updating more policies." },
+  skip: (req) => req.method === "GET" || req.method === "DELETE",
+});
+
+app.use("/api/policies", policyWriteRateLimit);
+
 const storageUploadRateLimit = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 50,
