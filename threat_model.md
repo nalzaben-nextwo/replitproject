@@ -61,10 +61,12 @@ The main confidentiality risk is unauthorized access to department-scoped data: 
 
 Public or broadly reachable endpoints such as login, registration, AI chat, file upload URL issuance, and large JSON request bodies can be abused for resource exhaustion. The system should bound request sizes, streaming workloads, external calls, and repeated authentication attempts so a single actor cannot degrade service for the organization.
 
+Manager-reachable policy-processing paths deserve special scrutiny: multipart policy import expands uploaded office documents in-process, and policy clause synchronization can fan out into many external embedding requests. Future scans should keep `artifacts/api-server/src/routes/policies.ts` in scope for archive/parser-bomb resistance, bounded background work, and per-request cost controls.
+
 ### Elevation of Privilege
 
 The app’s core security property is server-side enforcement of role and department boundaries. Managers must stay confined to their own department, employees must be limited to their own resources where applicable, and object-storage or record identifiers must not become insecure direct object references. Every privileged route must re-check ownership, role, and department membership on the server before reading or mutating data.
 
 Explicit product exception: the War Room all-departments scorecard (`GET /war-room/scorecard`, surfaced by `/scorecard`) is intentionally available to both `MANAGER` and `SUPER_ADMIN` roles, as documented in `replit.md` and the portal UI. Future scans should not report that specific cross-department view as a vulnerability unless the intended role access changes.
 
-Department-specialized operational dashboards such as HR Ops and AM Ops are part of this privileged surface and must not rely on frontend navigation rules for isolation.
+Department-specialized operational dashboards such as HR Ops and AM Ops are part of this privileged surface and must not rely on frontend navigation rules for isolation. They also must not rely on hardcoded numeric department IDs as authorization decisions, because seeded IDs are environment-dependent and can drift in production.
