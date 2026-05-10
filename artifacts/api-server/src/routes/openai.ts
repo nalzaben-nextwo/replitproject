@@ -94,6 +94,30 @@ export async function findRelevantPolicies(
       policyRows.push(...(raw.rows ?? []));
     }
 
+    // ── 1b. Fallback: if keyword search found nothing, grab a small snapshot of
+    //         the department's published policies so the LLM can still describe
+    //         what IS covered and avoid blanket "not covered" refusals.
+    if (policyRows.length === 0 && (departmentId || searchAll)) {
+      const deptFilter = (!searchAll && departmentId)
+        ? sql`AND p.department_id = ${departmentId}`
+        : sql``;
+      const statusFilter = restrictToPublished
+        ? sql`AND p.status = 'published'`
+        : sql``;
+      const snapshot = await db.execute(sql`
+        SELECT p.id, p.title,
+               COALESCE(d.name, p.category) AS dept,
+               p.version, p.effective_date, p.owner,
+               LEFT(COALESCE(NULLIF(p.policy_statement,''), p.purpose, p.content::text), 800) AS preview
+        FROM policies p
+        LEFT JOIN departments d ON d.id = p.department_id
+        WHERE 1=1 ${deptFilter} ${statusFilter}
+        ORDER BY p.updated_at DESC
+        LIMIT 4
+      `);
+      policyRows.push(...((snapshot.rows ?? []) as typeof policyRows));
+    }
+
     // ── 2. Vector similarity search on clauses ────────────────────────────────
     const clauseRows: Array<{ policy_id: number; clause_number: string; text: string; policy_title: string; dept: string; owner: string }> = [];
     const queryEmbedding = await embedQuery(query);
@@ -535,10 +559,11 @@ Give employees clear, accurate, immediately useful answers to questions about ${
 ── ANSWERING RULES ──
 1. Ground every claim in the retrieved policy clauses. You MAY synthesise across multiple clauses and rephrase for clarity — you do NOT need to quote verbatim.
 2. Every factual claim MUST be backed by an inline citation in the format: Policy <policy_id> § <clause_number>. Citations may appear at the end of the relevant sentence or paragraph. Multiple citations are encouraged when synthesising.
-3. If the retrieved clauses partially cover the question, answer what IS covered and clearly flag what is not (e.g. "The retrieved policies do not specify X — contact ${fallbackOwner} for clarification."). Do NOT refuse outright when partial information is available.
-4. If the retrieved clauses contain NOTHING relevant, respond exactly: "Not covered in current ${deptLabel} policies. Please contact ${fallbackOwner}."
-5. If the question is unrelated to ${deptLabel} policies and procedures (e.g. small talk, off-topic, unrelated department), respond exactly: "I can only help with ${deptLabel} policies and procedures."
-6. Never invent policy IDs, clause numbers, dates, names, or numeric values. If a number is not in the retrieved context, do not fabricate one.
+3. If the retrieved CLAUSES or POLICY DOCUMENTS partially cover the question, synthesise an answer from what IS available and clearly flag any gaps (e.g. "The retrieved policies cover X but do not specify Y — contact ${fallbackOwner} for clarification."). Do NOT refuse outright when partial information is available — the policy_statement, purpose, scope, and content fields are all valid grounding sources, not just numbered clauses.
+4. If the retrieved policies do NOT directly address the question but contain RELATED information, briefly summarise what IS covered, name the closest policy by title, and direct the user to ${fallbackOwner} for the specific topic. Do NOT use a rigid template — write naturally.
+5. If the retrieved context is genuinely empty or completely unrelated (e.g. the user asks about a topic ${deptLabel} has zero policies on), respond with: "Our current ${deptLabel} policies do not cover this topic." followed by a one-sentence summary of what ${deptLabel} policies DO cover (drawn from the titles you can see in the retrieved context), then "For [topic], please contact ${fallbackOwner}."
+6. If the question is pure small talk or about a clearly different department, respond: "I can only help with ${deptLabel} policies and procedures."
+7. Never invent policy IDs, clause numbers, dates, names, or numeric values. If a number is not in the retrieved context, do not fabricate one.
 
 ── ANSWER STYLE ──
 • Lead with a 1–2 sentence direct answer.
