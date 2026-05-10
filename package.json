@@ -28,7 +28,9 @@
       "uuid@~9": "^14.0.0",
       "yaml": "^2.8.3",
       "postcss": "^8.5.14",
-      "ip-address": "^10.2.0"
+      "ip-address": "^10.2.0",
+      "fast-xml-builder": ">=1.1.7",
+      "fast-uri": ">=3.1.2"
     }
   }
 }

@@ -488,7 +488,7 @@ export async function runMigrations(): Promise<void> {
   await db.execute(sql`
     UPDATE departments
     SET code = 'HR'
-    WHERE name = 'HR Guild'
+    WHERE LOWER(name) IN ('hr', 'hr guild', 'human resources')
       AND code IS NULL
   `);
 
