@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import type { Request, Response, NextFunction } from "express";
-import { db } from "@workspace/db";
-import { sql } from "drizzle-orm";
+import { db, departmentsTable } from "@workspace/db";
+import { sql, eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import "../types";
 
@@ -12,26 +12,35 @@ function rows(r: unknown): unknown[] {
 }
 
 /**
+ * Resolves the Account Management department's numeric ID from the database by
+ * looking up the row whose `code` column equals the stable identifier 'AM'.
+ * This avoids relying on any hardcoded numeric constant and remains correct
+ * regardless of the order departments were inserted or the environment they
+ * came from.
+ */
+async function resolveAmDeptId(): Promise<number | null> {
+  const [amDept] = await db
+    .select({ id: departmentsTable.id })
+    .from(departmentsTable)
+    .where(eq(departmentsTable.code, "AM"))
+    .limit(1);
+  return amDept?.id ?? null;
+}
+
+/**
  * Restricts AM Ops endpoints to SUPER_ADMIN or managers who belong to the
  * Account Management department. Mirrors the requireHrAccess guard in hr-ops.ts.
- * The department is identified by a name lookup so the check is not fragile to
- * numeric ID changes across environments.
+ * The department is resolved by its stable `code` column ('AM') so the check
+ * cannot be bypassed by department name collisions or substring matches.
  */
 async function requireAmAccess(req: Request, res: Response, next: NextFunction) {
   if (!req.user) return void res.status(401).json({ error: "Unauthorized" });
   if (req.user.role === "SUPER_ADMIN") return next();
 
-  const deptId = req.user.departmentId;
-  if (!deptId) return void res.status(403).json({ error: "Account Management department access only" });
-
   try {
-    const r = await db.execute(sql`SELECT name FROM departments WHERE id = ${deptId} LIMIT 1`);
-    const deptRows = rows(r) as { name: string }[];
-    if (!deptRows.length) return void res.status(403).json({ error: "Account Management department access only" });
+    const amDeptId = await resolveAmDeptId();
 
-    const deptName = deptRows[0].name.toLowerCase();
-    const isAmDept = deptName.includes("account") || deptName === "am" || deptName.startsWith("am ");
-    if (!isAmDept) {
+    if (amDeptId === null || req.user.departmentId !== amDeptId) {
       return void res.status(403).json({ error: "Account Management department access only" });
     }
     return next();
