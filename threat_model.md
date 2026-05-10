@@ -43,6 +43,8 @@ Production assumptions for this repository:
 
 Authentication relies on session cookies backed by `express-session` and a PostgreSQL session store. The application must require a valid session on every protected route, use a strong production `SESSION_SECRET`, and prevent attackers from forging or reusing sessions. Login and registration flows must not weaken identity assurance through inconsistent verification or session handling.
 
+Account lifecycle state is part of this boundary. Users marked unverified, resigned, on hold, or otherwise deactivated should not retain active sessions or continue authenticating just because their database row still exists.
+
 Because the app uses cookie-backed API authentication, origin controls also matter: permissive credentialed CORS or missing origin checks can turn a signed-in browser into a cross-origin API client when the deployment topology permits attacker-controlled same-site origins.
 
 ### Tampering
@@ -57,6 +59,8 @@ The portal performs sensitive actions such as logins, document approval, user ad
 
 The main confidentiality risk is unauthorized access to department-scoped data: employee records, internal documents, completion evidence, HR analytics, AI conversations, and uploaded files. API responses, storage routes, and prompt-building logic must never expose data across department boundaries or to unauthenticated users. Error responses and logs must not leak secrets or internal infrastructure details.
 
+Publication state matters as well as department scope. Internal policies and clauses that are still drafts or archived should not be retrievable by ordinary employees through either direct policy APIs or AI retrieval paths unless the product explicitly intends that visibility.
+
 ### Denial of Service
 
 Public or broadly reachable endpoints such as login, registration, AI chat, file upload URL issuance, and large JSON request bodies can be abused for resource exhaustion. The system should bound request sizes, streaming workloads, external calls, and repeated authentication attempts so a single actor cannot degrade service for the organization.
@@ -69,4 +73,4 @@ The app’s core security property is server-side enforcement of role and depart
 
 Explicit product exception: the War Room all-departments scorecard (`GET /war-room/scorecard`, surfaced by `/scorecard`) is intentionally available to both `MANAGER` and `SUPER_ADMIN` roles, as documented in `replit.md` and the portal UI. Future scans should not report that specific cross-department view as a vulnerability unless the intended role access changes.
 
-Department-specialized operational dashboards such as HR Ops and AM Ops are part of this privileged surface and must not rely on frontend navigation rules for isolation. They also must not rely on hardcoded numeric department IDs as authorization decisions, because seeded IDs are environment-dependent and can drift in production.
+Department-specialized operational dashboards such as HR Ops and AM Ops are part of this privileged surface and must not rely on frontend navigation rules for isolation. They should use stable department identifiers or explicit role grants for authorization decisions, not hardcoded numeric IDs or fuzzy department-name matching, because environment data and naming conventions can drift in production.
