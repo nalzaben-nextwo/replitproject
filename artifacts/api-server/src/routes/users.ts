@@ -271,9 +271,15 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     const [updated] = await db.update(usersTable).set(updateData).where(eq(usersTable.id, id)).returning();
     if (!updated) { res.status(404).json({ message: "User not found" }); return; }
 
-    // Password reset: revoke all active sessions for the affected user so that
-    // any stolen session cookie becomes immediately invalid.
-    if (isPasswordReset) {
+    // Revoke all active sessions for the affected user when:
+    // - their password is reset (stolen cookie invalidation), OR
+    // - their account is unverified or deactivated (access cut-off).
+    const isAccountDeactivated =
+      isVerified === false ||
+      employmentStatus === "RESIGNED" ||
+      employmentStatus === "ON_HOLD";
+
+    if (isPasswordReset || isAccountDeactivated) {
       await pool.query(
         "DELETE FROM user_sessions WHERE sess->>'userId' = $1::text",
         [String(id)]

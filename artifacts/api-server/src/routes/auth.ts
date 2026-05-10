@@ -200,6 +200,12 @@ router.post("/auth/login", async (req, res) => {
       return;
     }
 
+    const status = user.employmentStatus ?? "ACTIVE";
+    if (status === "RESIGNED" || status === "ON_HOLD") {
+      res.status(403).json({ message: "Account is disabled" });
+      return;
+    }
+
     await new Promise<void>((resolve, reject) => {
       req.session.regenerate((err) => {
         if (err) reject(err);
@@ -249,6 +255,19 @@ router.get("/auth/session", async (req, res) => {
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
   if (!user) {
     res.status(401).json({ message: "User not found" });
+    return;
+  }
+
+  if (!user.isVerified) {
+    req.session.destroy(() => {});
+    res.status(401).json({ message: "Account not verified" });
+    return;
+  }
+
+  const sessionStatus = user.employmentStatus ?? "ACTIVE";
+  if (sessionStatus === "RESIGNED" || sessionStatus === "ON_HOLD") {
+    req.session.destroy(() => {});
+    res.status(403).json({ message: "Account is disabled" });
     return;
   }
 

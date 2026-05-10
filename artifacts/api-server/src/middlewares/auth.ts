@@ -16,6 +16,19 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     return;
   }
 
+  if (!user.isVerified) {
+    req.session.destroy(() => {});
+    res.status(401).json({ message: "Account not verified" });
+    return;
+  }
+
+  const status = user.employmentStatus ?? "ACTIVE";
+  if (status === "RESIGNED" || status === "ON_HOLD") {
+    req.session.destroy(() => {});
+    res.status(403).json({ message: "Account is disabled" });
+    return;
+  }
+
   req.user = user;
   next();
 }
