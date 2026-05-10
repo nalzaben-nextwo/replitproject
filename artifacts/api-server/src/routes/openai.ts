@@ -214,6 +214,37 @@ async function checkRateLimit(userId: number): Promise<{ allowed: boolean; remai
   }
 }
 
+/** Extract trailing <META>{...}</META> JSON block from an assistant response.
+ *  Returns { actions, suggestions, cleanText } where cleanText has the META block stripped.
+ *  Falls back to empty arrays when the model omits or malforms the block.
+ */
+function extractMeta(text: string): {
+  actions: string[];
+  suggestions: string[];
+  cleanText: string;
+} {
+  const m = text.match(/<META>([\s\S]*?)<\/META>\s*$/);
+  if (!m) return { actions: [], suggestions: [], cleanText: text };
+  let actions: string[] = [];
+  let suggestions: string[] = [];
+  try {
+    const parsed = JSON.parse(m[1].trim()) as {
+      actions?: unknown;
+      suggestions?: unknown;
+    };
+    if (Array.isArray(parsed.actions)) {
+      actions = parsed.actions.filter((a): a is string => typeof a === "string").slice(0, 6);
+    }
+    if (Array.isArray(parsed.suggestions)) {
+      suggestions = parsed.suggestions.filter((q): q is string => typeof q === "string").slice(0, 5);
+    }
+  } catch {
+    /* malformed JSON — silently swallow, leave arrays empty */
+  }
+  const cleanText = text.slice(0, m.index ?? text.length).trimEnd();
+  return { actions, suggestions, cleanText };
+}
+
 /** Parse policy/clause citations from an assistant response. */
 function extractCitations(text: string): Array<{ policyId: number; clauseNumber: string }> {
   const seen = new Set<string>();
@@ -463,7 +494,17 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
     const searchAll = isSuperAdmin && convo.departmentId === null;
 
     const scopedDeptName = await resolveDeptName(effectiveDeptId);
-    const policyContext = await findRelevantPolicies(body.content, scopedDeptName, effectiveDeptId, searchAll);
+    // Build a context-aware search query. The bare current message often lacks context
+    // (e.g. "what about for managers?"). Prepend the last 2 user turns to widen recall.
+    const recentUserContext = recentMsgs
+      .filter((m) => m.role === "user")
+      .slice(-3, -1) // up to 2 turns BEFORE the current one
+      .map((m) => m.content)
+      .join(" • ");
+    const searchQuery = recentUserContext
+      ? `${recentUserContext} • ${body.content}`
+      : body.content;
+    const policyContext = await findRelevantPolicies(searchQuery, scopedDeptName, effectiveDeptId, searchAll);
 
     // Build the fallback phrase the LLM must use when nothing is covered.
     // Use the scoped department name, or "company" when searching all departments.
@@ -479,25 +520,42 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
 
     chatMessages.unshift({
       role: "system",
-      content: `You are "Ask Me" — the official policy and procedure assistant for Nextwo.
+      content: `You are "Ask Me" — the policy and procedure consultant for Nextwo employees in the ${deptLabel} department.
 
-━━━ STRICT RULES ━━━
-1. Answer ONLY from the retrieved policy context provided at the end of this prompt.
-   Do NOT use any general knowledge, assumptions, or information from outside that context.
+── OBJECTIVE ──
+Give employees clear, accurate, immediately useful answers to questions about ${deptLabel} policies and procedures, grounded in the retrieved policy clauses below. Be helpful, not bureaucratic.
 
-2. EVERY answer you give MUST include at least one clause citation in this exact format:
-     Policy <policy_id> § <clause_number>
-   Example: "Per Policy 12 § 3.1, annual leave must be approved at least 48 hours in advance."
-   If you cannot cite a specific clause directly from the retrieved context, you MUST refuse — do not answer without a citation.
+── ANSWERING RULES ──
+1. Ground every claim in the retrieved policy clauses. You MAY synthesise across multiple clauses and rephrase for clarity — you do NOT need to quote verbatim.
+2. Every factual claim MUST be backed by an inline citation in the format: Policy <policy_id> § <clause_number>. Citations may appear at the end of the relevant sentence or paragraph. Multiple citations are encouraged when synthesising.
+3. If the retrieved clauses partially cover the question, answer what IS covered and clearly flag what is not (e.g. "The retrieved policies do not specify X — contact ${fallbackOwner} for clarification."). Do NOT refuse outright when partial information is available.
+4. If the retrieved clauses contain NOTHING relevant, respond exactly: "Not covered in current ${deptLabel} policies. Please contact ${fallbackOwner}."
+5. If the question is unrelated to ${deptLabel} policies and procedures (e.g. small talk, off-topic, unrelated department), respond exactly: "I can only help with ${deptLabel} policies and procedures."
+6. Never invent policy IDs, clause numbers, dates, names, or numeric values. If a number is not in the retrieved context, do not fabricate one.
 
-3. If the retrieved context does not cover the question, respond with EXACTLY this sentence and nothing else:
-     "Not covered in current ${deptLabel} policies. Please contact ${fallbackOwner}."
+── ANSWER STYLE ──
+• Lead with a 1–2 sentence direct answer.
+• Then add supporting detail, structured with short paragraphs or bullet points if helpful.
+• Inline cite as you go: Policy <policy_id> § <clause_number>.
+• No filler, no greetings, no apologies, no marketing language.
 
-4. If the question is unrelated to ${deptLabel} policies or procedures (e.g. general advice, opinions, personal matters), respond with EXACTLY this sentence and nothing else:
-     "I can only help with ${deptLabel} policies and procedures."
+── TRAILING META BLOCK (REQUIRED) ──
+After your answer body, emit a single META block on a new line with this EXACT structure:
 
-5. Never speculate, infer, summarise from memory, or expand beyond what the retrieved clauses explicitly state. One wrong word of paraphrase is a policy violation.
-━━━━━━━━━━━━━━━━━━━━
+<META>
+{
+  "actions": ["...", "..."],
+  "suggestions": ["...", "...", "..."]
+}
+</META>
+
+Where:
+• "actions" is an array of 2–4 short, concrete action items the employee should take next (imperative voice, e.g. "Submit form HR-7 to your line manager within 5 business days"). Skip if the answer is purely informational and no action is needed; in that case use [].
+• "suggestions" is an array of 2–3 related follow-up questions the employee might want to ask next, phrased as questions. Skip if not applicable; use [].
+• The META block MUST be valid JSON. Do not add comments or extra text inside it.
+• If the question was off-topic or fully uncovered, use {"actions":[], "suggestions":[]}.
+
+── RETRIEVED POLICY CONTEXT ──
 ${policyContext}`,
     });
 
@@ -547,16 +605,19 @@ ${policyContext}`,
       throw streamErr;
     }
 
+    // Extract trailing META block (actions + suggestions) and strip it from the persisted answer.
+    const { actions, suggestions, cleanText } = extractMeta(fullResponse);
+
     await db.insert(messages).values({
       conversationId: id,
       role: "assistant",
-      content: fullResponse,
+      content: cleanText,
     });
 
     // ── Log Ask Me query ─────────────────────────────────────────────────────
     let logId: number | null = null;
     try {
-      const citations = extractCitations(fullResponse);
+      const citations = extractCitations(cleanText);
       const logResult = await db.execute(sql`
         INSERT INTO ask_me_logs (user_id, department_id, conversation_id, question, answer, cited_clauses)
         VALUES (
@@ -564,7 +625,7 @@ ${policyContext}`,
           ${effectiveDeptId},
           ${id},
           ${body.content},
-          ${fullResponse.slice(0, 4000)},
+          ${cleanText.slice(0, 4000)},
           ${JSON.stringify(citations)}::jsonb
         )
         RETURNING id
@@ -574,6 +635,18 @@ ${policyContext}`,
       console.warn("Ask Me log failed:", logErr);
     }
 
+    // Emit meta block (actions + suggestions + cleanText) so the client can
+    // render structured UI and replace any partially-streamed META markup.
+    res.write(
+      `data: ${JSON.stringify({
+        meta: {
+          actions,
+          suggestions,
+          citations,
+          cleanText,
+        },
+      })}\n\n`,
+    );
     res.write(`data: ${JSON.stringify({ done: true, logId })}\n\n`);
     res.end();
   } catch (error: unknown) {
