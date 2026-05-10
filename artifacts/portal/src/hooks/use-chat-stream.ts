@@ -1,15 +1,25 @@
 import { useState, useRef, useCallback } from "react";
 import { type Message } from "@workspace/api-client-react";
 
+/** Per-message structured meta returned by the Ask Me server after the answer stream finishes. */
+export interface AskMeMeta {
+  actions: string[];
+  suggestions: string[];
+  citations: { policyId: number; clauseNumber: string }[];
+}
+
+/** A chat message that may carry an optional meta payload (assistant only). */
+export type MessageWithMeta = Message & { meta?: AskMeMeta };
+
 const API = import.meta.env.VITE_API_BASE_URL ?? "";
 
 export function useChatStream(conversationId: number) {
-  const [messages, setMessages]   = useState<Message[]>([]);
+  const [messages, setMessages]   = useState<MessageWithMeta[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError]         = useState<string | null>(null);
   const [lastLogId, setLastLogId] = useState<number | null>(null);
 
-  const initMessages = useCallback((initialMessages: Message[]) => {
+  const initMessages = useCallback((initialMessages: MessageWithMeta[]) => {
     setMessages(initialMessages);
   }, []);
 
@@ -76,9 +86,30 @@ export function useChatStream(conversationId: number) {
                   if (last?.role === "assistant") last.content += data.content;
                   return next;
                 });
-              } else if (data.error) {
-                throw new Error(data.error);
-              }
+              } else if (data.meta) {
+              // Final structured meta payload from the server. Replace the streamed
+              // content with the cleaned text and attach actions/suggestions/citations.
+              setMessages(prev => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last?.role === "assistant") {
+                  next[next.length - 1] = {
+                    ...last,
+                    content: typeof data.meta.cleanText === "string"
+                      ? data.meta.cleanText
+                      : last.content,
+                    meta: {
+                      actions: Array.isArray(data.meta.actions) ? data.meta.actions : [],
+                      suggestions: Array.isArray(data.meta.suggestions) ? data.meta.suggestions : [],
+                      citations: Array.isArray(data.meta.citations) ? data.meta.citations : [],
+                    },
+                  };
+                }
+                return next;
+              });
+            } else if (data.error) {
+              throw new Error(data.error);
+            }
             } catch (e) {
               if (e instanceof Error && e.message !== "Failed to parse SSE chunk") throw e;
             }

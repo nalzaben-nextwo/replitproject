@@ -9,6 +9,7 @@ import {
   Loader2, MessageSquarePlus, Trash2, Send, Bot, User as UserIcon,
   Building2, Copy, Check, ExternalLink, FileText, ChevronDown,
   ThumbsUp, ThumbsDown, AlertTriangle, ArrowUpRight, Mail,
+  CheckSquare, Square, Lightbulb,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -392,7 +393,13 @@ function ChatActiveArea({
         {messages.map((m, i) => {
           const isUser = m.role === "user";
           const isLastStreaming = isStreaming && i === messages.length - 1 && !isUser;
-          const citations = !isUser ? parseCitations(m.content) : [];
+          // Prefer server-extracted citations (more reliable) and fall back to client-side parse.
+          const serverCitations = !isUser ? m.meta?.citations : undefined;
+          const citations = !isUser
+            ? (serverCitations && serverCitations.length > 0 ? serverCitations : parseCitations(m.content))
+            : [];
+          const actionItems = !isUser ? m.meta?.actions ?? [] : [];
+          const suggestionItems = !isUser ? m.meta?.suggestions ?? [] : [];
           const msgFeedback = feedback[i] ?? null;
           const hasLogId = logIds[i] != null;
 
@@ -450,7 +457,48 @@ function ChatActiveArea({
                     </div>
                   )}
 
-                  {/* Action buttons */}
+                  {/* Recommended action items (checklist) */}
+              {actionItems.length > 0 && (
+                <div className="flex flex-col gap-1.5 rounded-lg border border-border/40 bg-muted-foreground/[0.03] p-3">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    <CheckSquare size={12} />
+                    <span>Recommended actions</span>
+                  </div>
+                  <ul className="flex flex-col gap-1">
+                    {actionItems.map((a, i) => (
+                      <li key={i} className="flex items-start gap-2 text-[13px] leading-relaxed">
+                        <Square size={14} className="mt-0.5 shrink-0 text-muted-foreground" />
+                        <span>{a}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Suggested follow-up questions */}
+              {suggestionItems.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                    <Lightbulb size={12} />
+                    <span>You might also ask</span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {suggestionItems.map((q, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => sendMessage(q)}
+                        disabled={isStreaming}
+                        className="text-left text-[12px] px-2.5 py-1.5 rounded-full border border-border/60 bg-background hover:bg-muted-foreground/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Action buttons */}
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <CopyButton text={m.content} />
                     {citations.length > 0 && (

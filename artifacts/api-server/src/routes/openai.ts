@@ -623,8 +623,8 @@ ${policyContext}`,
 
     // ── Log Ask Me query ─────────────────────────────────────────────────────
     let logId: number | null = null;
+    const citations = extractCitations(cleanText);
     try {
-      const citations = extractCitations(cleanText);
       const logResult = await db.execute(sql`
         INSERT INTO ask_me_logs (user_id, department_id, conversation_id, question, answer, cited_clauses)
         VALUES (
