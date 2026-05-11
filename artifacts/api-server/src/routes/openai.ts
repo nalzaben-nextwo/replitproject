@@ -53,11 +53,61 @@ export async function findRelevantPolicies(
   try {
     if (!departmentId && !searchAll) return "";
 
-    const keywords = query
+    const baseKeywords = query
       .toLowerCase()
       .split(/\s+/)
       .filter(w => w.length > 2 && !["what","when","where","which","that","this","with","from","have","will","does","about","tell","show","find","help","the","and","for","are","our","can","how","who","why"].includes(w))
       .slice(0, 6);
+
+    // ── HR-domain synonym expansion: map common employee phrasing to policy vocabulary
+    const synonymMap: Record<string, string[]> = {
+      fire: ["termination", "dismissal", "separation", "discipline"],
+      fired: ["termination", "dismissal", "separation"],
+      firing: ["termination", "dismissal", "separation"],
+      terminate: ["termination", "dismissal", "separation"],
+      sack: ["termination", "dismissal"],
+      quit: ["resignation", "separation", "exit"],
+      resign: ["resignation", "separation", "exit"],
+      leave: ["leave", "annual", "vacation", "absence"],
+      vacation: ["leave", "annual"],
+      holiday: ["leave", "annual"],
+      sick: ["leave", "medical", "absence"],
+      maternity: ["leave", "parental"],
+      paternity: ["leave", "parental"],
+      salary: ["compensation", "payroll", "pay"],
+      pay: ["compensation", "payroll", "salary"],
+      raise: ["compensation", "increment", "promotion"],
+      promotion: ["promotion", "career", "advancement"],
+      bonus: ["compensation", "incentive", "reward"],
+      training: ["training", "development", "learning"],
+      hire: ["recruitment", "hiring", "onboarding"],
+      hiring: ["recruitment", "onboarding"],
+      onboard: ["onboarding", "recruitment"],
+      performance: ["performance", "appraisal", "review", "evaluation"],
+      underperform: ["performance", "discipline", "improvement"],
+      underperforming: ["performance", "discipline", "improvement"],
+      misconduct: ["discipline", "conduct", "ethics", "grievance"],
+      complaint: ["grievance", "complaint", "conduct"],
+      grievance: ["grievance", "complaint", "dispute"],
+      harassment: ["harassment", "conduct", "ethics", "grievance"],
+      email: ["email", "communication", "etiquette", "correspondence"],
+      emails: ["email", "communication", "etiquette"],
+      remote: ["remote", "work", "flexible", "telework"],
+      attendance: ["attendance", "working hours", "absence"],
+      overtime: ["overtime", "working hours", "compensation"],
+      benefit: ["benefits", "compensation", "insurance"],
+      benefits: ["benefits", "compensation", "insurance"],
+      expense: ["expense", "reimbursement", "travel"],
+      travel: ["travel", "expense", "reimbursement"],
+      employee: ["employee", "staff", "personnel"],
+      manager: ["manager", "supervisor", "leadership"],
+    };
+    const expanded = new Set<string>(baseKeywords);
+    for (const k of baseKeywords) {
+      const extras = synonymMap[k];
+      if (extras) for (const e of extras) expanded.add(e);
+    }
+    const keywords = Array.from(expanded).slice(0, 14);
 
     // ── 1. Keyword search on policy-level fields ──────────────────────────────
     const policyRows: Array<{ id: number; title: string; dept: string; version: string; effective_date: string; owner: string; preview: string }> = [];
