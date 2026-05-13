@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
-import { Loader2, Edit2, Trash2, Save, X, TrendingUp, AlertTriangle } from "lucide-react";
+import { Loader2, Plus, Edit2, Trash2, Save, X, TrendingUp, AlertTriangle, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EmployeeKpiImportModal } from "@/pages/employee-kpis/EmployeeKpiImportModal";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -342,80 +343,49 @@ function KpiCard({ kpi, color, onEdit, onDelete, isEmployee }: {
   );
 }
 
-// ─── Dept KPI snapshot types ──────────────────────────────────────────────────
-interface DeptKpiItem {
-  id: number;
-  name: string;
-  weight: number;
-  target: string;
-  score: number | null;
-  ytd: number | null;
-}
-
-function scoreToStatus(score: number | null): EmployeeKpi["status"] {
-  if (score === null) return "NA";
-  if (score >= 1.0)  return "ACHIEVED";
-  if (score >= 0.85) return "ON_TRACK";
-  if (score >= 0.70) return "AT_RISK";
-  return "MISSED";
-}
-
-function snapToKpi(item: DeptKpiItem, year: number, quarter: number, userId: number): EmployeeKpi {
-  return {
-    id:              item.id,
-    user_id:         userId,
-    username:        "",
-    email:           "",
-    avatar_emoji:    "",
-    department_name: null,
-    title:           item.name,
-    category:        "Department KPI",
-    unit:            "%",
-    target:          100,
-    actual:          item.score !== null ? +(item.score * 100).toFixed(1) : null,
-    weight:          item.weight,
-    period:          "quarterly",
-    year,
-    period_number:   quarter,
-    notes:           item.target ? `Target: ${item.target}` : "",
-    status:          scoreToStatus(item.score),
-    created_at:      "",
-  };
-}
-
 // ─── Main Component ───────────────────────────────────────────────────────────
 export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
   const { user } = useAuth();
-  const color    = dept === "hr" ? "#818cf8" : "#34d399";
-  const label    = dept === "hr" ? "HR" : "AM";
+  const isEmployee = user?.role === "EMPLOYEE";
+  const color      = dept === "hr" ? "#818cf8" : "#34d399";
+  const label      = dept === "hr" ? "HR" : "AM";
 
   const now      = new Date();
   const currentQ = Math.ceil((now.getMonth() + 1) / 3);
-  const [year,    setYear]    = useState(now.getFullYear());
-  const [quarter, setQuarter] = useState(currentQ);
-  const [kpis,    setKpis]    = useState<EmployeeKpi[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [period,    setPeriod]    = useState("quarterly");
+  const [year,      setYear]      = useState(now.getFullYear());
+  const [periodNum, setPeriodNum] = useState(currentQ);
+  const [kpis,      setKpis]      = useState<EmployeeKpi[]>([]);
+  const [loading,   setLoading]   = useState(true);
+  const [editing,   setEditing]   = useState<EmployeeKpi | null | "new">(null);
+  const [deleting,  setDeleting]  = useState<EmployeeKpi | null>(null);
+  const [showImport, setShowImport] = useState(false);
 
   const load = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     try {
-      const endpoint = dept === "hr" ? "hr-ops" : "am-ops";
-      const res = await fetch(
-        `${API}/api/${endpoint}/kpi-snapshot?year=${year}&quarter=${quarter}`,
-        { credentials: "include" }
-      );
-      if (!res.ok) { setKpis([]); return; }
-      const snap: { kpis: DeptKpiItem[] } = await res.json();
-      setKpis((snap.kpis ?? []).map(k => snapToKpi(k, year, quarter, user.id)));
+      const params = new URLSearchParams({
+        period, year: String(year), period_number: String(periodNum),
+        userId: String(user.id),
+      });
+      const res = await fetch(`${API}/api/employee-kpis?${params}`, { credentials: "include" });
+      if (res.ok) setKpis(await res.json());
     } finally { setLoading(false); }
-  }, [dept, year, quarter, user]);
+  }, [period, year, periodNum, user]);
 
   useEffect(() => { load(); }, [load]);
 
-  const score      = weightedScore(kpis);
-  const scoreColor = score === null ? "#94a3b8" : score >= 90 ? "#4ade80" : score >= 70 ? "#60a5fa" : score >= 50 ? "#fb923c" : "#f87171";
-  const qLabel     = `Q${quarter}`;
+  async function doDelete(k: EmployeeKpi) {
+    await fetch(`${API}/api/employee-kpis/${k.id}`, { method: "DELETE", credentials: "include" });
+    setDeleting(null);
+    await load();
+  }
+
+  const score       = weightedScore(kpis);
+  const scoreColor  = score === null ? "#94a3b8" : score >= 90 ? "#4ade80" : score >= 70 ? "#60a5fa" : score >= 50 ? "#fb923c" : "#f87171";
+  const periodLabel = PERIOD_NAMES[period]?.(periodNum) ?? `Period ${periodNum}`;
+  const maxPNum     = period === "weekly" ? 52 : period === "monthly" ? 12 : 4;
 
   const byStatus = Object.keys(STATUSES).map(k => ({ key: k, ...STATUSES[k], count: kpis.filter(ki => ki.status === k).length }));
 
@@ -425,35 +395,53 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl text-foreground">
-            My <span style={{ color }}>{label}</span> KPIs
+            My <span style={{ color }}>{ label }</span> KPIs
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            {label} department performance · {qLabel} {year}
+            Your personal {label} performance · {periodLabel} {year}
           </p>
         </div>
+        {!isEmployee && (
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button onClick={() => setShowImport(true)}
+              className="roblox-btn flex items-center gap-2 text-sm">
+              <Upload size={14} /> Import
+            </button>
+            <button onClick={() => setEditing("new")}
+              className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm"
+              style={{ background: color, borderColor: color }}>
+              <Plus size={14} /> Add KPI
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Year + Quarter selectors */}
+      {/* Period selectors */}
       <div className="flex flex-wrap items-center gap-3">
-        <select className="rpg-input text-sm py-2" value={year} onChange={e => setYear(Number(e.target.value))}>
-          {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
-        </select>
         <div className="flex rounded-xl border border-border overflow-hidden">
-          {([1, 2, 3, 4] as const).map(q => (
-            <button key={q} onClick={() => setQuarter(q)}
+          {PERIODS.map(p => (
+            <button key={p.value} onClick={() => { setPeriod(p.value); setPeriodNum(1); }}
               className={cn("px-4 py-2 text-xs font-black transition-colors",
-                quarter === q ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
-              Q{q}
+                period === p.value ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/5")}>
+              {p.label}
             </button>
           ))}
         </div>
+        <select className="rpg-input text-sm py-2" value={year} onChange={e => setYear(Number(e.target.value))}>
+          {[2024, 2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
+        </select>
+        <select className="rpg-input text-sm py-2" value={periodNum} onChange={e => setPeriodNum(Number(e.target.value))}>
+          {Array.from({ length: maxPNum }, (_, i) => i + 1).map(n => (
+            <option key={n} value={n}>{PERIOD_NAMES[period]?.(n) ?? n}</option>
+          ))}
+        </select>
       </div>
 
       {/* Divider */}
       <div className="flex items-center gap-2">
         <div className="h-px flex-1 bg-border" />
         <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground px-3">
-          {qLabel} {year}
+          {periodLabel} {year}
         </span>
         <div className="h-px flex-1 bg-border" />
       </div>
@@ -464,10 +452,19 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
       ) : kpis.length === 0 ? (
         <div className="roblox-card py-16 text-center">
           <div className="text-4xl mb-3">🎯</div>
-          <p className="font-black text-muted-foreground">No {label} KPI data for {qLabel} {year}</p>
-          <p className="text-xs text-muted-foreground mt-1">
-            Import data from the {label} KPI page to populate this view.
-          </p>
+          <p className="font-black text-muted-foreground">No {label} KPIs for {periodLabel} {year}</p>
+          {isEmployee
+            ? <p className="text-xs text-muted-foreground mt-1">Your manager will add KPIs for you to track here.</p>
+            : (
+              <>
+                <p className="text-xs text-muted-foreground mt-1">Track your personal {label} performance targets here.</p>
+                <button onClick={() => setEditing("new")}
+                  className="roblox-btn roblox-btn-blue mt-4 mx-auto flex items-center gap-2"
+                  style={{ background: color, borderColor: color }}>
+                  <Plus size={14} /> Add Your First KPI
+                </button>
+              </>
+            )}
         </div>
       ) : (
         <div className="space-y-5">
@@ -502,10 +499,10 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
               </div>
               <div className="mt-3 pt-3 border-t border-border/50 flex flex-wrap gap-4 text-[10px]">
                 {[
-                  { label: "Total KPIs",   val: kpis.length,                                                              color: "#94a3b8" },
-                  { label: "Total Weight", val: `${kpis.filter(k => k.status !== "NA").reduce((s, k) => s + Number(k.weight), 0)}%`, color },
-                  { label: "Achieved",     val: kpis.filter(k => k.status === "ACHIEVED").length,                         color: "#4ade80" },
-                  { label: "At Risk",      val: kpis.filter(k => k.status === "AT_RISK" || k.status === "MISSED").length, color: "#f87171" },
+                  { label: "Total KPIs",  val: kpis.length,                                                              color: "#94a3b8" },
+                  { label: "Total Weight", val: `${kpis.filter(k => k.status !== "NA").reduce((s, k) => s + Number(k.weight), 0)}%`, color: color },
+                  { label: "Achieved",    val: kpis.filter(k => k.status === "ACHIEVED").length,                         color: "#4ade80" },
+                  { label: "At Risk",     val: kpis.filter(k => k.status === "AT_RISK" || k.status === "MISSED").length, color: "#f87171" },
                 ].map(s => (
                   <div key={s.label} className="flex items-center gap-1.5">
                     <div className="w-2 h-2 rounded-full" style={{ background: s.color }} />
@@ -520,18 +517,45 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
           {/* KPI cards grid */}
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">
-              KPI Cards — {qLabel} {year}
+              KPI Cards — {periodLabel} {year}
             </span>
+            {!isEmployee && (
+              <button onClick={() => setEditing("new")}
+                className="roblox-btn roblox-btn-blue text-xs flex items-center gap-1.5 py-1.5 px-3"
+                style={{ background: color, borderColor: color }}>
+                <Plus size={12} /> Add KPI
+              </button>
+            )}
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
             {kpis.map(kpi => (
               <KpiCard key={kpi.id} kpi={kpi} color={color}
-                onEdit={() => {}}
-                onDelete={() => {}}
-                isEmployee={true} />
+                onEdit={() => setEditing(kpi)}
+                onDelete={() => setDeleting(kpi)}
+                isEmployee={isEmployee} />
             ))}
           </div>
         </div>
+      )}
+
+      {/* Modals */}
+      {editing !== null && (
+        <KpiModal
+          kpi={editing === "new" ? undefined : editing}
+          defaultPeriod={period} defaultYear={year} defaultPNum={periodNum}
+          onClose={() => setEditing(null)}
+          onSaved={async () => { setEditing(null); await load(); }}
+        />
+      )}
+      {deleting && (
+        <ConfirmDelete label={deleting.title} onClose={() => setDeleting(null)} onConfirm={() => doDelete(deleting)} />
+      )}
+      {showImport && (
+        <EmployeeKpiImportModal
+          period={period} year={year} periodNum={periodNum}
+          onClose={() => setShowImport(false)}
+          onApplied={async () => { setShowImport(false); await load(); }}
+        />
       )}
     </div>
   );

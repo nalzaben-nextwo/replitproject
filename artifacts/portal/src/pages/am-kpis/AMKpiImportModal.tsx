@@ -413,6 +413,12 @@ export function AMKpiImportModal({ year, quarter: initialQuarter, onClose, onSav
         }
       }
 
+      await fetch(`${API}/api/am-ops/fan-out-kpis`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year, quarter }),
+      });
+
       setSaved(true);
       setTimeout(() => onSaved(), 1200);
     } finally {

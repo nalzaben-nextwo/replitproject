@@ -313,4 +313,58 @@ router.post("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
+router.post("/am-ops/fan-out-kpis", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
+  try {
+    const { year, quarter } = req.body as { year: number; quarter: number };
+    if (!year || !quarter) return void res.status(400).json({ message: "year and quarter required" });
+
+    const amDeptId = await resolveAmDeptId();
+    if (amDeptId === null) return void res.status(500).json({ message: "AM department not found" });
+
+    const userRows = rows(
+      await db.execute(sql`SELECT id FROM users WHERE department_id = ${amDeptId}`)
+    ) as Array<{ id: number }>;
+    if (userRows.length === 0) return void res.json({ ok: true, fanned: 0 });
+
+    const data  = await buildAmScorecard(Number(year), Number(quarter));
+    const qKey  = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
+
+    const kpiEntries = data.kpiScores
+      .map(k => ({ name: k.name, code: k.code, weight: k.weight, target: k.target, score: (k as Record<string, unknown>)[qKey] as number | null }))
+      .filter((k): k is typeof k & { score: number } => k.score !== null);
+
+    if (kpiEntries.length === 0) return void res.json({ ok: true, fanned: 0 });
+
+    await db.execute(sql`
+      DELETE FROM employee_kpis
+      WHERE user_id IN (SELECT id FROM users WHERE department_id = ${amDeptId})
+        AND year = ${Number(year)}
+        AND period = 'quarterly'
+        AND period_number = ${Number(quarter)}
+        AND category = 'AM Department KPI'
+    `);
+
+    let count = 0;
+    for (const user of userRows) {
+      for (const kpi of kpiEntries) {
+        const pct100 = +(kpi.score * 100).toFixed(1);
+        const status = kpi.score >= 1.0 ? "ACHIEVED" : kpi.score >= 0.85 ? "ON_TRACK" : kpi.score >= 0.70 ? "AT_RISK" : "MISSED";
+        const wt     = Math.round(kpi.weight * 100);
+        const notes  = `Target: ${kpi.target}`;
+        await db.execute(sql`
+          INSERT INTO employee_kpis
+            (user_id, title, category, unit, target, actual, weight, period, year, period_number, notes, status, created_at, updated_at)
+          VALUES
+            (${user.id}, ${kpi.name}, 'AM Department KPI', '%', 100, ${pct100},
+             ${wt}, 'quarterly', ${Number(year)}, ${Number(quarter)},
+             ${notes}, ${status}, NOW(), NOW())
+        `);
+        count++;
+      }
+    }
+
+    res.json({ ok: true, fanned: count });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to fan out AM KPIs" }); }
+});
+
 export default router;

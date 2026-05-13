@@ -398,6 +398,13 @@ export function HRKpiQuarterlyImportModal({ year, onClose, onSaved }: Props) {
         body: JSON.stringify(body),
       });
       if (!res.ok) { const d = await res.json(); setSaveError(d.message ?? "Failed to save"); return; }
+
+      await fetch(`${API}/api/hr-ops/fan-out-kpis`, {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ year, quarter }),
+      });
+
       setSaved(true);
       setTimeout(() => onSaved(quarter), 1200);
     } finally { setSaving(false); }
