@@ -384,7 +384,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   });
 
   // Auto-open KPI sections if the current route belongs to one (/ = HR Dashboard = HR KPIs parent)
-  const kpiRoutes = ["/", "/hr-kpis", "/my-kpis", "/am-kpis", "/my-am-kpis"];
+  const kpiRoutes = ["/my-kpis", "/hr-kpis", "/am-kpis", "/my-am-kpis"];
   const onKpiRoute = kpiRoutes.some(
     (r) => location === r || (r !== "/" && location.startsWith(r)),
   );

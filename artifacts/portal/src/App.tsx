@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
+import { Switch, Route, Router as WouterRouter, useLocation, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,7 +10,6 @@ import { Layout } from "@/components/Layout";
 import { Login } from "@/pages/auth/Login";
 import { Register } from "@/pages/auth/Register";
 import { Verify } from "@/pages/auth/Verify";
-import { HRDashboardHome } from "@/pages/dashboard/HRDashboardHome";
 import { ChatPage } from "@/pages/chat/ChatPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
 import { UsersPage } from "@/pages/users/UsersPage";
@@ -63,7 +62,7 @@ function Router() {
       <Route path="/register" component={Register} />
       <Route path="/verify" component={Verify} />
       <Route path="/">
-        <Layout><ProtectedRoute component={HRDashboardHome} /></Layout>
+        <Redirect to="/my-kpis" />
       </Route>
       <Route path="/hr-kpis">
         <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
