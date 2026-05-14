@@ -65,7 +65,7 @@ function Router() {
         <Redirect to="/my-kpis" />
       </Route>
       <Route path="/hr-kpis">
-        <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} /></Layout>
+        <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
       </Route>
       <Route path="/my-kpis">
         <Layout><ProtectedRoute component={MyHRKpisPage} /></Layout>

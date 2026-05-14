@@ -76,7 +76,7 @@ const KPI_SECTIONS: KpiSection[] = [
     icon: "📊",
     accentColor: "#818cf8",
     role: null,
-    href: "/",
+    href: "/hr-kpis",
     deptKeywords: ["hr"],
     items: [
       { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis", role: null },

@@ -428,6 +428,7 @@ export function HRKpiPage() {
   const [quarter, setQuarter] = useState(currentQ);
   const [tab,     setTab]     = useState<PageTab>("monthly");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [adminResetBusy, setAdminResetBusy] = useState(false);
 
   const [setup,     setSetup]     = useState<SetupData>({ cohort_size: 0, leadership_count: 3, leadership_names: [], clients: [] });
@@ -443,6 +444,7 @@ export function HRKpiPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [sRes, qRes, tRes, mRes] = await Promise.all([
         fetch(`${API}/api/hr-ops/setup?year=${year}`, { credentials: "include" }),
@@ -450,10 +452,20 @@ export function HRKpiPage() {
         fetch(`${API}/api/hr-ops/timesheet?year=${year}`, { credentials: "include" }),
         fetch(`${API}/api/hr-ops/monthly?year=${year}`, { credentials: "include" }),
       ]);
+      if (sRes.status === 403 || sRes.status === 401) {
+        setLoadError("You don't have access to HR KPI data. This page is restricted to HR department managers and administrators.");
+        return;
+      }
+      if (!sRes.ok) {
+        setLoadError("Failed to load HR KPI data. Please try refreshing the page.");
+        return;
+      }
       if (sRes.ok) setSetup(await sRes.json());
       if (qRes.ok) setQuarterly(await qRes.json());
       if (tRes.ok) setTimesheet(await tRes.json());
       if (mRes.ok) setMonthly(await mRes.json());
+    } catch {
+      setLoadError("Network error — unable to reach the server. Please check your connection and try again.");
     } finally { setLoading(false); }
   }, [year]);
 
@@ -670,7 +682,12 @@ export function HRKpiPage() {
         ))}
       </div>
 
-      {loading ? (
+      {loadError ? (
+        <div className="roblox-card px-5 py-8 flex flex-col items-center gap-3 border-destructive/30 bg-destructive/5 text-center">
+          <Info className="w-8 h-8 text-destructive/70" />
+          <p className="text-sm font-bold text-destructive">{loadError}</p>
+        </div>
+      ) : loading ? (
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
       ) : (
         <>
