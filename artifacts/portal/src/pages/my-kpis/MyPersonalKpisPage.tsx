@@ -73,11 +73,16 @@ interface KpiFormData {
   weight: string; period: string; year: string; period_number: string; notes: string; status: string;
 }
 
+interface DeptUser { id: number; username: string; email: string; avatarEmoji: string; }
+
 function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSaved }: {
   kpi?: EmployeeKpi; defaultPeriod: string; defaultYear: number; defaultPNum: number;
   onClose: () => void; onSaved: () => void;
 }) {
-  const isNew = !kpi;
+  const { user }  = useAuth();
+  const isNew     = !kpi;
+  const canAssign = isNew && (user?.role === "SUPER_ADMIN" || user?.role === "MANAGER");
+
   const [form, setForm] = useState<KpiFormData>({
     title:         kpi?.title ?? "",
     category:      kpi?.category ?? "Performance",
@@ -91,8 +96,22 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
     notes:         kpi?.notes ?? "",
     status:        kpi?.status ?? "ON_TRACK",
   });
-  const [busy, setBusy]   = useState(false);
-  const [error, setError] = useState("");
+  const [busy,        setBusy]        = useState(false);
+  const [error,       setError]       = useState("");
+  const [deptUsers,   setDeptUsers]   = useState<DeptUser[]>([]);
+  const [targetUserId, setTargetUserId] = useState<number | undefined>(user?.id);
+
+  useEffect(() => {
+    if (!canAssign) return;
+    fetch(`${API}/api/users`, { credentials: "include" })
+      .then(r => r.ok ? r.json() : [])
+      .then((us: DeptUser[]) => {
+        setDeptUsers(Array.isArray(us) ? us : []);
+        if (!targetUserId && us.length > 0) setTargetUserId(us[0].id);
+      })
+      .catch(() => {});
+  }, [canAssign]);
+
   const set = (k: keyof KpiFormData, v: string) => setForm(f => ({ ...f, [k]: v }));
 
   function autoStatus() {
@@ -109,14 +128,16 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
 
   async function submit() {
     if (!form.title.trim()) return setError("KPI title is required");
+    if (canAssign && !targetUserId) return setError("Select an employee to assign this KPI to");
     setBusy(true); setError("");
     try {
-      const body = {
+      const body: Record<string, unknown> = {
         title: form.title.trim(), category: form.category, unit: form.unit,
         target: Number(form.target), actual: form.actual !== "" ? Number(form.actual) : null,
         weight: Number(form.weight), period: form.period, year: Number(form.year),
         period_number: Number(form.period_number), notes: form.notes, status: form.status,
       };
+      if (canAssign && targetUserId) body.user_id = targetUserId;
       const url    = isNew ? `${API}/api/employee-kpis` : `${API}/api/employee-kpis/${kpi!.id}`;
       const method = isNew ? "POST" : "PATCH";
       const res = await fetch(url, { method, credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -134,6 +155,26 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
         </div>
         <div className="overflow-y-auto flex-1 p-5 space-y-4">
+          {/* Employee picker — managers/admins only, new KPI only */}
+          {canAssign && (
+            <div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">
+                Assign To *
+              </label>
+              {deptUsers.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Loading employees…</p>
+              ) : (
+                <select className="rpg-input text-sm w-full" value={targetUserId ?? ""}
+                  onChange={e => setTargetUserId(Number(e.target.value))}>
+                  {deptUsers.map(u => (
+                    <option key={u.id} value={u.id}>
+                      {u.avatarEmoji ? `${u.avatarEmoji} ` : ""}{u.username} ({u.email})
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+          )}
           <div>
             <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">KPI Title *</label>
             <input className="rpg-input text-sm w-full" value={form.title}

@@ -140,10 +140,19 @@ router.patch("/employee-kpis/:id", requireAuth, async (req, res) => {
     )[0];
     if (!existing) return void res.status(404).json({ message: "Not found" });
 
-    // Permission check — only the owner (employee/manager editing their own) or SUPER_ADMIN can edit
+    // Permission check
     if (me.role === "EMPLOYEE") return void res.status(403).json({ message: "Employees cannot edit KPIs" });
     if (me.role !== "SUPER_ADMIN" && existing.user_id !== me.id) {
-      return void res.status(403).json({ message: "You can only edit your own KPIs" });
+      // Managers may edit KPIs belonging to users within their own department
+      if (me.role === "MANAGER") {
+        const targetDept = await getUserDept(existing.user_id);
+        const myDept     = await getUserDept(me.id);
+        if (targetDept === null || myDept === null || targetDept !== myDept) {
+          return void res.status(403).json({ message: "You can only edit KPIs within your department" });
+        }
+      } else {
+        return void res.status(403).json({ message: "You can only edit your own KPIs" });
+      }
     }
 
     const {
@@ -216,10 +225,19 @@ router.delete("/employee-kpis/:id", requireAuth, async (req, res) => {
     )[0];
     if (!existing) return void res.status(404).json({ message: "Not found" });
 
-    // Only the owner (manager deleting their own) or SUPER_ADMIN can delete
+    // Permission check
     if (me.role === "EMPLOYEE") return void res.status(403).json({ message: "Employees cannot delete KPIs" });
     if (me.role !== "SUPER_ADMIN" && existing.user_id !== me.id) {
-      return void res.status(403).json({ message: "You can only delete your own KPIs" });
+      // Managers may delete KPIs belonging to users within their own department
+      if (me.role === "MANAGER") {
+        const targetDept = await getUserDept(existing.user_id);
+        const myDept     = await getUserDept(me.id);
+        if (targetDept === null || myDept === null || targetDept !== myDept) {
+          return void res.status(403).json({ message: "You can only delete KPIs within your department" });
+        }
+      } else {
+        return void res.status(403).json({ message: "You can only delete your own KPIs" });
+      }
     }
 
     await db.execute(sql`DELETE FROM employee_kpis WHERE id = ${id}`);

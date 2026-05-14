@@ -253,56 +253,61 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 // ─── User type for picker ─────────────────────────────────────────────────────
-interface UserEntry { id: number; username: string; email: string; departmentId: number | null; }
-interface DeptEntry  { id: number; name: string; }
+interface UserEntry { id: number; username: string; email: string; avatarEmoji?: string; departmentId: number | null; }
 
 // ─── Modal ────────────────────────────────────────────────────────────────────
 interface Props {
   period: string;
   year: number;
   periodNum: number;
-  forUserId?: number;
   onClose: () => void;
   onApplied: () => void;
 }
 
-export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onClose, onApplied }: Props) {
-  const [dragging,       setDragging]       = useState(false);
-  const [analysing,      setAnalysing]      = useState(false);
-  const [result,         setResult]         = useState<AnalysisResult | null>(null);
-  const [fileName,       setFileName]       = useState("");
-  const [error,          setError]          = useState<string | null>(null);
-  const [applying,       setApplying]       = useState(false);
-  const [applied,        setApplied]        = useState(false);
-  const [applyLog,       setApplyLog]       = useState<{ ok: number; fail: number } | null>(null);
-  const [users,          setUsers]          = useState<UserEntry[]>([]);
-  const [departments,    setDepartments]    = useState<DeptEntry[]>([]);
-  const [selectedDeptId, setSelectedDeptId] = useState<number | null>(null);
-  const [selectedUserId, setSelectedUserId] = useState<number | undefined>(forUserId);
-  const [userSearch,     setUserSearch]     = useState("");
+export function EmployeeKpiImportModal({ period, year, periodNum, onClose, onApplied }: Props) {
+  const [dragging,        setDragging]        = useState(false);
+  const [analysing,       setAnalysing]       = useState(false);
+  const [result,          setResult]          = useState<AnalysisResult | null>(null);
+  const [fileName,        setFileName]        = useState("");
+  const [error,           setError]           = useState<string | null>(null);
+  const [applying,        setApplying]        = useState(false);
+  const [applied,         setApplied]         = useState(false);
+  const [applyLog,        setApplyLog]        = useState<{ ok: number; fail: number; total: number } | null>(null);
+  const [users,           setUsers]           = useState<UserEntry[]>([]);
+  const [loadingUsers,    setLoadingUsers]    = useState(true);
+  const [selectedUserIds, setSelectedUserIds] = useState<Set<number>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Fetch users and departments for the employee picker
+  // Fetch department users
   useEffect(() => {
-    Promise.all([
-      fetch(`${API}/api/users`,       { credentials: "include" }).then(r => r.ok ? r.json() : []),
-      fetch(`${API}/api/departments`, { credentials: "include" }).then(r => r.ok ? r.json() : []),
-    ]).then(([userData, deptData]: [UserEntry[], DeptEntry[]]) => {
-      setUsers(Array.isArray(userData) ? userData : []);
-      setDepartments(Array.isArray(deptData) ? deptData : []);
-    }).catch(() => {});
+    fetch(`${API}/api/users`, { credentials: "include" })
+      .then(r => r.ok ? r.json() : [])
+      .then((us: UserEntry[]) => { setUsers(Array.isArray(us) ? us : []); })
+      .catch(() => {})
+      .finally(() => setLoadingUsers(false));
   }, []);
 
-  // When a file is analysed, if we detect a name and no forUserId, auto-select
+  // Auto-select matched user when Excel detects a name
   useEffect(() => {
-    if (!result?.detectedName || forUserId) return;
+    if (!result?.detectedName || selectedUserIds.size > 0) return;
     const name = result.detectedName.toLowerCase();
     const match = users.find(u =>
       u.username.toLowerCase().includes(name) ||
       name.includes(u.username.toLowerCase().split(" ")[0] ?? "")
     );
-    if (match && !selectedUserId) setSelectedUserId(match.id);
-  }, [result, users, forUserId, selectedUserId]);
+    if (match) setSelectedUserIds(new Set([match.id]));
+  }, [result, users]);
+
+  function toggleUser(id: number) {
+    setSelectedUserIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }
+
+  function selectAll()  { setSelectedUserIds(new Set(users.map(u => u.id))); }
+  function clearAll()   { setSelectedUserIds(new Set()); }
 
   const handleFile = useCallback(async (file: File) => {
     setError(null);
@@ -314,9 +319,7 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
       const sheetData: SheetData = {};
       for (const name of sheetNames) {
         const rows = await readXlsxFile(file, { sheet: name });
-        sheetData[name] = rows.map(row =>
-          row.map(cell => (cell === null ? "" : cell))
-        );
+        sheetData[name] = rows.map(row => row.map(cell => (cell === null ? "" : cell)));
       }
       setResult(analyseWorkbook(sheetNames, sheetData));
     } catch (err: unknown) {
@@ -334,54 +337,49 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
   }
 
   async function apply() {
-    if (!result) return;
+    if (!result || selectedUserIds.size === 0) return;
     setApplying(true);
     let ok = 0, fail = 0;
-    await Promise.all(
-      result.kpis.map(async kpi => {
-        try {
-          const body: Record<string, unknown> = {
-            title: kpi.title,
-            category: kpi.category,
-            unit: kpi.unit,
-            target: kpi.target,
-            actual: kpi.actual,
-            weight: kpi.weight,
-            status: kpi.status,
-            notes: kpi.notes,
-            period,
-            year,
-            period_number: periodNum,
-          };
-          if (selectedUserId) body.user_id = selectedUserId;
-          const res = await fetch(`${API}/api/employee-kpis`, {
-            method: "POST",
-            credentials: "include",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          });
-          if (res.ok) ok++; else fail++;
-        } catch { fail++; }
-      })
-    );
-    setApplyLog({ ok, fail });
+    const userIdArr = Array.from(selectedUserIds);
+    for (const userId of userIdArr) {
+      await Promise.all(
+        result.kpis.map(async kpi => {
+          try {
+            const res = await fetch(`${API}/api/employee-kpis`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                user_id:       userId,
+                title:         kpi.title,
+                category:      kpi.category,
+                unit:          kpi.unit,
+                target:        kpi.target,
+                actual:        kpi.actual,
+                weight:        kpi.weight,
+                status:        kpi.status,
+                notes:         kpi.notes,
+                period,
+                year,
+                period_number: periodNum,
+              }),
+            });
+            if (res.ok) ok++; else fail++;
+          } catch { fail++; }
+        })
+      );
+    }
+    setApplyLog({ ok, fail, total: result.kpis.length * userIdArr.length });
     setApplied(true);
     setApplying(false);
     if (ok > 0) setTimeout(onApplied, 1600);
   }
 
-  const filteredUsers = users.filter(u => {
-    const matchesDept = selectedDeptId === null || u.departmentId === selectedDeptId;
-    const matchesSearch = !userSearch ||
-      u.username.toLowerCase().includes(userSearch.toLowerCase()) ||
-      u.email.toLowerCase().includes(userSearch.toLowerCase());
-    return matchesDept && matchesSearch;
-  });
-  const selectedUser = users.find(u => u.id === selectedUserId);
-
   const periodLabel = period === "quarterly" ? `Q${periodNum}` : period === "monthly"
     ? ["","Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][periodNum] ?? `Month ${periodNum}`
     : `Week ${periodNum}`;
+
+  const canApply = !!result && result.kpis.length > 0 && !applying && !analysing && selectedUserIds.size > 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -391,7 +389,7 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
         <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0">
           <div>
             <h2 className="font-black text-lg text-foreground">Import KPIs from Excel</h2>
-            <p className="text-xs text-muted-foreground mt-0.5">{periodLabel} {year} · auto-detect columns &amp; bulk create</p>
+            <p className="text-xs text-muted-foreground mt-0.5">{periodLabel} {year} · auto-detect columns &amp; assign to employees</p>
           </div>
           <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors p-1 rounded-lg hover:bg-white/[0.06]">
             <X className="w-5 h-5" />
@@ -400,6 +398,71 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+
+          {/* ── Employee multi-select ── */}
+          <div className="roblox-card px-4 py-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <User className="w-4 h-4 text-primary flex-shrink-0" />
+                <p className="text-xs font-black text-foreground uppercase tracking-wider">
+                  Assign To <span className="text-destructive">*</span>
+                </p>
+                {result?.detectedName && (
+                  <span className="text-[10px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full font-bold">
+                    detected: {result.detectedName}
+                  </span>
+                )}
+              </div>
+              {users.length > 0 && (
+                <div className="flex gap-2">
+                  <button onClick={selectAll} className="text-[10px] font-bold text-primary hover:text-primary/80">All</button>
+                  <span className="text-[10px] text-muted-foreground/50">·</span>
+                  <button onClick={clearAll} className="text-[10px] font-bold text-muted-foreground hover:text-foreground">None</button>
+                </div>
+              )}
+            </div>
+
+            {loadingUsers ? (
+              <div className="flex items-center gap-2 text-muted-foreground text-xs py-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading employees…
+              </div>
+            ) : users.length === 0 ? (
+              <p className="text-xs text-muted-foreground py-1">No employees found.</p>
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {users.map(u => {
+                    const sel = selectedUserIds.has(u.id);
+                    return (
+                      <button key={u.id} onClick={() => toggleUser(u.id)}
+                        className={cn(
+                          "flex items-center gap-2 px-3 py-2 rounded-xl border text-left transition-all",
+                          sel
+                            ? "border-primary/60 bg-primary/10 text-foreground"
+                            : "border-border bg-white/[0.02] text-muted-foreground hover:border-primary/30 hover:text-foreground"
+                        )}>
+                        <span className="text-base leading-none flex-shrink-0">{u.avatarEmoji || "👤"}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-black truncate">{u.username}</div>
+                          <div className="text-[10px] truncate opacity-60">{u.email}</div>
+                        </div>
+                        {sel && <div className="w-1.5 h-1.5 rounded-full bg-primary flex-shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                {selectedUserIds.size > 0 && (
+                  <p className="text-[10px] text-primary/80 font-medium">
+                    {selectedUserIds.size} employee{selectedUserIds.size !== 1 ? "s" : ""} selected
+                    {result && result.kpis.length > 0 && ` · ${result.kpis.length * selectedUserIds.size} KPI records will be created`}
+                  </p>
+                )}
+                {selectedUserIds.size === 0 && result && result.kpis.length > 0 && (
+                  <p className="text-[10px] text-amber-400 font-medium">Select at least one employee to enable import</p>
+                )}
+              </>
+            )}
+          </div>
 
           {/* Upload zone */}
           <div
@@ -446,114 +509,6 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
             </div>
           )}
 
-          {/* Employee selector — always visible so admin can pick/change */}
-          <div className="roblox-card px-4 py-3 space-y-2">
-            <div className="flex items-center gap-2">
-              <User className="w-4 h-4 text-primary flex-shrink-0" />
-              <p className="text-xs font-black text-foreground uppercase tracking-wider">Import For Employee</p>
-              {result?.detectedName && (
-                <span className="text-[10px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full font-bold">
-                  detected: {result.detectedName}
-                </span>
-              )}
-            </div>
-            {selectedUser && !userSearch ? (
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center text-primary text-[10px] font-black flex-shrink-0">
-                    {selectedUser.username.charAt(0).toUpperCase()}
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-foreground">{selectedUser.username}</div>
-                    <div className="text-[10px] text-muted-foreground">{selectedUser.email}</div>
-                    {selectedUser.departmentId && (() => {
-                      const dept = departments.find(d => d.id === selectedUser.departmentId);
-                      return dept ? (
-                        <div className="text-[10px] text-primary/70 font-bold mt-0.5">{dept.name}</div>
-                      ) : null;
-                    })()}
-                  </div>
-                </div>
-                {!forUserId && (
-                  <button onClick={() => { setSelectedUserId(undefined); setUserSearch(""); setSelectedDeptId(null); }}
-                    className="text-[10px] text-muted-foreground hover:text-foreground underline">
-                    Change
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {/* Department filter pills */}
-                {departments.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    <button
-                      onClick={() => setSelectedDeptId(null)}
-                      className={cn(
-                        "text-[10px] font-black px-2.5 py-1 rounded-full border transition-all",
-                        selectedDeptId === null
-                          ? "bg-primary/20 text-primary border-primary/40"
-                          : "bg-white/[0.04] text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
-                      )}
-                    >
-                      All
-                    </button>
-                    {departments.map(dept => (
-                      <button
-                        key={dept.id}
-                        onClick={() => { setSelectedDeptId(dept.id); setUserSearch(""); }}
-                        className={cn(
-                          "text-[10px] font-black px-2.5 py-1 rounded-full border transition-all",
-                          selectedDeptId === dept.id
-                            ? "bg-primary/20 text-primary border-primary/40"
-                            : "bg-white/[0.04] text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
-                        )}
-                      >
-                        {dept.name}
-                      </button>
-                    ))}
-                  </div>
-                )}
-                {/* Search input */}
-                <div className="relative">
-                  <input
-                    type="text"
-                    placeholder={selectedDeptId
-                      ? `Search in ${departments.find(d => d.id === selectedDeptId)?.name ?? "department"}…`
-                      : "Search employee by name or email…"}
-                    value={userSearch}
-                    onChange={e => setUserSearch(e.target.value)}
-                    className="w-full bg-white/[0.05] border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-primary/50"
-                  />
-                  {filteredUsers.length > 0 && (
-                    <div className="absolute z-10 top-full mt-1 left-0 right-0 bg-card border border-border rounded-xl shadow-xl max-h-48 overflow-y-auto">
-                      {filteredUsers.slice(0, 12).map(u => {
-                        const dept = departments.find(d => d.id === u.departmentId);
-                        return (
-                          <button key={u.id}
-                            onClick={() => { setSelectedUserId(u.id); setUserSearch(""); }}
-                            className="w-full text-left px-3 py-2 hover:bg-white/[0.05] flex items-center gap-2 text-xs border-b border-border/40 last:border-0">
-                            <div className="w-5 h-5 rounded-full bg-primary/20 flex items-center justify-center text-primary text-[9px] font-black flex-shrink-0">
-                              {u.username.charAt(0).toUpperCase()}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="font-bold text-foreground truncate">{u.username}</div>
-                              <div className="text-muted-foreground text-[10px] truncate">{u.email}</div>
-                            </div>
-                            {dept && (
-                              <span className="text-[9px] font-black px-1.5 py-0.5 rounded-full bg-primary/10 text-primary/70 border border-primary/20 flex-shrink-0">
-                                {dept.name}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-
           {/* Warnings */}
           {result && result.warnings.length > 0 && (
             <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl px-4 py-3 space-y-1.5">
@@ -571,7 +526,9 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
             <div className={cn("flex items-center gap-3 rounded-xl px-4 py-3 border", applyLog.fail === 0 ? "bg-emerald-500/10 border-emerald-500/30" : "bg-amber-500/10 border-amber-500/30")}>
               <CheckCircle className={cn("w-5 h-5 flex-shrink-0", applyLog.fail === 0 ? "text-emerald-400" : "text-amber-400")} />
               <div>
-                <p className="text-sm font-black text-foreground">{applyLog.ok} KPI{applyLog.ok !== 1 ? "s" : ""} created successfully</p>
+                <p className="text-sm font-black text-foreground">
+                  {applyLog.ok} KPI record{applyLog.ok !== 1 ? "s" : ""} created across {selectedUserIds.size} employee{selectedUserIds.size !== 1 ? "s" : ""}
+                </p>
                 {applyLog.fail > 0 && <p className="text-xs text-amber-300">{applyLog.fail} failed — check for duplicate titles or missing fields</p>}
               </div>
             </div>
@@ -648,22 +605,21 @@ export function EmployeeKpiImportModal({ period, year, periodNum, forUserId, onC
             {applied ? "Close" : "Cancel"}
           </button>
           {!applied && (
-            <div className="flex flex-col items-end gap-1">
-              {!selectedUserId && result && result.kpis.length > 0 && (
-                <p className="text-[10px] text-amber-400">Select an employee above to enable import</p>
+            <button
+              onClick={apply}
+              disabled={!canApply}
+              className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              {applying ? (
+                <><Loader2 className="w-4 h-4 animate-spin" /> Creating KPIs…</>
+              ) : (
+                <><Plus className="w-4 h-4" />
+                  {selectedUserIds.size > 0 && result && result.kpis.length > 0
+                    ? `Create ${result.kpis.length * selectedUserIds.size} KPI${result.kpis.length * selectedUserIds.size !== 1 ? "s" : ""}`
+                    : `Create KPIs`}
+                </>
               )}
-              <button
-                onClick={apply}
-                disabled={!result || result.kpis.length === 0 || applying || analysing || !selectedUserId}
-                className="roblox-btn roblox-btn-blue flex items-center gap-2 text-sm disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {applying ? (
-                  <><Loader2 className="w-4 h-4 animate-spin" /> Creating KPIs…</>
-                ) : (
-                  <><Plus className="w-4 h-4" /> Create {result?.kpis.length ?? 0} KPI{(result?.kpis.length ?? 0) !== 1 ? "s" : ""}</>
-                )}
-              </button>
-            </div>
+            </button>
           )}
         </div>
       </div>
