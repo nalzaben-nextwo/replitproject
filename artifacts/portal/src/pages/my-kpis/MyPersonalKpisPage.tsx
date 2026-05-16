@@ -3,6 +3,7 @@ import { useAuth } from "@/hooks/use-auth-context";
 import { Loader2, Plus, Edit2, Trash2, Save, X, TrendingUp, AlertTriangle, Upload } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EmployeeKpiImportModal } from "@/pages/employee-kpis/EmployeeKpiImportModal";
+import { useToast } from "@/hooks/use-toast";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
@@ -75,9 +76,11 @@ interface KpiFormData {
 
 interface DeptUser { id: number; username: string; email: string; avatarEmoji: string; }
 
+interface SavedPeriod { period: string; year: number; period_number: number; }
+
 function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSaved }: {
   kpi?: EmployeeKpi; defaultPeriod: string; defaultYear: number; defaultPNum: number;
-  onClose: () => void; onSaved: () => void;
+  onClose: () => void; onSaved: (created: SavedPeriod) => void;
 }) {
   const { user }  = useAuth();
   const isNew     = !kpi;
@@ -142,7 +145,12 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSav
       const method = isNew ? "POST" : "PATCH";
       const res = await fetch(url, { method, credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) { const d = await res.json(); setError(d.message ?? "Failed"); return; }
-      onSaved();
+      const created = await res.json();
+      onSaved({
+        period:        created.period        ?? form.period,
+        year:          created.year          ?? Number(form.year),
+        period_number: created.period_number ?? Number(form.period_number),
+      });
     } finally { setBusy(false); }
   }
 
@@ -387,6 +395,7 @@ function KpiCard({ kpi, color, onEdit, onDelete, isEmployee }: {
 // ─── Main Component ───────────────────────────────────────────────────────────
 export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
   const { user } = useAuth();
+  const { toast } = useToast();
   const isEmployee = user?.role === "EMPLOYEE";
   const color      = dept === "hr" ? "#818cf8" : "#34d399";
   const label      = dept === "hr" ? "HR" : "AM";
@@ -585,7 +594,18 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
           kpi={editing === "new" ? undefined : editing}
           defaultPeriod={period} defaultYear={year} defaultPNum={periodNum}
           onClose={() => setEditing(null)}
-          onSaved={async () => { setEditing(null); await load(); }}
+          onSaved={(created) => {
+            setEditing(null);
+            toast({ title: editing === "new" ? "KPI added" : "KPI updated", description: created ? `Saved for ${created.period === "quarterly" ? `Q${created.period_number}` : created.period === "monthly" ? created.period_number : `Week ${created.period_number}`} ${created.year}` : undefined });
+            const periodChanged = created && (created.period !== period || created.year !== year || created.period_number !== periodNum);
+            if (periodChanged) {
+              if (created.period !== period)       setPeriod(created.period);
+              if (created.year !== year)           setYear(created.year);
+              if (created.period_number !== periodNum) setPeriodNum(created.period_number);
+            } else {
+              void load();
+            }
+          }}
         />
       )}
       {deleting && (
@@ -595,7 +615,15 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
         <EmployeeKpiImportModal
           period={period} year={year} periodNum={periodNum}
           onClose={() => setShowImport(false)}
-          onApplied={async () => { setShowImport(false); await load(); }}
+          onApplied={(result) => {
+            setShowImport(false);
+            if (result.ok > 0) {
+              toast({ title: `${result.ok} KPI${result.ok !== 1 ? "s" : ""} imported`, description: result.fail > 0 ? `${result.fail} failed — check the console for details` : undefined });
+            } else {
+              toast({ title: "Import failed", description: "No KPIs were saved. Check that you selected an employee and the file has valid rows.", variant: "destructive" });
+            }
+            void load();
+          }}
         />
       )}
     </div>

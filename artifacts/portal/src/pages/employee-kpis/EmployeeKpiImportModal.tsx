@@ -261,7 +261,7 @@ interface Props {
   year: number;
   periodNum: number;
   onClose: () => void;
-  onApplied: () => void;
+  onApplied: (result: { ok: number; fail: number }) => void;
 }
 
 export function EmployeeKpiImportModal({ period, year, periodNum, onClose, onApplied }: Props) {
@@ -372,7 +372,7 @@ export function EmployeeKpiImportModal({ period, year, periodNum, onClose, onApp
     setApplyLog({ ok, fail, total: result.kpis.length * userIdArr.length });
     setApplied(true);
     setApplying(false);
-    if (ok > 0) setTimeout(onApplied, 1600);
+    setTimeout(() => onApplied({ ok, fail }), ok > 0 ? 1600 : 0);
   }
 
   const periodLabel = period === "quarterly" ? `Q${periodNum}` : period === "monthly"
