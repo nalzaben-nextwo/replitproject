@@ -442,6 +442,10 @@ export function HRKpiPage() {
   const [calcBusy,  setCalcBusy]  = useState<number | null>(null);
   const [calcMsg,   setCalcMsg]   = useState<{ q: number; ok: boolean; text: string } | null>(null);
 
+  // Track whether we've already auto-switched the quarter for the current year,
+  // so a manual quarter selection is never overridden by a subsequent data reload.
+  const autoSwitchedForYear = React.useRef<number | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -470,6 +474,19 @@ export function HRKpiPage() {
   }, [year]);
 
   useEffect(() => { load(); }, [load]);
+
+  // After data loads, if the selected quarter has no entries but other quarters do,
+  // auto-switch to the latest quarter that has data (only once per year).
+  useEffect(() => {
+    if (loading) return;
+    if (autoSwitchedForYear.current === year) return;
+    autoSwitchedForYear.current = year;
+    if (quarterly.length === 0) return;
+    if (!quarterly.some(r => r.quarter === quarter)) {
+      const latestQ = Math.max(...quarterly.map(r => r.quarter));
+      setQuarter(latestQ);
+    }
+  }, [loading, quarterly, year, quarter]);
 
   function getQData(kpiId: number) {
     const row = quarterly.find(r => r.kpi_id === kpiId && r.quarter === quarter);

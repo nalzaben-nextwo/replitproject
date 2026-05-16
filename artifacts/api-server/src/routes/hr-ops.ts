@@ -531,25 +531,26 @@ router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER
       // Both voluntary_resignations and exclusions come from the monthly aggregate sum.
       // The jsonb merge (||) means any other manually-entered fields are preserved.
       // On first insert, both values are set from the monthly data.
+      // CAST to ::int explicitly — PostgreSQL cannot infer types for jsonb_build_object params.
       db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${Number(year)}, ${q}, 1,
-          jsonb_build_object('voluntary_resignations', ${totalVoluntary}, 'exclusions', ${totalExclusions}),
+          jsonb_build_object('voluntary_resignations', ${totalVoluntary}::int, 'exclusions', ${totalExclusions}::int),
           NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
           data       = hr_ops_quarterly.data
-                       || jsonb_build_object('voluntary_resignations', ${totalVoluntary})
-                       || jsonb_build_object('exclusions', ${totalExclusions}),
+                       || jsonb_build_object('voluntary_resignations', ${totalVoluntary}::int)
+                       || jsonb_build_object('exclusions', ${totalExclusions}::int),
           updated_at = NOW()
       `),
       // Write HR3 quarterly data — preserve notified_within_2h if already set (unchanged).
       db.execute(sql`
         INSERT INTO hr_ops_quarterly (year, quarter, kpi_id, data, updated_at)
         VALUES (${Number(year)}, ${q}, 3,
-          jsonb_build_object('total_resignations', ${totalResignations}),
+          jsonb_build_object('total_resignations', ${totalResignations}::int),
           NOW())
         ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
-          data = hr_ops_quarterly.data || jsonb_build_object('total_resignations', ${totalResignations}),
+          data = hr_ops_quarterly.data || jsonb_build_object('total_resignations', ${totalResignations}::int),
           updated_at = NOW()
       `),
     ]);
