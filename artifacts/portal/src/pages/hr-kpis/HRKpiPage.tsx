@@ -8,6 +8,26 @@ import { useAuth } from "@/hooks/use-auth-context";
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 // ─── Types ───────────────────────────────────────────────────────────────────
+interface KpiScore {
+  id: number;
+  name: string;
+  weight: number;
+  target: string;
+  targetRate: number;
+  q1: number | null;
+  q2: number | null;
+  q3: number | null;
+  q4: number | null;
+  ytd: number | null;
+  ytdByQuarter: Record<string, number | null>;
+}
+interface ScorecardData {
+  year: number;
+  kpiScores: KpiScore[];
+  weightedTotals: { q1: number | null; q2: number | null; q3: number | null; q4: number | null };
+  ytdTotal: number | null;
+  hasData: { q1: boolean; q2: boolean; q3: boolean; q4: boolean };
+}
 interface SetupData {
   cohort_size: number;
   leadership_count: number;
@@ -416,7 +436,7 @@ function Stat({ label, val }: { label: string; val: number }) {
 }
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
-type PageTab = "monthly" | "kpis" | "setup" | "timesheet";
+type PageTab = "dashboard" | "monthly" | "kpis" | "setup" | "timesheet";
 
 export function HRKpiPage() {
   const now = new Date();
@@ -426,7 +446,7 @@ export function HRKpiPage() {
 
   const [year,    setYear]    = useState(now.getFullYear());
   const [quarter, setQuarter] = useState(currentQ);
-  const [tab,     setTab]     = useState<PageTab>("monthly");
+  const [tab,     setTab]     = useState<PageTab>("dashboard");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [adminResetBusy, setAdminResetBusy] = useState(false);
@@ -441,6 +461,7 @@ export function HRKpiPage() {
   const [showQuarterlyImport, setShowQuarterlyImport] = useState(false);
   const [calcBusy,  setCalcBusy]  = useState<number | null>(null);
   const [calcMsg,   setCalcMsg]   = useState<{ q: number; ok: boolean; text: string } | null>(null);
+  const [scorecard, setScorecard] = useState<ScorecardData | null>(null);
 
   // Track whether we've already auto-switched the quarter for the current year,
   // so a manual quarter selection is never overridden by a subsequent data reload.
@@ -450,11 +471,12 @@ export function HRKpiPage() {
     setLoading(true);
     setLoadError(null);
     try {
-      const [sRes, qRes, tRes, mRes] = await Promise.all([
+      const [sRes, qRes, tRes, mRes, scRes] = await Promise.all([
         fetch(`${API}/api/hr-ops/setup?year=${year}`, { credentials: "include" }),
         fetch(`${API}/api/hr-ops/quarterly?year=${year}`, { credentials: "include" }),
         fetch(`${API}/api/hr-ops/timesheet?year=${year}`, { credentials: "include" }),
         fetch(`${API}/api/hr-ops/monthly?year=${year}`, { credentials: "include" }),
+        fetch(`${API}/api/hr-ops/scorecard?year=${year}`, { credentials: "include" }),
       ]);
       if (sRes.status === 403 || sRes.status === 401) {
         setLoadError("You don't have access to HR KPI data. This page is restricted to HR department managers and administrators.");
@@ -468,6 +490,7 @@ export function HRKpiPage() {
       if (qRes.ok) setQuarterly(await qRes.json());
       if (tRes.ok) setTimesheet(await tRes.json());
       if (mRes.ok) setMonthly(await mRes.json());
+      if (scRes.ok) setScorecard(await scRes.json());
     } catch {
       setLoadError("Network error — unable to reach the server. Please check your connection and try again.");
     } finally { setLoading(false); }
@@ -612,10 +635,11 @@ export function HRKpiPage() {
   }
 
   const pageTabs: { id: PageTab; label: string; emoji: string }[] = [
-    { id: "monthly",   label: "Monthly Uploads",  emoji: "📅" },
-    { id: "kpis",      label: "KPI Data Entry",   emoji: "📊" },
-    { id: "setup",     label: "Setup",            emoji: "⚙️" },
-    { id: "timesheet", label: "Timesheets (HR5)",  emoji: "📄" },
+    { id: "dashboard",  label: "Dashboard",        emoji: "🏠" },
+    { id: "monthly",    label: "Monthly Uploads",  emoji: "📅" },
+    { id: "kpis",       label: "KPI Data Entry",   emoji: "📊" },
+    { id: "setup",      label: "Setup",            emoji: "⚙️" },
+    { id: "timesheet",  label: "Timesheets (HR5)",  emoji: "📄" },
   ];
 
   return (
@@ -678,13 +702,15 @@ export function HRKpiPage() {
       <div className="roblox-card px-4 py-3 flex items-start gap-2.5 border-blue-500/30 bg-blue-500/5">
         <Info className="w-4 h-4 text-blue-400 flex-shrink-0 mt-0.5" />
         <p className="text-xs text-blue-300/80 leading-relaxed">
-          {tab === "monthly"
-            ? <><strong>Import KPI Tracker</strong> uploads the whole quarter at once (HR1, HR5, HR7 + cohort). <strong>Monthly HC Report</strong> imports a single month and auto-calculates HR1 & HR3 from individual Termination/New Hire sheets.</>
-            : tab === "kpis"
-              ? <>Enter or review KPI data for <strong>Q{quarter} {year}</strong>. HR1 and HR3 are auto-filled from monthly uploads. Scores recalculate automatically after saving.</>
-              : tab === "setup"
-                ? <>Cohort size and leadership count are set once per year. <strong>Cohort size is auto-filled from your first monthly upload</strong> for each quarter. You can override it here.</>
-                : <>Enter monthly timesheet data per client. <strong>Due</strong> = total expected. <strong>On Time</strong> = submitted by 3rd of month. <strong>No Errors</strong> = no Finance corrections. HR5 = (On Time/Due)×0.7 + (No Errors/Due)×0.3.</>
+          {tab === "dashboard"
+            ? <>Live scorecard for <strong>Q{quarter} {year}</strong>. Scores are calculated automatically from uploaded data. Use the quarter buttons above to switch periods.</>
+            : tab === "monthly"
+              ? <><strong>Import KPI Tracker</strong> uploads the whole quarter at once (HR1, HR5, HR7 + cohort). <strong>Monthly HC Report</strong> imports a single month and auto-calculates HR1 & HR3 from individual Termination/New Hire sheets.</>
+              : tab === "kpis"
+                ? <>Enter or review KPI data for <strong>Q{quarter} {year}</strong>. HR1 and HR3 are auto-filled from monthly uploads. Scores recalculate automatically after saving.</>
+                : tab === "setup"
+                  ? <>Cohort size and leadership count are set once per year. <strong>Cohort size is auto-filled from your first monthly upload</strong> for each quarter. You can override it here.</>
+                  : <>Enter monthly timesheet data per client. <strong>Due</strong> = total expected. <strong>On Time</strong> = submitted by 3rd of month. <strong>No Errors</strong> = no Finance corrections. HR5 = (On Time/Due)×0.7 + (No Errors/Due)×0.3.</>
           }
         </p>
       </div>
@@ -708,6 +734,125 @@ export function HRKpiPage() {
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
       ) : (
         <>
+          {/* ── Dashboard ── */}
+          {tab === "dashboard" && (() => {
+            const qKey = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
+            const weightedTotal = scorecard?.weightedTotals[qKey] ?? null;
+            const ytdTotal      = scorecard?.ytdTotal ?? null;
+            const hasAnyScore   = scorecard?.kpiScores.some(k => k[qKey] !== null) ?? false;
+            return (
+              <div className="space-y-4">
+                {/* Overall score banner */}
+                <div className="roblox-card p-5 flex flex-col sm:flex-row sm:items-center gap-5">
+                  <div className="flex items-center gap-5">
+                    {/* Big gauge */}
+                    <div className={cn(
+                      "flex flex-col items-center justify-center w-28 h-28 rounded-2xl border-2 flex-shrink-0",
+                      weightedTotal !== null
+                        ? weightedTotal >= 0.8
+                          ? "border-emerald-500/50 bg-emerald-500/10"
+                          : weightedTotal >= 0.6
+                            ? "border-yellow-500/50 bg-yellow-500/10"
+                            : "border-red-500/50 bg-red-500/10"
+                        : "border-border bg-white/[0.03]"
+                    )}>
+                      <span className={cn(
+                        "text-3xl font-black leading-none",
+                        weightedTotal !== null
+                          ? weightedTotal >= 0.8 ? "text-emerald-400" : weightedTotal >= 0.6 ? "text-yellow-400" : "text-red-400"
+                          : "text-muted-foreground"
+                      )}>
+                        {weightedTotal !== null ? `${Math.round(weightedTotal * 100)}%` : "—"}
+                      </span>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mt-1">Overall</span>
+                    </div>
+                    <div>
+                      <h2 className="font-black text-xl text-foreground">Q{quarter} {year} Scorecard</h2>
+                      <p className="text-sm text-muted-foreground mt-0.5">Weighted across {scorecard?.kpiScores.filter(k => k[qKey] !== null).length ?? 0} of 7 KPIs</p>
+                      {ytdTotal !== null && (
+                        <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] border border-border">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">YTD</span>
+                          <span className="text-sm font-black text-foreground">{Math.round(ytdTotal * 100)}%</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  {!hasAnyScore && (
+                    <div className="sm:ml-auto text-center sm:text-right">
+                      <p className="text-sm text-muted-foreground">No scores for Q{quarter} yet.</p>
+                      <button onClick={() => setTab("monthly")} className="mt-1 text-xs font-bold text-primary hover:underline">
+                        Upload monthly data →
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* KPI cards grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                  {(scorecard?.kpiScores ?? KPI_INFO.map(k => ({ ...k, q1: null, q2: null, q3: null, q4: null, ytd: null, ytdByQuarter: {}, target: "", targetRate: 1, weight: 0 }))).map(kpi => {
+                    const qScore = kpi[qKey];
+                    const ytd    = (kpi.ytdByQuarter as Record<string, number | null>)[String(quarter)] ?? null;
+                    const info   = KPI_INFO.find(k => k.id === kpi.id);
+                    const color  = info?.color ?? "#6366f1";
+                    const code   = info?.code  ?? `HR${kpi.id}`;
+                    const pct    = qScore !== null ? Math.round(qScore * 100) : null;
+                    const targetPct = Math.round((kpi.targetRate ?? 1) * 100);
+                    return (
+                      <div key={kpi.id} className="roblox-card p-4 space-y-3 flex flex-col">
+                        {/* KPI header */}
+                        <div className="flex items-center gap-2">
+                          <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
+                          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">{code}</span>
+                          <span className="ml-auto text-[10px] font-bold text-muted-foreground bg-white/[0.05] px-1.5 py-0.5 rounded-md border border-border">
+                            {Math.round((kpi.weight ?? 0) * 100)}%
+                          </span>
+                        </div>
+                        <p className="text-xs font-bold text-foreground leading-snug flex-1">{kpi.name}</p>
+
+                        {/* Score block */}
+                        <div>
+                          <div className="flex items-baseline justify-between mb-2">
+                            <span
+                              className="text-2xl font-black"
+                              style={{ color: pct !== null ? color : undefined }}
+                            >
+                              {pct !== null ? `${pct}%` : "—"}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground">Target ≥{targetPct}%</span>
+                          </div>
+
+                          {/* Progress bar with target line */}
+                          <div className="relative h-2 rounded-full bg-white/10 overflow-visible">
+                            {pct !== null && (
+                              <div
+                                className="absolute inset-y-0 left-0 rounded-full transition-all"
+                                style={{ width: `${Math.min(pct, 100)}%`, backgroundColor: color, opacity: 0.85 }}
+                              />
+                            )}
+                            {/* Target marker */}
+                            <div
+                              className="absolute top-1/2 -translate-y-1/2 w-0.5 h-3.5 rounded-full bg-white/40"
+                              style={{ left: `${Math.min(targetPct, 100)}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* YTD badge */}
+                        {ytd !== null ? (
+                          <div className="text-[10px] text-muted-foreground">
+                            YTD: <span className="font-black text-foreground">{Math.round(ytd * 100)}%</span>
+                          </div>
+                        ) : pct === null ? (
+                          <div className="text-[10px] text-muted-foreground/50">No data for Q{quarter}</div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
           {/* ── Monthly Uploads ── */}
           {tab === "monthly" && (
             <div className="space-y-4">
