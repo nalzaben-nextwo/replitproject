@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Loader2, Save, ChevronDown, ChevronUp, Info, FileUp, Trash2, CheckCircle, Calculator } from "lucide-react";
+import { Loader2, Save, ChevronDown, ChevronUp, Info, FileUp, Trash2, CheckCircle, Calculator, TrendingUp, Clock, AlertTriangle, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HRKpiImportModal } from "./HRKpiImportModal";
 import { HRKpiQuarterlyImportModal } from "./HRKpiQuarterlyImportModal";
@@ -435,6 +435,106 @@ function Stat({ label, val }: { label: string; val: number }) {
   );
 }
 
+// ─── Dashboard helpers ────────────────────────────────────────────────────────
+const HR_COLOR = "#10b981";
+
+function scorePct(score: number | null) {
+  if (score === null) return null;
+  return parseFloat((score * 100).toFixed(2));
+}
+
+function healthTier(pct: number | null): { label: string; color: string; bg: string } {
+  if (pct === null) return { label: "No Data",  color: "#94a3b8", bg: "#94a3b815" };
+  if (pct >= 120)   return { label: "Legendary", color: "#fcd34d", bg: "#fcd34d15" };
+  if (pct >= 90)    return { label: "On Target",  color: "#4ade80", bg: "#4ade8015" };
+  if (pct >= 70)    return { label: "At Risk",    color: "#fb923c", bg: "#fb923c15" };
+  return                   { label: "Critical",   color: "#f87171", bg: "#f8717115" };
+}
+
+function ScoreGauge({ pct, color, size = 80 }: { pct: number | null; color: string; size?: number }) {
+  const radius   = (size - 12) / 2;
+  const circ     = 2 * Math.PI * radius;
+  const progress = pct !== null ? Math.min(pct, 150) / 150 : 0;
+  const dash     = progress * circ;
+  return (
+    <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
+      <circle cx={size/2} cy={size/2} r={radius} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth={8} />
+      <circle cx={size/2} cy={size/2} r={radius} fill="none"
+        stroke={pct !== null ? color : "#94a3b8"} strokeWidth={8}
+        strokeDasharray={`${dash} ${circ}`} strokeLinecap="round"
+        style={{ transition: "stroke-dasharray 0.8s ease", filter: pct !== null ? `drop-shadow(0 0 6px ${color}88)` : "none" }} />
+    </svg>
+  );
+}
+
+function HRKpiCard({ kpiScore, quarter }: { kpiScore: KpiScore; quarter: number }) {
+  const qKey   = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
+  const info   = KPI_INFO.find(k => k.id === kpiScore.id) ?? { code: `HR${kpiScore.id}`, color: "#6366f1" };
+  const pct    = scorePct(kpiScore[qKey]);
+  const tier   = healthTier(pct);
+  const ytdPct = scorePct(kpiScore.ytdByQuarter[String(quarter)] ?? null);
+  return (
+    <div className="roblox-card p-4 flex flex-col gap-3 hover:border-primary/30 transition-all duration-200">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="flex items-center gap-1.5 mb-1">
+            <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border"
+              style={{ color: info.color, borderColor: `${info.color}44`, background: `${info.color}12` }}>
+              {info.code}
+            </span>
+            <span className="text-[10px] font-black px-1.5 py-0.5 rounded" style={{ color: tier.color, background: tier.bg }}>
+              {tier.label}
+            </span>
+          </div>
+          <p className="text-xs font-bold text-foreground leading-snug">{kpiScore.name}</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Weight: {(kpiScore.weight * 100).toFixed(0)}%</p>
+        </div>
+        <div className="relative flex-shrink-0">
+          <ScoreGauge pct={pct} color={info.color} size={64} />
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="text-xs font-black" style={{ color: pct !== null ? info.color : "#94a3b8" }}>
+              {pct !== null ? `${pct}%` : "N/A"}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-[10px]">
+          <span className="text-muted-foreground font-bold">Target</span>
+          <span className="text-foreground font-bold truncate max-w-[140px] text-right">{kpiScore.target || "—"}</span>
+        </div>
+        {ytdPct !== null && (
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="text-muted-foreground font-bold">YTD Avg</span>
+            <span className="font-bold" style={{ color: healthTier(ytdPct).color }}>{ytdPct}%</span>
+          </div>
+        )}
+      </div>
+      {pct !== null && (
+        <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
+          <div className="h-full rounded-full transition-all duration-700"
+            style={{ width: `${Math.min(pct, 100)}%`, background: info.color, boxShadow: `0 0 8px ${info.color}66` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function HRSummaryBadge({ label, value, icon, color }: { label: string; value: string; icon: React.ReactNode; color: string }) {
+  return (
+    <div className="roblox-card px-4 py-3 flex items-center gap-3">
+      <div className="w-9 h-9 rounded-xl flex items-center justify-center border flex-shrink-0"
+        style={{ background: `${color}18`, borderColor: `${color}33`, color }}>
+        {icon}
+      </div>
+      <div>
+        <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{label}</div>
+        <div className="text-lg font-black text-foreground">{value}</div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Main Page ────────────────────────────────────────────────────────────────
 type PageTab = "dashboard" | "monthly" | "kpis" | "setup" | "timesheet";
 
@@ -736,118 +836,135 @@ export function HRKpiPage() {
         <>
           {/* ── Dashboard ── */}
           {tab === "dashboard" && (() => {
-            const qKey = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
+            const qKey        = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
             const weightedTotal = scorecard?.weightedTotals[qKey] ?? null;
             const ytdTotal      = scorecard?.ytdTotal ?? null;
-            const hasAnyScore   = scorecard?.kpiScores.some(k => k[qKey] !== null) ?? false;
+            const hasQData      = (scorecard?.hasData as Record<string, boolean> | undefined)?.[qKey] ?? false;
+            const totalPct      = weightedTotal !== null ? Math.round(weightedTotal * 100) : null;
+            const overallTier   = healthTier(totalPct);
+            const kpisWithData  = scorecard?.kpiScores.filter(k => k[qKey] !== null).length ?? 0;
             return (
-              <div className="space-y-4">
+              <div className="space-y-6">
                 {/* Overall score banner */}
-                <div className="roblox-card p-5 flex flex-col sm:flex-row sm:items-center gap-5">
-                  <div className="flex items-center gap-5">
-                    {/* Big gauge */}
-                    <div className={cn(
-                      "flex flex-col items-center justify-center w-28 h-28 rounded-2xl border-2 flex-shrink-0",
-                      weightedTotal !== null
-                        ? weightedTotal >= 0.8
-                          ? "border-emerald-500/50 bg-emerald-500/10"
-                          : weightedTotal >= 0.6
-                            ? "border-yellow-500/50 bg-yellow-500/10"
-                            : "border-red-500/50 bg-red-500/10"
-                        : "border-border bg-white/[0.03]"
-                    )}>
-                      <span className={cn(
-                        "text-3xl font-black leading-none",
-                        weightedTotal !== null
-                          ? weightedTotal >= 0.8 ? "text-emerald-400" : weightedTotal >= 0.6 ? "text-yellow-400" : "text-red-400"
-                          : "text-muted-foreground"
-                      )}>
-                        {weightedTotal !== null ? `${Math.round(weightedTotal * 100)}%` : "—"}
-                      </span>
-                      <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mt-1">Overall</span>
+                <div className="roblox-card px-6 py-5"
+                  style={{ borderColor: `${overallTier.color}44`, background: `linear-gradient(135deg, ${overallTier.color}08, transparent)` }}>
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                    <div className="flex-1">
+                      <div className="text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                        Overall HR Score — Q{quarter} {year}
+                      </div>
+                      <div className="flex items-baseline gap-3">
+                        <span className="text-5xl font-black" style={{ color: overallTier.color }}>
+                          {totalPct !== null ? `${totalPct}%` : "—"}
+                        </span>
+                        <span className="text-lg font-black px-3 py-1 rounded-full"
+                          style={{ color: overallTier.color, background: overallTier.bg }}>
+                          {overallTier.label}
+                        </span>
+                      </div>
+                      <div className="mt-3 h-3 rounded-full bg-white/5 overflow-hidden border border-white/10 max-w-sm">
+                        <div className="h-full rounded-full transition-all duration-700"
+                          style={{
+                            width: `${totalPct !== null ? Math.min(totalPct, 150) / 1.5 : 0}%`,
+                            background: `linear-gradient(90deg, ${overallTier.color}88, ${overallTier.color})`,
+                            boxShadow: `0 0 10px ${overallTier.color}55`,
+                          }} />
+                      </div>
                     </div>
-                    <div>
-                      <h2 className="font-black text-xl text-foreground">Q{quarter} {year} Scorecard</h2>
-                      <p className="text-sm text-muted-foreground mt-0.5">Weighted across {scorecard?.kpiScores.filter(k => k[qKey] !== null).length ?? 0} of 7 KPIs</p>
-                      {ytdTotal !== null && (
-                        <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] border border-border">
-                          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">YTD</span>
-                          <span className="text-sm font-black text-foreground">{Math.round(ytdTotal * 100)}%</span>
+                    <div className="flex gap-4 flex-wrap text-center">
+                      {[
+                        { label: "KPIs with Data", val: `${kpisWithData}/7`,                                                                    icon: <CheckCircle className="w-4 h-4" />, color: "#4ade80"  },
+                        { label: "Cohort Size",    val: setup.cohort_size ? String(setup.cohort_size) : "—",                                    icon: <Users className="w-4 h-4" />,       color: "#60a5fa"  },
+                        { label: "YTD Score",      val: ytdTotal !== null ? `${Math.round(ytdTotal * 100)}%` : "—",                             icon: <TrendingUp className="w-4 h-4" />,  color: HR_COLOR   },
+                      ].map(({ label, val, icon, color }) => (
+                        <div key={label} className="flex flex-col items-center gap-1">
+                          <div className="w-10 h-10 rounded-xl flex items-center justify-center border"
+                            style={{ background: `${color}18`, borderColor: `${color}33`, color }}>{icon}</div>
+                          <div className="text-lg font-black text-foreground">{val}</div>
+                          <div className="text-[9px] font-bold text-muted-foreground uppercase tracking-wider">{label}</div>
                         </div>
-                      )}
+                      ))}
                     </div>
                   </div>
-                  {!hasAnyScore && (
-                    <div className="sm:ml-auto text-center sm:text-right">
-                      <p className="text-sm text-muted-foreground">No scores for Q{quarter} yet.</p>
-                      <button onClick={() => setTab("monthly")} className="mt-1 text-xs font-bold text-primary hover:underline">
-                        Upload monthly data →
-                      </button>
-                    </div>
-                  )}
                 </div>
 
-                {/* KPI cards grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                  {(scorecard?.kpiScores ?? KPI_INFO.map(k => ({ ...k, q1: null, q2: null, q3: null, q4: null, ytd: null, ytdByQuarter: {}, target: "", targetRate: 1, weight: 0 }))).map(kpi => {
-                    const qScore = kpi[qKey];
-                    const ytd    = (kpi.ytdByQuarter as Record<string, number | null>)[String(quarter)] ?? null;
-                    const info   = KPI_INFO.find(k => k.id === kpi.id);
-                    const color  = info?.color ?? "#6366f1";
-                    const code   = info?.code  ?? `HR${kpi.id}`;
-                    const pct    = qScore !== null ? Math.round(qScore * 100) : null;
-                    const targetPct = Math.round((kpi.targetRate ?? 1) * 100);
-                    return (
-                      <div key={kpi.id} className="roblox-card p-4 space-y-3 flex flex-col">
-                        {/* KPI header */}
-                        <div className="flex items-center gap-2">
-                          <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-                          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">{code}</span>
-                          <span className="ml-auto text-[10px] font-bold text-muted-foreground bg-white/[0.05] px-1.5 py-0.5 rounded-md border border-border">
-                            {Math.round((kpi.weight ?? 0) * 100)}%
-                          </span>
-                        </div>
-                        <p className="text-xs font-bold text-foreground leading-snug flex-1">{kpi.name}</p>
+                {/* Summary row */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                  <HRSummaryBadge label="Cohort Size"   value={setup.cohort_size ? String(setup.cohort_size) : "—"}                         icon={<Users className="w-4 h-4" />}          color="#6366f1" />
+                  <HRSummaryBadge label="YTD Score"     value={ytdTotal !== null ? `${Math.round(ytdTotal * 100)}%` : "—"}                   icon={<TrendingUp className="w-4 h-4" />}      color="#10b981" />
+                  <HRSummaryBadge label="Quarter"       value={`Q${quarter} / ${year}`}                                                      icon={<Clock className="w-4 h-4" />}           color="#f59e0b" />
+                  <HRSummaryBadge label="KPI Framework" value="7 KPIs"                                                                        icon={<AlertTriangle className="w-4 h-4" />}   color="#f97316" />
+                </div>
 
-                        {/* Score block */}
-                        <div>
-                          <div className="flex items-baseline justify-between mb-2">
-                            <span
-                              className="text-2xl font-black"
-                              style={{ color: pct !== null ? color : undefined }}
-                            >
-                              {pct !== null ? `${pct}%` : "—"}
-                            </span>
-                            <span className="text-[10px] text-muted-foreground">Target ≥{targetPct}%</span>
-                          </div>
-
-                          {/* Progress bar with target line */}
-                          <div className="relative h-2 rounded-full bg-white/10 overflow-visible">
-                            {pct !== null && (
-                              <div
-                                className="absolute inset-y-0 left-0 rounded-full transition-all"
-                                style={{ width: `${Math.min(pct, 100)}%`, backgroundColor: color, opacity: 0.85 }}
-                              />
-                            )}
-                            {/* Target marker */}
-                            <div
-                              className="absolute top-1/2 -translate-y-1/2 w-0.5 h-3.5 rounded-full bg-white/40"
-                              style={{ left: `${Math.min(targetPct, 100)}%` }}
-                            />
-                          </div>
-                        </div>
-
-                        {/* YTD badge */}
-                        {ytd !== null ? (
-                          <div className="text-[10px] text-muted-foreground">
-                            YTD: <span className="font-black text-foreground">{Math.round(ytd * 100)}%</span>
-                          </div>
-                        ) : pct === null ? (
-                          <div className="text-[10px] text-muted-foreground/50">No data for Q{quarter}</div>
-                        ) : null}
+                {/* No-data banner */}
+                {!hasQData && (
+                  <div className="roblox-card px-6 py-5 border-dashed" style={{ borderColor: `${HR_COLOR}55`, background: `${HR_COLOR}08` }}>
+                    <div className="flex items-start gap-4">
+                      <div className="text-2xl flex-shrink-0">📂</div>
+                      <div>
+                        <p className="font-black text-sm text-foreground">No data entered for Q{quarter} {year}</p>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Enter the {["January–March", "April–June", "July–September", "October–December"][quarter - 1]} monthly data to calculate Q{quarter} scores.
+                        </p>
+                        <button onClick={() => setTab("monthly")} className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3"
+                          style={{ background: HR_COLOR, border: `1px solid ${HR_COLOR}` }}>
+                          Upload Monthly Data →
+                        </button>
                       </div>
-                    );
-                  })}
+                    </div>
+                  </div>
+                )}
+
+                {/* KPI grid */}
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                  {(scorecard?.kpiScores ?? KPI_INFO.map((k, i) => ({
+                    id: k.id, name: k.name,
+                    weight: [0.30, 0.15, 0.10, 0.10, 0.10, 0.10, 0.15][i],
+                    target: "", targetRate: 1,
+                    q1: null, q2: null, q3: null, q4: null, ytd: null, ytdByQuarter: {},
+                  } as KpiScore))).map(kpi => (
+                    <HRKpiCard key={kpi.id} kpiScore={kpi} quarter={quarter} />
+                  ))}
+                </div>
+
+                {/* KPI framework table */}
+                <div className="roblox-card overflow-hidden">
+                  <div className="px-5 py-3 border-b border-border bg-white/[0.02] flex items-center justify-between">
+                    <span className="font-black text-sm text-foreground">HR KPI Framework — Weights & Targets</span>
+                    <button onClick={() => setTab("kpis")} className="text-xs font-bold hover:underline" style={{ color: HR_COLOR }}>Enter Data →</button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-xs">
+                      <thead><tr className="border-b border-border">
+                        <th className="text-left px-4 py-2.5 text-muted-foreground font-bold">Code</th>
+                        <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">KPI Name</th>
+                        <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Weight</th>
+                        <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Standard Target</th>
+                        <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Frequency</th>
+                      </tr></thead>
+                      <tbody>
+                        {[
+                          { code: "HR1", name: "Existing Employee Retention",             weight: "30%", target: "Q1≥97% / Q2≥95% / Q3≥92% / Q4≥90%",        freq: "Monthly → Quarterly" },
+                          { code: "HR2", name: "New Employee Retention (Post-Probation)", weight: "15%", target: "Q2≥95% / Q3≥92% / Q4≥90%",                  freq: "Quarterly"           },
+                          { code: "HR3", name: "Resignation Notification SLA (2hr)",      weight: "10%", target: "100% notified within 2 hours",               freq: "Per event"           },
+                          { code: "HR4", name: "Leadership Retention",                    weight: "10%", target: "100% retained",                              freq: "Quarterly"           },
+                          { code: "HR5", name: "Timesheet Submission to Finance",         weight: "10%", target: "100% on-time + accurate",                    freq: "Monthly"             },
+                          { code: "HR6", name: "Employee Engagement Survey",              weight: "10%", target: "≥70% response + deployed + action plan",     freq: "Quarterly"           },
+                          { code: "HR7", name: "HR Process Doc & Audit Compliance",       weight: "15%", target: "Q1:5 docs / Q2-Q4:9 docs + Effective audit", freq: "Quarterly + Annual"  },
+                        ].map((row, i) => (
+                          <tr key={row.code} className={cn("border-b border-border/50", i % 2 === 0 ? "" : "bg-white/[0.015]")}>
+                            <td className="px-4 py-2.5">
+                              <span className="font-black font-mono" style={{ color: KPI_INFO.find(k => k.code === row.code)?.color ?? HR_COLOR }}>{row.code}</span>
+                            </td>
+                            <td className="px-3 py-2.5 text-foreground font-medium">{row.name}</td>
+                            <td className="px-3 py-2.5 text-center font-black" style={{ color: HR_COLOR }}>{row.weight}</td>
+                            <td className="px-3 py-2.5 text-muted-foreground">{row.target}</td>
+                            <td className="px-3 py-2.5 text-center text-muted-foreground">{row.freq}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             );
