@@ -37,7 +37,7 @@ outputType = "webview"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "PORT=8080 pnpm --filter @workspace/api-server run dev & PORT=25265 BASE_PATH=/ pnpm --filter @workspace/portal run dev"
+args = "trap 'kill 0' EXIT INT TERM; PORT=8080 pnpm --filter @workspace/api-server run dev & PORT=25265 BASE_PATH=/ pnpm --filter @workspace/portal run dev"
 waitForPort = 25265
 
 [agent]

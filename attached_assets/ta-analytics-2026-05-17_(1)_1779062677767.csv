@@ -1,0 +1,107 @@
+NEXTWO HRBP Dashboard Report,2026-05-17
+
+Strategic KPIs
+Metric,Value
+avgTimeToSource,6
+avgTimeToFill,11
+avgTimeToHire,13
+offerAcceptanceRate,95
+selectionRatio,0.26
+totalApplicants,7425
+totalHires,19
+totalOffersExtended,22
+totalOffersAccepted,21
+totalReachedClientReview,187
+totalReachedInterview,89
+clientCvRejectionRate,7
+aiCostPerHire,22.84
+aiCostTotalUsd,434.01
+aiCostByModel,[object Object],[object Object]
+aiCostByCompany,[object Object]
+
+Job Type SLAs (Per Job)
+Job ID,Job Title,Type,Days Open,Sourcing Avg,Sourcing SLA,Status
+57,"Senior Business Analyst",pilot_client,35,3,2,red
+55,"Senior HR Business Partner",new,35,6,5,orange
+58,"Chief Accountant",new,35,4,5,orange
+96,"Senior Mobile Developer",new,5,1,5,green
+54," Senior Frontend Developer",replacement,37,3,3,orange
+102,"Data ETL Engineer ",new,0,,5,green
+97,"Scrum Master",new,5,2,5,green
+98,"Data Engineer (Informatica)",new,5,,5,green
+103,"Tech Support Operations Associate",replacement,0,0,3,green
+61,"Oracle leasing Finance Consultant ",new,33,,5,orange
+95,"Senior Java Microservices Developer",pilot_client,6,3,2,green
+71,"Senior Network Security Engineer",new,27,9,5,orange
+65,"Senior UI/UX Designer",new,30,6,5,orange
+43,"Senior React Native Developer (EdTech)",new,51,6,5,red
+72,"Project Manager (Saudi National – Banking / FinTech Experience)",pilot_client,25,,2,red
+79," Senior Java Developer ",pilot_client,20,,2,red
+68,"Senior Software Developer",replacement,29,14,3,orange
+86,"ATM Production Support Expert",pilot_client,13,,2,orange
+69,"Frontend Developer",replacement,28,2,3,orange
+70,"Digital Strategy Manager",new,27,8,5,orange
+99,"Oracle HCM Senior Developer (Part Time)",pilot_client,3,0,2,green
+81,"Head of Technology",new,18,,5,green
+88,"Senior Java Backend Developer ",new,8,1,5,green
+100,"Senior Developer Power BI Integrations",pilot_client,3,3,2,green
+90,"Full-Stack Developer",new,7,,5,green
+46,"Senior Data Scientist",new,49,18,5,red
+82,"Oracle Fusion Technical Consultant ",new,17,,5,green
+89,"Senior Front-End Developer",new,8,1,5,green
+92,"Frontend Developer",pilot_client,7,2,2,green
+94,"Senior Business Analyst",new,6,1,5,green
+83,"Senior Odoo Developer",pilot_client,16,1,2,red
+84,"Machine Learning Engineer ",new,16,,5,green
+93,"Senior QA Engineer",new,6,0,5,green
+87,"Enterprise Application Consultant (SAP Analytics Cloud)",pilot_client,11,,2,orange
+101,"Oracle VBS Developer ",pilot_client,1,0,2,green
+
+Active SLA Breaches
+Job ID,Job Title,Company,Days Open,Avg Sourcing
+71,"Senior Network Security Engineer","TAWAL",27,9
+65,"Senior UI/UX Designer","TAWAL",30,6
+43,"Senior React Native Developer (EdTech)","Adnan",51,6
+68,"Senior Software Developer","Elm",29,14
+70,"Digital Strategy Manager","TAWAL",27,8
+100,"Senior Developer Power BI Integrations","MAADEN",3,3
+
+Team Performance
+Recruiter,SLA Hit %,Avg TTS,Exec Delay Jobs,Days Blocked,Job Count
+"Ahmad",67,2.6,1,69,21
+"Anas",100,4,0,0,1
+"Rama",86,2.1,1,106,13
+
+Client Health Hub
+Client,Avg Review Days,Stalled Jobs,Job Count
+"DevWays Digital Solutions",20,1,1
+"Nextwo",3,0,2
+"TAWAL",5.1,2,10
+"Elm",9.3,2,4
+"Channels by STC",0,0,1
+"Techstrike - Alinma",4,0,3
+"Adnan",33,1,1
+"BSF",,0,1
+"MAADEN",1,0,4
+"Awan Solutions ",,0,1
+"شركة الحلول الرقمية الإبتكارية DIS",,0,2
+"Cloud Solutions",19,1,1
+"Dinar investment",5,0,2
+"Exchange operations BFCO",15,1,1
+"Qiddiya",,0,1
+
+Sourcing ROI
+Source,Candidates,Reached Interview,Hires,Selection %
+LinkedIn,4176,56,9,0.22
+Company Website,2393,8,3,0.13
+Social Media,720,15,5,0.69
+Referral,136,10,2,1.47
+
+Critical Jobs Watchlist
+Job ID,Job Title,Company,Days Open,Health
+57,"Senior Business Analyst","DevWays Digital Solutions",35,red
+43,"Senior React Native Developer (EdTech)","Adnan",51,red
+72,"Project Manager (Saudi National – Banking / FinTech Experience)","Techstrike - Alinma",25,red
+79," Senior Java Developer ","BSF",20,red
+46,"Senior Data Scientist","Cloud Solutions",49,red
+83,"Senior Odoo Developer","Exchange operations BFCO",16,red

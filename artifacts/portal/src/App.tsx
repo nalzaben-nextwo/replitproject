@@ -20,6 +20,7 @@ import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
 import { PoliciesPage } from "@/pages/policies/PoliciesPage";
 import { MyHRKpisPage, MyAMKpisPage } from "@/pages/my-kpis/MyPersonalKpisPage";
 import { AMDashboardHome } from "@/pages/am-kpis/AMDashboardHome";
+import { HRBPDashboardPage } from "@/pages/hrbp/HRBPDashboardPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -96,6 +97,9 @@ function Router() {
       </Route>
       <Route path="/am-kpis">
         <Layout><ProtectedRoute component={AMDashboardHome} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["am", "account"]} /></Layout>
+      </Route>
+      <Route path="/hrbp-kpis">
+        <Layout><ProtectedRoute component={HRBPDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["hrbp"]} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>

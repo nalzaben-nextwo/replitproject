@@ -100,6 +100,17 @@ const KPI_SECTIONS: KpiSection[] = [
       },
     ],
   },
+  {
+    label: "HRBP",
+    icon: "🔍",
+    accentColor: "#6366f1",
+    role: "manage" as NavRole,
+    href: "/hrbp-kpis",
+    deptKeywords: ["hrbp"],
+    items: [
+      { label: "Policies", emoji: "📋", href: "/policies?dept=HRBP", role: null },
+    ],
+  },
 ];
 
 // ─── Resources ────────────────────────────────────────────────────────────────
@@ -384,7 +395,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   });
 
   // Auto-open KPI sections if the current route belongs to one (/ = HR Dashboard = HR KPIs parent)
-  const kpiRoutes = ["/my-kpis", "/hr-kpis", "/am-kpis", "/my-am-kpis"];
+  const kpiRoutes = ["/my-kpis", "/hr-kpis", "/am-kpis", "/my-am-kpis", "/hrbp-kpis"];
   const onKpiRoute = kpiRoutes.some(
     (r) => location === r || (r !== "/" && location.startsWith(r)),
   );
