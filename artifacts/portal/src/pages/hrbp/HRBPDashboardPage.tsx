@@ -1,11 +1,12 @@
 import React, { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth-context";
 import {
   Loader2, Clock, Users, TrendingUp, AlertTriangle, CheckCircle,
-  Target, Building2, BarChart3, Eye, Briefcase,
+  Target, Building2, BarChart3, Briefcase,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { HRBPImportModal } from "./HRBPImportModal";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 const HRBP_COLOR = "#6366f1";
@@ -32,15 +33,81 @@ interface SnapshotData {
   reportDate: string;
   strategicKpis: StrategicKpis;
   jobTypeSummary: Record<string, JobTypeSummaryItem>;
-  jobTypeSlas: JobTypeSla[];
-  activeSlaBreaches: SlaBreachItem[];
-  teamPerformance: TeamMember[];
-  clientHub: ClientItem[];
-  sourcingRoi: SourcingItem[];
-  criticalWatchlist: WatchlistItem[];
+  jobTypeSlas: JobTypeSla[]; activeSlaBreaches: SlaBreachItem[];
+  teamPerformance: TeamMember[]; clientHub: ClientItem[];
+  sourcingRoi: SourcingItem[]; criticalWatchlist: WatchlistItem[];
 }
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
+// ─── HRBP KPI Definitions ─────────────────────────────────────────────────────
+interface HrbpKpiDef {
+  id: number; code: string; emoji: string; color: string;
+  desc: string; target: string; weight: number; freq: string;
+  getScore: (k: StrategicKpis) => number | null;
+  getRaw:   (k: StrategicKpis) => string;
+}
+
+const HRBP_KPIS: HrbpKpiDef[] = [
+  {
+    id: 1, code: "HRBP1", emoji: "⏱️", color: "#6366f1",
+    desc: "Time-to-Fill Efficiency", target: "≤30 days avg", weight: 0.25, freq: "Monthly",
+    getScore: k => k.avgTimeToFill > 0 ? parseFloat((Math.min(30 / k.avgTimeToFill, 1.5) * 100).toFixed(2)) : null,
+    getRaw:   k => `${k.avgTimeToFill}d avg`,
+  },
+  {
+    id: 2, code: "HRBP2", emoji: "🤝", color: "#10b981",
+    desc: "Offer Acceptance Rate", target: "≥85%", weight: 0.20, freq: "Monthly",
+    getScore: k => parseFloat((Math.min(k.offerAcceptanceRate / 85, 1.5) * 100).toFixed(2)),
+    getRaw:   k => `${k.offerAcceptanceRate}%`,
+  },
+  {
+    id: 3, code: "HRBP3", emoji: "📋", color: "#f59e0b",
+    desc: "CV Acceptance Rate", target: "≥70%", weight: 0.15, freq: "Monthly",
+    getScore: k => parseFloat((Math.min(k.avgCvAcceptance / 70, 1.5) * 100).toFixed(2)),
+    getRaw:   k => `${k.avgCvAcceptance}%`,
+  },
+  {
+    id: 4, code: "HRBP4", emoji: "🔍", color: "#8b5cf6",
+    desc: "Time-to-Source Speed", target: "≤14 days avg", weight: 0.20, freq: "Monthly",
+    getScore: k => k.avgTimeToSource > 0 ? parseFloat((Math.min(14 / k.avgTimeToSource, 1.5) * 100).toFixed(2)) : null,
+    getRaw:   k => `${k.avgTimeToSource}d avg`,
+  },
+  {
+    id: 5, code: "HRBP5", emoji: "🎯", color: "#ec4899",
+    desc: "Pipeline Conversion Rate", target: "≥5% hire rate", weight: 0.10, freq: "Cumulative",
+    getScore: k => {
+      const pct = k.totalApplicants > 0 ? (k.totalHires / k.totalApplicants) * 100 : null;
+      return pct !== null ? parseFloat((Math.min(pct / 5, 1.5) * 100).toFixed(2)) : null;
+    },
+    getRaw: k => k.totalApplicants > 0
+      ? `${((k.totalHires / k.totalApplicants) * 100).toFixed(2)}%`
+      : "—",
+  },
+  {
+    id: 6, code: "HRBP6", emoji: "💰", color: "#0ea5e9",
+    desc: "Cost Efficiency per Hire", target: "≤150 JOD/hire", weight: 0.10, freq: "Cumulative",
+    getScore: k => k.aiCostPerHireJod > 0 ? parseFloat((Math.min(150 / k.aiCostPerHireJod, 1.5) * 100).toFixed(2)) : null,
+    getRaw:   k => `${k.aiCostPerHireJod} JOD`,
+  },
+];
+
+function computeWeightedTotal(k: StrategicKpis): number | null {
+  let total = 0, totalWeight = 0;
+  for (const kpi of HRBP_KPIS) {
+    const score = kpi.getScore(k);
+    if (score !== null) { total += score * kpi.weight; totalWeight += kpi.weight; }
+  }
+  return totalWeight > 0 ? total / totalWeight : null;
+}
+
+// ─── Shared helpers ───────────────────────────────────────────────────────────
+function healthTier(pct: number | null): { label: string; color: string; bg: string } {
+  if (pct === null) return { label: "No Data", color: "#94a3b8", bg: "#94a3b815" };
+  if (pct >= 120)   return { label: "Legendary", color: "#fcd34d", bg: "#fcd34d15" };
+  if (pct >= 90)    return { label: "On Target",  color: "#4ade80", bg: "#4ade8015" };
+  if (pct >= 70)    return { label: "At Risk",    color: "#fb923c", bg: "#fb923c15" };
+  return                   { label: "Critical",   color: "#f87171", bg: "#f8717115" };
+}
+
 function statusColor(status: string) {
   if (status === "red")    return { color: "#f87171", bg: "#f8717115", label: "Breaching" };
   if (status === "orange") return { color: "#fb923c", bg: "#fb923c15", label: "At Risk" };
@@ -61,7 +128,90 @@ function slaHitColor(pct: number) {
   return "#f87171";
 }
 
-// ─── Sub-components ───────────────────────────────────────────────────────────
+// ─── ScoreGauge ───────────────────────────────────────────────────────────────
+function ScoreGauge({ pct, color, size = 64 }: { pct: number | null; color: string; size?: number }) {
+  const radius   = (size - 12) / 2;
+  const circ     = 2 * Math.PI * radius;
+  const progress = pct !== null ? Math.min(pct, 150) / 150 : 0;
+  const dash     = progress * circ;
+  return (
+    <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth={8} />
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none"
+        stroke={pct !== null ? color : "#94a3b8"} strokeWidth={8}
+        strokeDasharray={`${dash} ${circ}`} strokeLinecap="round"
+        style={{ transition: "stroke-dasharray 0.8s ease", filter: pct !== null ? `drop-shadow(0 0 6px ${color}88)` : "none" }} />
+    </svg>
+  );
+}
+
+// ─── KPI Card (gauge-style, matching HR/AM) ────────────────────────────────
+function KpiCard({ kpiDef, kpis }: { kpiDef: HrbpKpiDef; kpis: StrategicKpis }) {
+  const pct  = kpiDef.getScore(kpis);
+  const tier = healthTier(pct);
+  return (
+    <div className="roblox-card p-4 flex flex-col gap-3 hover:border-primary/30 transition-all duration-200 group">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="flex items-center gap-1.5 mb-1">
+            <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border"
+              style={{ color: kpiDef.color, borderColor: `${kpiDef.color}44`, background: `${kpiDef.color}12` }}>
+              {kpiDef.code}
+            </span>
+            <span className="text-[10px] font-black px-1.5 py-0.5 rounded"
+              style={{ color: tier.color, background: tier.bg }}>
+              {tier.label}
+            </span>
+          </div>
+          <p className="text-xs font-bold text-foreground leading-snug">{kpiDef.desc}</p>
+          <p className="text-[10px] text-muted-foreground mt-0.5">Weight: {(kpiDef.weight * 100).toFixed(0)}%</p>
+        </div>
+        <div className="relative flex-shrink-0">
+          <ScoreGauge pct={pct} color={kpiDef.color} size={64} />
+          <div className="absolute inset-0 flex items-center justify-center">
+            <span className="text-xs font-black" style={{ color: pct !== null ? kpiDef.color : "#94a3b8" }}>
+              {pct !== null ? `${pct}%` : "N/A"}
+            </span>
+          </div>
+        </div>
+      </div>
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-[10px]">
+          <span className="text-muted-foreground font-bold">Target</span>
+          <span className="text-foreground font-bold">{kpiDef.target}</span>
+        </div>
+        <div className="flex items-center justify-between text-[10px]">
+          <span className="text-muted-foreground font-bold">Actual</span>
+          <span className="font-bold" style={{ color: pct !== null ? kpiDef.color : "#94a3b8" }}>{kpiDef.getRaw(kpis)}</span>
+        </div>
+      </div>
+      {pct !== null && (
+        <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
+          <div className="h-full rounded-full transition-all duration-700"
+            style={{ width: `${Math.min(pct, 100)}%`, background: kpiDef.color, boxShadow: `0 0 8px ${kpiDef.color}66` }} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── SummaryBadge ─────────────────────────────────────────────────────────────
+function SummaryBadge({ label, value, icon, color }: { label: string; value: string; icon: React.ReactNode; color: string }) {
+  return (
+    <div className="roblox-card px-4 py-3 flex items-center gap-3">
+      <div className="w-9 h-9 rounded-xl flex items-center justify-center border flex-shrink-0"
+        style={{ background: `${color}18`, borderColor: `${color}33`, color }}>
+        {icon}
+      </div>
+      <div>
+        <div className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{label}</div>
+        <div className="text-lg font-black text-foreground">{value}</div>
+      </div>
+    </div>
+  );
+}
+
+// ─── MetricCard (flat) ────────────────────────────────────────────────────────
 function MetricCard({ label, value, sub, icon, iconColor }: {
   label: string; value: string; sub?: string; icon: React.ReactNode; iconColor: string;
 }) {
@@ -80,6 +230,7 @@ function MetricCard({ label, value, sub, icon, iconColor }: {
   );
 }
 
+// ─── JobTypeCard ──────────────────────────────────────────────────────────────
 function JobTypeCard({ typeKey, summary }: { typeKey: string; summary: JobTypeSummaryItem }) {
   const labels: Record<string, string> = { pilot_client: "Pilot Client", new: "New Role", replacement: "Replacement Role" };
   const colors: Record<string, string> = { pilot_client: "#6366f1", new: "#10b981", replacement: "#f59e0b" };
@@ -124,7 +275,6 @@ function OverviewTab({ data }: { data: SnapshotData }) {
   const k = data.strategicKpis;
   return (
     <div className="space-y-6">
-      {/* Top KPI metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <MetricCard label="Avg Time to Source" value={`${k.avgTimeToSource}d`}
           icon={<Clock className="w-4 h-4" />} iconColor="#6366f1" />
@@ -139,7 +289,6 @@ function OverviewTab({ data }: { data: SnapshotData }) {
           icon={<TrendingUp className="w-4 h-4" />} iconColor="#f59e0b" />
       </div>
 
-      {/* SLA by Job Type */}
       <div>
         <h2 className="font-black text-sm text-foreground mb-3">Performance & SLAs by Job Type</h2>
         <div className="grid sm:grid-cols-3 gap-4">
@@ -149,7 +298,6 @@ function OverviewTab({ data }: { data: SnapshotData }) {
         </div>
       </div>
 
-      {/* Active SLA Breaches */}
       <div>
         <div className="flex items-center justify-between mb-3">
           <div>
@@ -176,12 +324,8 @@ function OverviewTab({ data }: { data: SnapshotData }) {
                   <tr key={b.jobId} className={cn("border-b border-border/50", i % 2 === 0 ? "" : "bg-white/[0.015]")}>
                     <td className="px-4 py-3 font-bold text-foreground">{b.title}</td>
                     <td className="px-3 py-3 text-muted-foreground">{b.company}</td>
-                    <td className="px-3 py-3 text-center">
-                      <span className="font-black text-red-400">{b.daysOpen}d</span>
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      <span className="font-black text-orange-400">{b.avgSourcing}d</span>
-                    </td>
+                    <td className="px-3 py-3 text-center"><span className="font-black text-red-400">{b.daysOpen}d</span></td>
+                    <td className="px-3 py-3 text-center"><span className="font-black text-orange-400">{b.avgSourcing}d</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -190,7 +334,6 @@ function OverviewTab({ data }: { data: SnapshotData }) {
         </div>
       </div>
 
-      {/* All Jobs SLA summary */}
       <div>
         <h2 className="font-black text-sm text-foreground mb-3">All Active Jobs — SLA Status</h2>
         <div className="roblox-card overflow-hidden">
@@ -205,7 +348,7 @@ function OverviewTab({ data }: { data: SnapshotData }) {
               </tr></thead>
               <tbody>
                 {data.jobTypeSlas.map((job, i) => {
-                  const s = statusColor(job.status);
+                  const sc = statusColor(job.status);
                   const typeLabel = job.type === "pilot_client" ? "Pilot" : job.type === "new" ? "New" : "Replace";
                   const typeColor = job.type === "pilot_client" ? "#6366f1" : job.type === "new" ? "#10b981" : "#f59e0b";
                   return (
@@ -225,7 +368,7 @@ function OverviewTab({ data }: { data: SnapshotData }) {
                       </td>
                       <td className="px-3 py-2.5 text-center">
                         <span className="text-[10px] font-black px-1.5 py-0.5 rounded"
-                          style={{ color: s.color, background: s.bg }}>{s.label}</span>
+                          style={{ color: sc.color, background: sc.bg }}>{sc.label}</span>
                       </td>
                     </tr>
                   );
@@ -243,11 +386,9 @@ function OverviewTab({ data }: { data: SnapshotData }) {
 function TeamTab({ data }: { data: SnapshotData }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="font-black text-sm text-foreground">Team Performance Leaderboard</h2>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Evaluated on Speed, Execution, and SLA Compliance</p>
-        </div>
+      <div>
+        <h2 className="font-black text-sm text-foreground">Team Performance Leaderboard</h2>
+        <p className="text-[10px] text-muted-foreground mt-0.5">Evaluated on Speed, Execution, and SLA Compliance</p>
       </div>
       <div className="roblox-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -287,15 +428,10 @@ function TeamTab({ data }: { data: SnapshotData }) {
                     </td>
                     <td className="px-3 py-3 text-center">
                       {m.daysBlocked > 0
-                        ? <span className="font-black px-2 py-1 rounded-lg"
-                            style={{ background: "#f59e0b20", color: "#f59e0b" }}>
-                            {m.daysBlocked} Days
-                          </span>
+                        ? <span className="font-black px-2 py-1 rounded-lg" style={{ background: "#f59e0b20", color: "#f59e0b" }}>{m.daysBlocked} Days</span>
                         : <span className="text-muted-foreground">—</span>}
                     </td>
-                    <td className="px-3 py-3 text-center">
-                      <span className="font-black text-foreground">{m.jobCount} →</span>
-                    </td>
+                    <td className="px-3 py-3 text-center"><span className="font-black text-foreground">{m.jobCount}</span></td>
                   </tr>
                 );
               })}
@@ -303,8 +439,6 @@ function TeamTab({ data }: { data: SnapshotData }) {
           </table>
         </div>
       </div>
-
-      {/* Team summary cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {data.teamPerformance.map(m => {
           const hitColor = slaHitColor(m.slaHitPct);
@@ -341,11 +475,9 @@ function TeamTab({ data }: { data: SnapshotData }) {
 function ClientHubTab({ data }: { data: SnapshotData }) {
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="font-black text-sm text-foreground">Client-Specific Health & Alignment</h2>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Grouped by Company</p>
-        </div>
+      <div>
+        <h2 className="font-black text-sm text-foreground">Client-Specific Health & Alignment</h2>
+        <p className="text-[10px] text-muted-foreground mt-0.5">Grouped by Company</p>
       </div>
       <div className="roblox-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -370,20 +502,15 @@ function ClientHubTab({ data }: { data: SnapshotData }) {
                     </td>
                     <td className="px-3 py-3 text-center">
                       {c.avgReviewDays !== null
-                        ? <span className="font-black" style={{ color: c.avgReviewDays >= 10 ? "#fb923c" : "#4ade80" }}>
-                            {c.avgReviewDays} Days
-                          </span>
+                        ? <span className="font-black" style={{ color: c.avgReviewDays >= 10 ? "#fb923c" : "#4ade80" }}>{c.avgReviewDays} Days</span>
                         : <span className="text-muted-foreground/40">—</span>}
                     </td>
                     <td className="px-3 py-3 text-center">
-                      <span className="font-black" style={{ color: c.stalledJobs > 0 ? "#fb923c" : "#4ade80" }}>
-                        {c.stalledJobs}
-                      </span>
+                      <span className="font-black" style={{ color: c.stalledJobs > 0 ? "#fb923c" : "#4ade80" }}>{c.stalledJobs}</span>
                     </td>
                     <td className="px-3 py-3 text-center font-black" style={{ color: HRBP_COLOR }}>{c.jobCount}</td>
                     <td className="px-3 py-3 text-center">
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded"
-                        style={{ color: st.color, background: st.bg }}>{st.label}</span>
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded" style={{ color: st.color, background: st.bg }}>{st.label}</span>
                     </td>
                   </tr>
                 );
@@ -406,8 +533,6 @@ function SourcingRoiTab({ data }: { data: SnapshotData }) {
         <h2 className="font-black text-sm text-foreground">Sourcing Channel Performance</h2>
         <p className="text-[10px] text-muted-foreground mt-0.5">Candidates → Interview → Hire funnel by source</p>
       </div>
-
-      {/* Channel cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {data.sourcingRoi.map((s, i) => {
           const color = colors[i] ?? HRBP_COLOR;
@@ -421,14 +546,8 @@ function SourcingRoiTab({ data }: { data: SnapshotData }) {
               <div className="text-3xl font-black" style={{ color }}>{s.candidates.toLocaleString()}</div>
               <div className="text-[10px] text-muted-foreground">Candidates</div>
               <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-                <div className="roblox-card px-2 py-1.5">
-                  <div className="text-muted-foreground">Interviewed</div>
-                  <div className="font-black text-foreground">{s.reachedInterview}</div>
-                </div>
-                <div className="roblox-card px-2 py-1.5">
-                  <div className="text-muted-foreground">Hired</div>
-                  <div className="font-black" style={{ color }}>{s.hires}</div>
-                </div>
+                <div className="roblox-card px-2 py-1.5"><div className="text-muted-foreground">Interviewed</div><div className="font-black text-foreground">{s.reachedInterview}</div></div>
+                <div className="roblox-card px-2 py-1.5"><div className="text-muted-foreground">Hired</div><div className="font-black" style={{ color }}>{s.hires}</div></div>
               </div>
               <div className="space-y-1">
                 <div className="flex justify-between text-[10px]">
@@ -444,8 +563,6 @@ function SourcingRoiTab({ data }: { data: SnapshotData }) {
           );
         })}
       </div>
-
-      {/* Table */}
       <div className="roblox-card overflow-hidden">
         <div className="px-5 py-3 border-b border-border bg-white/[0.02]">
           <span className="font-black text-sm text-foreground">Sourcing Funnel Summary</span>
@@ -509,7 +626,7 @@ function WatchlistTab({ data }: { data: SnapshotData }) {
             </tr></thead>
             <tbody>
               {data.criticalWatchlist.map((job, i) => {
-                const s = statusColor(job.health);
+                const sc = statusColor(job.health);
                 return (
                   <tr key={job.jobId} className={cn("border-b border-border/50", i % 2 === 0 ? "" : "bg-white/[0.015]")}>
                     <td className="px-4 py-3">
@@ -518,8 +635,7 @@ function WatchlistTab({ data }: { data: SnapshotData }) {
                     </td>
                     <td className="px-3 py-3 text-center font-black text-red-400">{job.daysOpen}d</td>
                     <td className="px-3 py-3 text-center">
-                      <span className="text-[10px] font-black px-2 py-0.5 rounded"
-                        style={{ color: s.color, background: s.bg }}>{s.label}</span>
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded" style={{ color: sc.color, background: sc.bg }}>{sc.label}</span>
                     </td>
                   </tr>
                 );
@@ -539,6 +655,8 @@ export function HRBPDashboardPage() {
   const { user } = useAuth();
   const canView = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
   const [tab, setTab] = useState<DashTab>("overview");
+  const [showImport, setShowImport] = useState(false);
+  const queryClient = useQueryClient();
 
   const { data: snap, isLoading } = useQuery<{ data: SnapshotData | null; reportDate: string | null }>({
     queryKey: ["hrbp-snapshot"],
@@ -567,14 +685,23 @@ export function HRBPDashboardPage() {
   }
 
   const dashTabs: { id: DashTab; label: string; emoji: string }[] = [
-    { id: "overview",  label: "Master Overview",    emoji: "📊" },
-    { id: "team",      label: "Team Scorecards",    emoji: "👥" },
-    { id: "clients",   label: "Client Hub",         emoji: "🏢" },
-    { id: "sourcing",  label: "Sourcing ROI",        emoji: "🎯" },
-    { id: "watchlist", label: "Critical Watchlist", emoji: "🚨" },
+    { id: "overview",  label: "Master Overview",   emoji: "📊" },
+    { id: "team",      label: "Team Scorecards",   emoji: "👥" },
+    { id: "clients",   label: "Client Hub",        emoji: "🏢" },
+    { id: "sourcing",  label: "Sourcing ROI",      emoji: "🎯" },
+    { id: "watchlist", label: "Critical Watchlist",emoji: "🚨" },
   ];
 
-  const snapData = snap?.data ?? null;
+  const snapData   = snap?.data ?? null;
+  const kpis       = snapData?.strategicKpis ?? null;
+  const totalScore = kpis ? computeWeightedTotal(kpis) : null;
+  const overallTier= healthTier(totalScore);
+  const kpisWithData = kpis ? HRBP_KPIS.filter(k => k.getScore(kpis) !== null).length : 0;
+  const totalActiveJobs = snapData
+    ? (snapData.jobTypeSummary.pilot_client?.activeCount ?? 0)
+    + (snapData.jobTypeSummary.new?.activeCount ?? 0)
+    + (snapData.jobTypeSummary.replacement?.activeCount ?? 0)
+    : 0;
 
   return (
     <div className="space-y-5 pb-12">
@@ -585,90 +712,188 @@ export function HRBPDashboardPage() {
             <span style={{ color: HRBP_COLOR }}>HRBP</span> Dashboard
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            Strategic portfolio overview, sourcing performance & team health
+            Recruitment KPIs, sourcing performance & team health
             {snap?.reportDate && <span className="ml-2 text-muted-foreground/50">· as of {snap.reportDate}</span>}
           </p>
         </div>
-        {snapData && (
-          <div className="flex items-center gap-3 flex-wrap">
-            <div className="roblox-card px-3 py-2 flex items-center gap-2 text-xs">
-              <Briefcase className="w-3.5 h-3.5" style={{ color: HRBP_COLOR }} />
-              <span className="font-bold text-muted-foreground">Active Jobs</span>
-              <span className="font-black text-foreground">
-                {(snapData.jobTypeSummary.pilot_client?.activeCount ?? 0) +
-                 (snapData.jobTypeSummary.new?.activeCount ?? 0) +
-                 (snapData.jobTypeSummary.replacement?.activeCount ?? 0)}
-              </span>
-            </div>
-            <div className="roblox-card px-3 py-2 flex items-center gap-2 text-xs">
-              <Users className="w-3.5 h-3.5" style={{ color: HRBP_COLOR }} />
-              <span className="font-bold text-muted-foreground">Total Hires</span>
-              <span className="font-black text-foreground">{snapData.strategicKpis.totalHires}</span>
-            </div>
-            <div className="roblox-card px-3 py-2 flex items-center gap-2 text-xs">
-              <AlertTriangle className="w-3.5 h-3.5 text-red-400" />
-              <span className="font-bold text-muted-foreground">SLA Breaches</span>
-              <span className="font-black text-red-400">{snapData.activeSlaBreaches.length}</span>
-            </div>
-          </div>
-        )}
+        <button
+          onClick={() => setShowImport(true)}
+          className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4 flex items-center gap-2"
+          style={{ background: HRBP_COLOR, borderColor: HRBP_COLOR }}>
+          ✏️ Edit / Import
+        </button>
       </div>
 
-      {/* Overall stats banner */}
-      {snapData && (
-        <div className="roblox-card px-6 py-4"
-          style={{ borderColor: `${HRBP_COLOR}44`, background: `linear-gradient(135deg, ${HRBP_COLOR}08, transparent)` }}>
-          <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-4">
-            {[
-              { label: "Total Applicants", val: snapData.strategicKpis.totalApplicants.toLocaleString(), icon: <Users className="w-4 h-4" />, color: HRBP_COLOR },
-              { label: "Total Hires",      val: String(snapData.strategicKpis.totalHires),               icon: <CheckCircle className="w-4 h-4" />, color: "#4ade80" },
-              { label: "Offer Acceptance", val: `${snapData.strategicKpis.offerAcceptanceRate}%`,        icon: <Target className="w-4 h-4" />,      color: "#10b981" },
-              { label: "Avg Time to Fill", val: `${snapData.strategicKpis.avgTimeToFill}d`,              icon: <Clock className="w-4 h-4" />,       color: "#f59e0b" },
-              { label: "Active Clients",   val: String(snapData.clientHub.length),                       icon: <Building2 className="w-4 h-4" />,   color: "#60a5fa" },
-              { label: "SLA Breaches",     val: String(snapData.activeSlaBreaches.length),               icon: <AlertTriangle className="w-4 h-4" />, color: "#f87171" },
-            ].map(({ label, val, icon, color }) => (
-              <div key={label} className="flex flex-col items-center gap-1 text-center">
-                <div className="w-9 h-9 rounded-xl flex items-center justify-center border"
-                  style={{ background: `${color}18`, borderColor: `${color}33`, color }}>{icon}</div>
-                <div className="text-lg font-black text-foreground">{val}</div>
-                <div className="text-[9px] font-bold text-muted-foreground uppercase tracking-wider leading-tight">{label}</div>
+      {/* Overall score banner */}
+      {!isLoading && (
+        <div className="roblox-card px-6 py-5"
+          style={{ borderColor: `${overallTier.color}44`, background: `linear-gradient(135deg, ${overallTier.color}08, transparent)` }}>
+          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+            <div className="flex-1">
+              <div className="text-[11px] font-black uppercase tracking-widest text-muted-foreground mb-1">
+                Overall HRBP Score
               </div>
-            ))}
+              <div className="flex items-baseline gap-3">
+                <span className="text-5xl font-black" style={{ color: overallTier.color }}>
+                  {totalScore !== null ? `${Math.round(totalScore)}%` : "—"}
+                </span>
+                <span className="text-lg font-black px-3 py-1 rounded-full"
+                  style={{ color: overallTier.color, background: overallTier.bg }}>
+                  {overallTier.label}
+                </span>
+              </div>
+              <div className="mt-3 h-3 rounded-full bg-white/5 overflow-hidden border border-white/10 max-w-sm">
+                <div className="h-full rounded-full transition-all duration-700"
+                  style={{
+                    width: `${totalScore !== null ? Math.min(totalScore, 150) / 1.5 : 0}%`,
+                    background: `linear-gradient(90deg, ${overallTier.color}88, ${overallTier.color})`,
+                    boxShadow: `0 0 10px ${overallTier.color}55`,
+                  }} />
+              </div>
+            </div>
+            <div className="flex gap-4 flex-wrap text-center">
+              {[
+                { label: "KPIs Scored",   val: `${kpisWithData}/${HRBP_KPIS.length}`, icon: <CheckCircle className="w-4 h-4" />, color: "#4ade80" },
+                { label: "Active Jobs",   val: String(totalActiveJobs),                icon: <Briefcase className="w-4 h-4" />,   color: HRBP_COLOR },
+                { label: "Total Hires",   val: kpis ? String(kpis.totalHires) : "—",  icon: <Users className="w-4 h-4" />,       color: "#60a5fa"  },
+              ].map(({ label, val, icon, color }) => (
+                <div key={label} className="flex flex-col items-center gap-1">
+                  <div className="w-10 h-10 rounded-xl flex items-center justify-center border"
+                    style={{ background: `${color}18`, borderColor: `${color}33`, color }}>{icon}</div>
+                  <div className="text-lg font-black text-foreground">{val}</div>
+                  <div className="text-[9px] font-bold text-muted-foreground uppercase tracking-wider">{label}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Summary badges */}
+      {snapData && (
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <SummaryBadge label="Total Applicants" value={snapData.strategicKpis.totalApplicants.toLocaleString()} icon={<Users className="w-4 h-4" />} color="#6366f1" />
+          <SummaryBadge label="Offer Acceptance" value={`${snapData.strategicKpis.offerAcceptanceRate}%`} icon={<Target className="w-4 h-4" />} color="#10b981" />
+          <SummaryBadge label="Avg Time to Fill" value={`${snapData.strategicKpis.avgTimeToFill}d`} icon={<Clock className="w-4 h-4" />} color="#f59e0b" />
+          <SummaryBadge label="SLA Breaches" value={String(snapData.activeSlaBreaches.length)} icon={<AlertTriangle className="w-4 h-4" />} color="#f87171" />
+        </div>
+      )}
+
+      {/* No-data banner */}
+      {!isLoading && !snapData && (
+        <div className="roblox-card px-6 py-5 border-dashed" style={{ borderColor: `${HRBP_COLOR}55`, background: `${HRBP_COLOR}08` }}>
+          <div className="flex items-start gap-4">
+            <div className="text-2xl flex-shrink-0">📂</div>
+            <div>
+              <p className="font-black text-sm text-foreground">No HRBP data available yet</p>
+              <p className="text-xs text-muted-foreground mt-1">Import a recruitment snapshot to see the full dashboard with KPI gauges.</p>
+              <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3"
+                style={{ background: HRBP_COLOR, border: `1px solid ${HRBP_COLOR}` }}>
+                Import Snapshot →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* KPI gauge grid */}
+      {!isLoading && kpis && (
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="font-black text-sm text-foreground">HRBP KPI Scorecard</h2>
+            <button onClick={() => setShowImport(true)} className="text-xs font-bold hover:underline" style={{ color: HRBP_COLOR }}>
+              Enter Data →
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+            {HRBP_KPIS.map(kpiDef => <KpiCard key={kpiDef.id} kpiDef={kpiDef} kpis={kpis} />)}
+          </div>
+        </div>
+      )}
+
+      {/* KPI framework table */}
+      {!isLoading && kpis && (
+        <div className="roblox-card overflow-hidden">
+          <div className="px-5 py-3 border-b border-border bg-white/[0.02] flex items-center justify-between">
+            <span className="font-black text-sm text-foreground">HRBP KPI Framework — Weights & Targets</span>
+            <button onClick={() => setShowImport(true)} className="text-xs font-bold hover:underline" style={{ color: HRBP_COLOR }}>
+              Edit Data →
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead><tr className="border-b border-border">
+                <th className="text-left px-4 py-2.5 text-muted-foreground font-bold">Code</th>
+                <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">KPI Name</th>
+                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Weight</th>
+                <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Target</th>
+                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Score</th>
+                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Tier</th>
+              </tr></thead>
+              <tbody>
+                {HRBP_KPIS.map((kpiDef, i) => {
+                  const score = kpiDef.getScore(kpis);
+                  const tier  = healthTier(score);
+                  return (
+                    <tr key={kpiDef.code} className={cn("border-b border-border/50", i % 2 === 0 ? "" : "bg-white/[0.015]")}>
+                      <td className="px-4 py-2.5"><span className="font-black font-mono" style={{ color: kpiDef.color }}>{kpiDef.code}</span></td>
+                      <td className="px-3 py-2.5 text-foreground font-medium">{kpiDef.desc}</td>
+                      <td className="px-3 py-2.5 text-center font-black" style={{ color: kpiDef.color }}>{(kpiDef.weight * 100).toFixed(0)}%</td>
+                      <td className="px-3 py-2.5 text-muted-foreground">{kpiDef.target}</td>
+                      <td className="px-3 py-2.5 text-center font-black" style={{ color: score !== null ? kpiDef.color : "#94a3b8" }}>
+                        {score !== null ? `${score}%` : "—"}
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded" style={{ color: tier.color, background: tier.bg }}>{tier.label}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
       {/* Tab strip */}
-      <div className="flex flex-wrap gap-1 p-1 bg-card border border-border rounded-2xl w-fit">
-        {dashTabs.map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)} className={cn(
-            "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
-            tab === t.id
-              ? "text-white border border-transparent"
-              : "text-muted-foreground hover:text-foreground hover:bg-white/[0.04]"
-          )} style={tab === t.id ? { background: HRBP_COLOR, borderColor: HRBP_COLOR } : {}}>
-            <span>{t.emoji}</span>{t.label}
-          </button>
-        ))}
-      </div>
+      {snapData && (
+        <div className="flex flex-wrap gap-1 p-1 bg-card border border-border rounded-2xl w-fit">
+          {dashTabs.map(t => (
+            <button key={t.id} onClick={() => setTab(t.id)} className={cn(
+              "flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-all",
+              tab === t.id
+                ? "text-white border border-transparent"
+                : "text-muted-foreground hover:text-foreground hover:bg-white/[0.04]"
+            )} style={tab === t.id ? { background: HRBP_COLOR, borderColor: HRBP_COLOR } : {}}>
+              <span>{t.emoji}</span>{t.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Tab content */}
       {isLoading ? (
         <div className="flex justify-center py-16"><Loader2 className="animate-spin w-8 h-8" style={{ color: HRBP_COLOR }} /></div>
-      ) : !snapData ? (
-        <div className="roblox-card px-6 py-12 text-center border-dashed" style={{ borderColor: `${HRBP_COLOR}44` }}>
-          <BarChart3 className="w-10 h-10 mx-auto mb-3 text-muted-foreground/40" />
-          <p className="font-black text-muted-foreground">No HRBP data available yet.</p>
-          <p className="text-xs text-muted-foreground/60 mt-1">Import a snapshot to see the dashboard.</p>
-        </div>
-      ) : (
+      ) : snapData ? (
         <>
-          {tab === "overview"  && <OverviewTab  data={snapData} />}
-          {tab === "team"      && <TeamTab      data={snapData} />}
-          {tab === "clients"   && <ClientHubTab data={snapData} />}
+          {tab === "overview"  && <OverviewTab    data={snapData} />}
+          {tab === "team"      && <TeamTab        data={snapData} />}
+          {tab === "clients"   && <ClientHubTab   data={snapData} />}
           {tab === "sourcing"  && <SourcingRoiTab data={snapData} />}
-          {tab === "watchlist" && <WatchlistTab data={snapData} />}
+          {tab === "watchlist" && <WatchlistTab   data={snapData} />}
         </>
+      ) : null}
+
+      {showImport && (
+        <HRBPImportModal
+          snapshot={snapData}
+          reportDate={snap?.reportDate ?? null}
+          onClose={() => setShowImport(false)}
+          onSaved={() => {
+            setShowImport(false);
+            queryClient.invalidateQueries({ queryKey: ["hrbp-snapshot"] });
+          }}
+        />
       )}
     </div>
   );
