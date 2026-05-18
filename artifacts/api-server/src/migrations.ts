@@ -598,5 +598,42 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // ── HRBP Ops Snapshot ────────────────────────────────────────────────────
+  // Stores one recruitment snapshot per (year, quarter). Older rows (pre-Q
+  // support) that have no year/quarter are left in place and are accessible
+  // via the "latest" fallback on the GET endpoint.
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS hrbp_snapshot (
+      id          SERIAL PRIMARY KEY,
+      year        INTEGER NOT NULL DEFAULT 2026,
+      quarter     INTEGER NOT NULL DEFAULT 1,
+      report_date DATE    NOT NULL DEFAULT CURRENT_DATE,
+      data        JSONB   NOT NULL DEFAULT '{}',
+      imported_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      UNIQUE(year, quarter)
+    )
+  `);
+  // Add year/quarter to any rows inserted before this migration (one-time backfill).
+  await db.execute(sql`
+    ALTER TABLE hrbp_snapshot ADD COLUMN IF NOT EXISTS year    INTEGER NOT NULL DEFAULT 2026
+  `);
+  await db.execute(sql`
+    ALTER TABLE hrbp_snapshot ADD COLUMN IF NOT EXISTS quarter INTEGER NOT NULL DEFAULT 1
+  `);
+  // Unique constraint — idempotent guard for environments where the table
+  // already existed without the constraint.
+  await db.execute(sql`
+    DO $$ BEGIN
+      ALTER TABLE hrbp_snapshot ADD CONSTRAINT hrbp_snapshot_year_quarter_key UNIQUE (year, quarter);
+    EXCEPTION WHEN duplicate_table THEN NULL;
+    END $$
+  `);
+  // Stamp HRBP department code so requireHrbpAccess can resolve it
+  await db.execute(sql`
+    UPDATE departments SET code = 'HRBP'
+    WHERE LOWER(name) IN ('hrbp','recruitment','hrbp / recruitment')
+      AND code IS NULL
+  `);
+
   console.log("Migrations applied.");
 }

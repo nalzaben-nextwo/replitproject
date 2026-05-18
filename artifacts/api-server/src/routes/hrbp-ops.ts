@@ -35,25 +35,47 @@ async function requireHrbpAccess(req: Request, res: Response, next: NextFunction
 }
 
 // ─── GET /hrbp-ops/snapshot ───────────────────────────────────────────────────
-// Returns the latest imported HRBP snapshot (all tabs data).
+// Accepts optional ?year=&quarter= query params.
+// Falls back to the most recently imported snapshot when params are absent.
 router.get(
   "/hrbp-ops/snapshot",
   requireAuth,
   requireRole("SUPER_ADMIN", "MANAGER"),
   requireHrbpAccess,
-  async (_req, res) => {
+  async (req, res) => {
     try {
-      const result = await db.execute(sql`
-        SELECT data, report_date, imported_at
-        FROM hrbp_snapshot
-        ORDER BY imported_at DESC
-        LIMIT 1
-      `);
+      const year    = req.query.year    ? Number(req.query.year)    : null;
+      const quarter = req.query.quarter ? Number(req.query.quarter) : null;
+
+      let result;
+      if (year !== null && quarter !== null) {
+        result = await db.execute(sql`
+          SELECT data, report_date, imported_at, year, quarter
+          FROM hrbp_snapshot
+          WHERE year = ${year} AND quarter = ${quarter}
+          LIMIT 1
+        `);
+      } else {
+        result = await db.execute(sql`
+          SELECT data, report_date, imported_at, year, quarter
+          FROM hrbp_snapshot
+          ORDER BY imported_at DESC
+          LIMIT 1
+        `);
+      }
+
       const row = rows(result)[0] as
-        | { data: unknown; report_date: string; imported_at: string }
+        | { data: unknown; report_date: string; imported_at: string; year: number; quarter: number }
         | undefined;
-      if (!row) return void res.json({ data: null, reportDate: null });
-      res.json({ data: row.data, reportDate: row.report_date, importedAt: row.imported_at });
+
+      if (!row) return void res.json({ data: null, reportDate: null, year: year ?? null, quarter: quarter ?? null });
+      res.json({
+        data:       row.data,
+        reportDate: row.report_date,
+        importedAt: row.imported_at,
+        year:       row.year,
+        quarter:    row.quarter,
+      });
     } catch (err) {
       console.error(err);
       res.status(500).json({ message: "Failed to fetch HRBP snapshot" });
@@ -62,7 +84,7 @@ router.get(
 );
 
 // ─── POST /hrbp-ops/snapshot ──────────────────────────────────────────────────
-// Imports a new HRBP snapshot (JSON body matching the snapshot data shape).
+// Upserts the snapshot for the given (year, quarter). Both are required.
 router.post(
   "/hrbp-ops/snapshot",
   requireAuth,
@@ -70,16 +92,25 @@ router.post(
   requireHrbpAccess,
   async (req, res) => {
     try {
-      const { data, reportDate } = req.body as { data: unknown; reportDate?: string };
+      const { data, reportDate, year, quarter } = req.body as {
+        data: unknown; reportDate?: string; year?: number; quarter?: number;
+      };
       if (!data) return void res.status(400).json({ message: "Missing data field" });
-      const date = reportDate ?? new Date().toISOString().slice(0, 10);
+
+      const now = new Date();
+      const yr  = year    ?? now.getFullYear();
+      const q   = quarter ?? Math.ceil((now.getMonth() + 1) / 3);
+      const date = reportDate ?? now.toISOString().slice(0, 10);
+
       const result = await db.execute(sql`
-        INSERT INTO hrbp_snapshot (report_date, data)
-        VALUES (${date}::date, ${JSON.stringify(data)}::jsonb)
+        INSERT INTO hrbp_snapshot (year, quarter, report_date, data)
+        VALUES (${yr}, ${q}, ${date}::date, ${JSON.stringify(data)}::jsonb)
+        ON CONFLICT (year, quarter)
+        DO UPDATE SET data = EXCLUDED.data, report_date = EXCLUDED.report_date, imported_at = NOW()
         RETURNING id
       `);
       const inserted = rows(result)[0] as { id: number } | undefined;
-      res.json({ ok: true, id: inserted?.id });
+      res.json({ ok: true, id: inserted?.id, year: yr, quarter: q });
     } catch (err) {
       console.error(err);
       res.status(500).json({ message: "Failed to import HRBP snapshot" });

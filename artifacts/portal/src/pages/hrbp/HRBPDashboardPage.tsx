@@ -651,17 +651,22 @@ function WatchlistTab({ data }: { data: SnapshotData }) {
 // ─── Main Page ────────────────────────────────────────────────────────────────
 type DashTab = "overview" | "team" | "clients" | "sourcing" | "watchlist";
 
+const CURRENT_YEAR = new Date().getFullYear();
+const YEAR_OPTIONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
+
 export function HRBPDashboardPage() {
   const { user } = useAuth();
   const canView = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
   const [tab, setTab] = useState<DashTab>("overview");
   const [showImport, setShowImport] = useState(false);
+  const [year, setYear]       = useState(CURRENT_YEAR);
+  const [quarter, setQuarter] = useState<1 | 2 | 3 | 4>(() => Math.ceil((new Date().getMonth() + 1) / 3) as 1 | 2 | 3 | 4);
   const queryClient = useQueryClient();
 
-  const { data: snap, isLoading } = useQuery<{ data: SnapshotData | null; reportDate: string | null }>({
-    queryKey: ["hrbp-snapshot"],
+  const { data: snap, isLoading } = useQuery<{ data: SnapshotData | null; reportDate: string | null; year: number | null; quarter: number | null }>({
+    queryKey: ["hrbp-snapshot", year, quarter],
     queryFn: async () => {
-      const res = await fetch(`${API}/api/hrbp-ops/snapshot`, { credentials: "include" });
+      const res = await fetch(`${API}/api/hrbp-ops/snapshot?year=${year}&quarter=${quarter}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch HRBP snapshot");
       return res.json();
     },
@@ -706,7 +711,7 @@ export function HRBPDashboardPage() {
   return (
     <div className="space-y-5 pb-12">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl text-foreground">
             <span style={{ color: HRBP_COLOR }}>HRBP</span> Dashboard
@@ -716,12 +721,38 @@ export function HRBPDashboardPage() {
             {snap?.reportDate && <span className="ml-2 text-muted-foreground/50">· as of {snap.reportDate}</span>}
           </p>
         </div>
-        <button
-          onClick={() => setShowImport(true)}
-          className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4 flex items-center gap-2"
-          style={{ background: HRBP_COLOR, borderColor: HRBP_COLOR }}>
-          ✏️ Edit / Import
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Year selector */}
+          <select
+            value={year}
+            onChange={e => setYear(Number(e.target.value))}
+            className="rpg-input text-sm py-1.5 px-3 h-9"
+          >
+            {YEAR_OPTIONS.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+          {/* Quarter buttons */}
+          {([1, 2, 3, 4] as const).map(q => (
+            <button
+              key={q}
+              onClick={() => setQuarter(q)}
+              className={cn(
+                "text-sm font-black px-4 py-1.5 rounded-xl border transition-all h-9",
+                quarter === q
+                  ? "text-white border-transparent"
+                  : "text-muted-foreground border-border hover:border-primary/50 hover:text-foreground bg-transparent"
+              )}
+              style={quarter === q ? { background: HRBP_COLOR, borderColor: HRBP_COLOR } : {}}
+            >
+              Q{q}
+            </button>
+          ))}
+          <button
+            onClick={() => setShowImport(true)}
+            className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4 flex items-center gap-2 h-9"
+            style={{ background: HRBP_COLOR, borderColor: HRBP_COLOR }}>
+            ✏️ Edit / Import
+          </button>
+        </div>
       </div>
 
       {/* Overall score banner */}
@@ -785,8 +816,8 @@ export function HRBPDashboardPage() {
           <div className="flex items-start gap-4">
             <div className="text-2xl flex-shrink-0">📂</div>
             <div>
-              <p className="font-black text-sm text-foreground">No HRBP data available yet</p>
-              <p className="text-xs text-muted-foreground mt-1">Import a recruitment snapshot to see the full dashboard with KPI gauges.</p>
+              <p className="font-black text-sm text-foreground">No HRBP data for {year} Q{quarter}</p>
+              <p className="text-xs text-muted-foreground mt-1">Import a recruitment snapshot for this quarter to see the full dashboard with KPI gauges.</p>
               <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3"
                 style={{ background: HRBP_COLOR, border: `1px solid ${HRBP_COLOR}` }}>
                 Import Snapshot →
@@ -888,10 +919,12 @@ export function HRBPDashboardPage() {
         <HRBPImportModal
           snapshot={snapData}
           reportDate={snap?.reportDate ?? null}
+          year={year}
+          quarter={quarter}
           onClose={() => setShowImport(false)}
           onSaved={() => {
             setShowImport(false);
-            queryClient.invalidateQueries({ queryKey: ["hrbp-snapshot"] });
+            queryClient.invalidateQueries({ queryKey: ["hrbp-snapshot", year, quarter] });
           }}
         />
       )}

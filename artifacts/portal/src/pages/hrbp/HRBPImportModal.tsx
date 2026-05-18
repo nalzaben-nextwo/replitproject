@@ -109,11 +109,13 @@ function SectionHeader({ title }: { title: string }) {
 interface Props {
   snapshot: SnapshotData | null;
   reportDate: string | null;
+  year: number;
+  quarter: 1 | 2 | 3 | 4;
   onClose: () => void;
   onSaved: () => void;
 }
 
-export function HRBPImportModal({ snapshot, reportDate: initialDate, onClose, onSaved }: Props) {
+export function HRBPImportModal({ snapshot, reportDate: initialDate, year, quarter, onClose, onSaved }: Props) {
   const [dragging, setDragging] = useState(false);
   const [analysing, setAnalysing] = useState(false);
   const [fileName, setFileName] = useState("");
@@ -268,7 +270,7 @@ export function HRBPImportModal({ snapshot, reportDate: initialDate, onClose, on
       const res = await fetch(`${API}/api/hrbp-ops/snapshot`, {
         method: "POST", credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ data, reportDate }),
+        body: JSON.stringify({ data, reportDate, year, quarter }),
       });
       if (!res.ok) {
         const d = await res.json().catch(() => ({}));
