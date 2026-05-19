@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth-context";
 import {
@@ -270,9 +270,45 @@ function JobTypeCard({ typeKey, summary }: { typeKey: string; summary: JobTypeSu
   );
 }
 
+const STATUS_ORDER: Record<string, number> = { red: 0, orange: 1, green: 2 };
+
 // ─── Tab: Master Page Overview ────────────────────────────────────────────────
 function OverviewTab({ data }: { data: SnapshotData }) {
   const k = data.strategicKpis;
+  const [jobFilter, setJobFilter] = useState<string>("all");
+  const [jobSearch, setJobSearch] = useState("");
+
+  const sortedJobs = useMemo(
+    () => [...data.jobTypeSlas].sort(
+      (a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3)
+    ),
+    [data.jobTypeSlas],
+  );
+
+  const filteredJobs = useMemo(() => {
+    const q = jobSearch.toLowerCase();
+    return sortedJobs.filter(job => {
+      const byStatus =
+        jobFilter === "all"    ? true :
+        jobFilter === "red"    ? job.status === "red" :
+        jobFilter === "orange" ? job.status === "orange" :
+        jobFilter === "green"  ? job.status === "green" :
+        job.type === jobFilter;
+      const bySearch = !q || job.title.toLowerCase().includes(q);
+      return byStatus && bySearch;
+    });
+  }, [sortedJobs, jobFilter, jobSearch]);
+
+  const filterBtns: { key: string; label: string; color: string }[] = [
+    { key: "all",         label: "All",         color: "#94a3b8" },
+    { key: "red",         label: "🔴 Breached", color: "#f87171" },
+    { key: "orange",      label: "🟠 At Risk",  color: "#fb923c" },
+    { key: "green",       label: "🟢 On Track", color: "#4ade80" },
+    { key: "pilot_client",label: "Pilot",       color: "#6366f1" },
+    { key: "new",         label: "New",         color: "#10b981" },
+    { key: "replacement", label: "Replace",     color: "#f59e0b" },
+  ];
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -314,6 +350,7 @@ function OverviewTab({ data }: { data: SnapshotData }) {
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead><tr className="border-b border-border bg-white/[0.02]">
+                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Job ID</th>
                 <th className="text-left px-4 py-2.5 text-muted-foreground font-bold">Job Title</th>
                 <th className="text-left px-3 py-2.5 text-muted-foreground font-bold">Company</th>
                 <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Days Open</th>
@@ -322,6 +359,9 @@ function OverviewTab({ data }: { data: SnapshotData }) {
               <tbody>
                 {data.activeSlaBreaches.map((b, i) => (
                   <tr key={b.jobId} className={cn("border-b border-border/50", i % 2 === 0 ? "" : "bg-white/[0.015]")}>
+                    <td className="px-3 py-3 text-center">
+                      <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded bg-red-500/15 text-red-400">#{b.jobId}</span>
+                    </td>
                     <td className="px-4 py-3 font-bold text-foreground">{b.title}</td>
                     <td className="px-3 py-3 text-muted-foreground">{b.company}</td>
                     <td className="px-3 py-3 text-center"><span className="font-black text-red-400">{b.daysOpen}d</span></td>
@@ -335,11 +375,41 @@ function OverviewTab({ data }: { data: SnapshotData }) {
       </div>
 
       <div>
-        <h2 className="font-black text-sm text-foreground mb-3">All Active Jobs — SLA Status</h2>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
+          <h2 className="font-black text-sm text-foreground">All Active Jobs — SLA Status</h2>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              placeholder="Search job title…"
+              value={jobSearch}
+              onChange={e => setJobSearch(e.target.value)}
+              className="rpg-input text-xs py-1.5 px-3 h-8 w-44"
+            />
+            <span className="text-[10px] text-muted-foreground font-bold">{filteredJobs.length} shown</span>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-1.5 mb-3">
+          {filterBtns.map(btn => (
+            <button
+              key={btn.key}
+              onClick={() => setJobFilter(btn.key)}
+              className={cn(
+                "text-[11px] font-black px-3 py-1 rounded-full border transition-all",
+                jobFilter === btn.key
+                  ? "text-white border-transparent"
+                  : "text-muted-foreground border-border hover:border-primary/40 bg-transparent"
+              )}
+              style={jobFilter === btn.key ? { background: btn.color, borderColor: btn.color } : {}}
+            >
+              {btn.label}
+            </button>
+          ))}
+        </div>
         <div className="roblox-card overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
               <thead><tr className="border-b border-border bg-white/[0.02]">
+                <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">ID</th>
                 <th className="text-left px-4 py-2.5 text-muted-foreground font-bold">Job Title</th>
                 <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Type</th>
                 <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Days Open</th>
@@ -347,12 +417,17 @@ function OverviewTab({ data }: { data: SnapshotData }) {
                 <th className="text-center px-3 py-2.5 text-muted-foreground font-bold">Status</th>
               </tr></thead>
               <tbody>
-                {data.jobTypeSlas.map((job, i) => {
+                {filteredJobs.length === 0 ? (
+                  <tr><td colSpan={6} className="px-4 py-8 text-center text-muted-foreground font-bold">No jobs match the current filter.</td></tr>
+                ) : filteredJobs.map((job, i) => {
                   const sc = statusColor(job.status);
                   const typeLabel = job.type === "pilot_client" ? "Pilot" : job.type === "new" ? "New" : "Replace";
                   const typeColor = job.type === "pilot_client" ? "#6366f1" : job.type === "new" ? "#10b981" : "#f59e0b";
                   return (
                     <tr key={job.jobId} className={cn("border-b border-border/50", i % 2 === 0 ? "" : "bg-white/[0.015]")}>
+                      <td className="px-3 py-2.5 text-center">
+                        <span className="font-mono text-[10px] font-black text-muted-foreground">#{job.jobId}</span>
+                      </td>
                       <td className="px-4 py-2.5 font-medium text-foreground">{job.title}</td>
                       <td className="px-3 py-2.5 text-center">
                         <span className="text-[10px] font-black px-1.5 py-0.5 rounded border"
@@ -591,7 +666,7 @@ function SourcingRoiTab({ data }: { data: SnapshotData }) {
                     <td className="px-3 py-2.5 text-center text-muted-foreground">{s.reachedInterview}</td>
                     <td className="px-3 py-2.5 text-center font-black" style={{ color }}>{s.hires}</td>
                     <td className="px-3 py-2.5 text-center font-black" style={{ color }}>
-                      {(s.selectionPct * 100).toFixed(2)}%
+                      {(s.selectionPct < 0.1 ? (s.selectionPct * 100).toFixed(2) : s.selectionPct.toFixed(2))}%
                     </td>
                   </tr>
                 );
@@ -656,7 +731,8 @@ const YEAR_OPTIONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 
 export function HRBPDashboardPage() {
   const { user } = useAuth();
-  const canView = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
+  const canView   = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
+  const canUpload = user?.role === "SUPER_ADMIN";
   const [tab, setTab] = useState<DashTab>("overview");
   const [showImport, setShowImport] = useState(false);
   const [year, setYear]       = useState(CURRENT_YEAR);
@@ -746,12 +822,14 @@ export function HRBPDashboardPage() {
               Q{q}
             </button>
           ))}
-          <button
-            onClick={() => setShowImport(true)}
-            className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4 flex items-center gap-2 h-9"
-            style={{ background: HRBP_COLOR, borderColor: HRBP_COLOR }}>
-            ✏️ Edit / Import
-          </button>
+          {canUpload && (
+            <button
+              onClick={() => setShowImport(true)}
+              className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4 flex items-center gap-2 h-9"
+              style={{ background: HRBP_COLOR, borderColor: HRBP_COLOR }}>
+              ✏️ Edit / Import
+            </button>
+          )}
         </div>
       </div>
 
@@ -817,11 +895,17 @@ export function HRBPDashboardPage() {
             <div className="text-2xl flex-shrink-0">📂</div>
             <div>
               <p className="font-black text-sm text-foreground">No HRBP data for {year} Q{quarter}</p>
-              <p className="text-xs text-muted-foreground mt-1">Import a recruitment snapshot for this quarter to see the full dashboard with KPI gauges.</p>
-              <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3"
-                style={{ background: HRBP_COLOR, border: `1px solid ${HRBP_COLOR}` }}>
-                Import Snapshot →
-              </button>
+              <p className="text-xs text-muted-foreground mt-1">
+                {canUpload
+                  ? "Import a recruitment snapshot for this quarter to see the full dashboard with KPI gauges."
+                  : "No recruitment snapshot has been imported for this quarter yet."}
+              </p>
+              {canUpload && (
+                <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-xs py-1.5 px-3 mt-3"
+                  style={{ background: HRBP_COLOR, border: `1px solid ${HRBP_COLOR}` }}>
+                  Import Snapshot →
+                </button>
+              )}
             </div>
           </div>
         </div>

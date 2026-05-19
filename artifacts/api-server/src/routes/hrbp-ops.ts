@@ -88,7 +88,7 @@ router.get(
 router.post(
   "/hrbp-ops/snapshot",
   requireAuth,
-  requireRole("SUPER_ADMIN", "MANAGER"),
+  requireRole("SUPER_ADMIN"),
   requireHrbpAccess,
   async (req, res) => {
     try {

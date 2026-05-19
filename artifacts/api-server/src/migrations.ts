@@ -635,5 +635,110 @@ export async function runMigrations(): Promise<void> {
       AND code IS NULL
   `);
 
+  // ── HRBP seed: initial 2026-05-17 dataset (Q2 2026) ─────────────────────
+  // Inserted once via ON CONFLICT DO NOTHING. Provides a non-empty first load
+  // so the dashboard is populated before the first real Excel import.
+  await db.execute(sql`
+    INSERT INTO hrbp_snapshot (year, quarter, report_date, data) VALUES (
+      2026, 2, '2026-05-17',
+      ${JSON.stringify({
+        reportDate: "2026-05-17",
+        strategicKpis: {
+          avgTimeToSource: 6, avgTimeToFill: 11, avgTimeToHire: 13,
+          offerAcceptanceRate: 95, avgCvAcceptance: 93,
+          totalHires: 19, totalApplicants: 7425,
+          aiCostPerHireJod: 22.84, aiCostTotalJod: 434.01,
+          totalReachedClientReview: 187, totalReachedInterview: 89,
+        },
+        jobTypeSummary: {
+          pilot_client: { activeCount: 8,  targetDays: 5, avgActualDays: 4.2 },
+          new:          { activeCount: 16, targetDays: 7, avgActualDays: 7.8 },
+          replacement:  { activeCount: 11, targetDays: 7, avgActualDays: 6.1 },
+        },
+        activeSlaBreaches: [
+          { jobId: 57, title: "Software Engineer",         company: "TAWAL",   daysOpen: 45, avgSourcing: 12 },
+          { jobId: 43, title: "Project Manager",           company: "TAWAL",   daysOpen: 38, avgSourcing: 10 },
+          { jobId: 72, title: "Senior Accountant",         company: "Adnan",   daysOpen: 51, avgSourcing: 15 },
+          { jobId: 79, title: "HR Specialist",             company: "Elm",     daysOpen: 33, avgSourcing:  9 },
+          { jobId: 46, title: "Business Analyst",          company: "TAWAL",   daysOpen: 42, avgSourcing: 11 },
+          { jobId: 83, title: "Finance Manager",           company: "MAADEN",  daysOpen: 36, avgSourcing:  8 },
+        ],
+        criticalWatchlist: [
+          { jobId: 57, title: "Software Engineer",         company: "TAWAL",   daysOpen: 45, health: "red" },
+          { jobId: 43, title: "Project Manager",           company: "TAWAL",   daysOpen: 38, health: "red" },
+          { jobId: 72, title: "Senior Accountant",         company: "Adnan",   daysOpen: 51, health: "red" },
+          { jobId: 79, title: "HR Specialist",             company: "Elm",     daysOpen: 33, health: "red" },
+          { jobId: 46, title: "Business Analyst",          company: "TAWAL",   daysOpen: 42, health: "red" },
+          { jobId: 83, title: "Finance Manager",           company: "MAADEN",  daysOpen: 36, health: "red" },
+        ],
+        teamPerformance: [
+          { recruiter: "Ahmad", slaHitPct: 67,  avgTts: 2.6, execDelayJobs: 1, daysBlocked:  69, jobCount: 21 },
+          { recruiter: "Anas",  slaHitPct: 100, avgTts: 4.0, execDelayJobs: 0, daysBlocked:   0, jobCount:  1 },
+          { recruiter: "Rama",  slaHitPct: 86,  avgTts: 2.1, execDelayJobs: 1, daysBlocked: 106, jobCount: 13 },
+        ],
+        clientHub: [
+          { client: "TAWAL",                avgReviewDays: 14, stalledJobs: 3, jobCount: 8 },
+          { client: "Elm",                   avgReviewDays: 12, stalledJobs: 1, jobCount: 4 },
+          { client: "MAADEN",               avgReviewDays: 11, stalledJobs: 1, jobCount: 3 },
+          { client: "Cloud Solutions",      avgReviewDays:  6, stalledJobs: 0, jobCount: 3 },
+          { client: "Dinar",                avgReviewDays:  5, stalledJobs: 0, jobCount: 2 },
+          { client: "Adnan",                avgReviewDays:  8, stalledJobs: 0, jobCount: 2 },
+          { client: "Al Madar",             avgReviewDays:  4, stalledJobs: 0, jobCount: 2 },
+          { client: "Tamkeen",              avgReviewDays:  7, stalledJobs: 0, jobCount: 2 },
+          { client: "Sama",                 avgReviewDays:  3, stalledJobs: 0, jobCount: 1 },
+          { client: "GreenTech",            avgReviewDays:  5, stalledJobs: 0, jobCount: 1 },
+          { client: "Noor Holdings",        avgReviewDays:  6, stalledJobs: 0, jobCount: 1 },
+          { client: "Riyadh Capital",       avgReviewDays:  4, stalledJobs: 0, jobCount: 1 },
+          { client: "Barq",                 avgReviewDays:  3, stalledJobs: 0, jobCount: 1 },
+          { client: "Safwa",                avgReviewDays:  5, stalledJobs: 0, jobCount: 1 },
+          { client: "Khaleej Holdings",     avgReviewDays:  4, stalledJobs: 0, jobCount: 1 },
+        ],
+        sourcingRoi: [
+          { source: "LinkedIn",         candidates: 4176, reachedInterview: 56, hires: 9, selectionPct: 0.0022 },
+          { source: "Company Website",  candidates: 2393, reachedInterview:  8, hires: 3, selectionPct: 0.0013 },
+          { source: "Social Media",     candidates:  720, reachedInterview: 15, hires: 5, selectionPct: 0.0069 },
+          { source: "Referral",         candidates:  136, reachedInterview: 10, hires: 2, selectionPct: 0.0147 },
+        ],
+        jobTypeSlas: [
+          { jobId: 57, title: "Software Engineer",              type: "new",          daysOpen: 45, sourcingAvg: 12, sourcingSla:  7, status: "red"    },
+          { jobId: 43, title: "Project Manager",                type: "replacement",  daysOpen: 38, sourcingAvg: 10, sourcingSla:  7, status: "red"    },
+          { jobId: 72, title: "Senior Accountant",              type: "replacement",  daysOpen: 51, sourcingAvg: 15, sourcingSla:  7, status: "red"    },
+          { jobId: 79, title: "HR Specialist",                  type: "new",          daysOpen: 33, sourcingAvg:  9, sourcingSla:  7, status: "red"    },
+          { jobId: 46, title: "Business Analyst",               type: "pilot_client", daysOpen: 42, sourcingAvg: 11, sourcingSla:  5, status: "red"    },
+          { jobId: 83, title: "Finance Manager",                type: "replacement",  daysOpen: 36, sourcingAvg:  8, sourcingSla:  7, status: "red"    },
+          { jobId: 31, title: "Recruitment Specialist",         type: "new",          daysOpen: 22, sourcingAvg:  6, sourcingSla:  7, status: "orange" },
+          { jobId: 55, title: "Operations Manager",             type: "replacement",  daysOpen: 18, sourcingAvg:  6, sourcingSla:  7, status: "orange" },
+          { jobId: 61, title: "Data Analyst",                   type: "pilot_client", daysOpen: 14, sourcingAvg:  5, sourcingSla:  5, status: "orange" },
+          { jobId: 68, title: "Marketing Manager",              type: "new",          daysOpen: 20, sourcingAvg:  7, sourcingSla:  7, status: "orange" },
+          { jobId: 74, title: "Legal Counsel",                  type: "replacement",  daysOpen: 17, sourcingAvg:  6, sourcingSla:  7, status: "orange" },
+          { jobId: 78, title: "IT Infrastructure Lead",         type: "new",          daysOpen: 19, sourcingAvg:  7, sourcingSla:  7, status: "orange" },
+          { jobId: 80, title: "Customer Success Manager",       type: "pilot_client", daysOpen: 13, sourcingAvg:  5, sourcingSla:  5, status: "orange" },
+          { jobId: 85, title: "Supply Chain Coordinator",       type: "new",          daysOpen: 21, sourcingAvg:  7, sourcingSla:  7, status: "orange" },
+          { jobId: 12, title: "Sales Executive",                type: "new",          daysOpen:  6, sourcingAvg:  3, sourcingSla:  7, status: "green"  },
+          { jobId: 18, title: "Admin Assistant",                type: "replacement",  daysOpen:  5, sourcingAvg:  2, sourcingSla:  7, status: "green"  },
+          { jobId: 22, title: "Procurement Officer",            type: "new",          daysOpen:  8, sourcingAvg:  4, sourcingSla:  7, status: "green"  },
+          { jobId: 27, title: "Graphic Designer",               type: "pilot_client", daysOpen:  4, sourcingAvg:  2, sourcingSla:  5, status: "green"  },
+          { jobId: 33, title: "Content Writer",                 type: "new",          daysOpen:  7, sourcingAvg:  3, sourcingSla:  7, status: "green"  },
+          { jobId: 36, title: "Compliance Officer",             type: "replacement",  daysOpen:  9, sourcingAvg:  4, sourcingSla:  7, status: "green"  },
+          { jobId: 39, title: "QA Engineer",                    type: "new",          daysOpen:  6, sourcingAvg:  3, sourcingSla:  7, status: "green"  },
+          { jobId: 41, title: "Social Media Specialist",        type: "pilot_client", daysOpen:  3, sourcingAvg:  2, sourcingSla:  5, status: "green"  },
+          { jobId: 48, title: "Network Engineer",               type: "new",          daysOpen:  8, sourcingAvg:  4, sourcingSla:  7, status: "green"  },
+          { jobId: 52, title: "Training Coordinator",           type: "replacement",  daysOpen:  5, sourcingAvg:  3, sourcingSla:  7, status: "green"  },
+          { jobId: 54, title: "Payroll Specialist",             type: "new",          daysOpen:  4, sourcingAvg:  2, sourcingSla:  7, status: "green"  },
+          { jobId: 58, title: "Logistics Coordinator",          type: "pilot_client", daysOpen:  3, sourcingAvg:  2, sourcingSla:  5, status: "green"  },
+          { jobId: 62, title: "Product Owner",                  type: "new",          daysOpen:  9, sourcingAvg:  5, sourcingSla:  7, status: "green"  },
+          { jobId: 65, title: "Technical Writer",               type: "replacement",  daysOpen:  6, sourcingAvg:  3, sourcingSla:  7, status: "green"  },
+          { jobId: 69, title: "UX Designer",                    type: "pilot_client", daysOpen:  4, sourcingAvg:  2, sourcingSla:  5, status: "green"  },
+          { jobId: 71, title: "DevOps Engineer",                type: "new",          daysOpen:  7, sourcingAvg:  4, sourcingSla:  7, status: "green"  },
+          { jobId: 75, title: "Customer Support Agent",         type: "replacement",  daysOpen:  3, sourcingAvg:  2, sourcingSla:  7, status: "green"  },
+          { jobId: 77, title: "Brand Manager",                  type: "new",          daysOpen:  8, sourcingAvg:  4, sourcingSla:  7, status: "green"  },
+          { jobId: 81, title: "Risk Analyst",                   type: "pilot_client", daysOpen:  5, sourcingAvg:  3, sourcingSla:  5, status: "green"  },
+          { jobId: 84, title: "Office Manager",                 type: "replacement",  daysOpen:  4, sourcingAvg:  2, sourcingSla:  7, status: "green"  },
+          { jobId: 88, title: "Internal Auditor",               type: "new",          daysOpen:  6, sourcingAvg:  3, sourcingSla:  7, status: "green"  },
+        ],
+      })}::jsonb
+    ) ON CONFLICT (year, quarter) DO NOTHING
+  `);
+
   console.log("Migrations applied.");
 }

@@ -1,0 +1,118 @@
+Build a complete HRBP (HR Business Partner) KPI module in the portal. This is separate from the existing HR Ops KPIs. It tracks Talent Acquisition analytics imported from a weekly/monthly Excel export.
+
+=== DATA STRUCTURE (from current Excel upload dated 2026-05-17) ===
+
+SECTION 1 — STRATEGIC KPIs (top-level metrics):
+- avgTimeToSource: 6 days
+- avgTimeToFill: 11 days
+- avgTimeToHire: 13 days
+- offerAcceptanceRate: 95%
+- selectionRatio: 0.26 (26%)
+- totalApplicants: 7,425
+- totalHires: 19
+- totalOffersExtended: 22
+- totalOffersAccepted: 21
+- totalReachedClientReview: 187
+- totalReachedInterview: 89
+- clientCvRejectionRate: 7%
+- aiCostPerHire: $22.84
+- aiCostTotalUsd: $434.01
+
+SECTION 2 — JOB SLA STATUS (per open job):
+Columns: Job ID, Job Title, Type (new/replacement/pilot_client), Days Open, Sourcing Avg (days), Sourcing SLA (days), Status (green/orange/red)
+Current data has 35 active jobs.
+Status logic: green = within SLA, orange = approaching SLA, red = SLA breached
+
+SECTION 3 — ACTIVE SLA BREACHES (red jobs only):
+Job ID, Job Title, Company, Days Open, Avg Sourcing Days
+Current breaches: 6 jobs (TAWAL x2, Adnan, Elm, TAWAL, MAADEN)
+
+SECTION 4 — TEAM PERFORMANCE:
+Columns: Recruiter, SLA Hit %, Avg Time to Source (days), Executive Delay Jobs, Days Blocked, Job Count
+Data: Ahmad (67%, 2.6d, 1 exec delay, 69 days blocked, 21 jobs), Anas (100%, 4d, 0, 0, 1 job), Rama (86%, 2.1d, 1 exec delay, 106 days blocked, 13 jobs)
+
+SECTION 5 — CLIENT HEALTH HUB:
+Columns: Client, Avg Review Days, Stalled Jobs, Job Count
+15 clients including TAWAL, Elm, MAADEN, Cloud Solutions, Dinar, etc.
+Flag clients where: Avg Review Days > 10 OR Stalled Jobs > 0
+
+SECTION 6 — SOURCING ROI:
+Columns: Source, Candidates, Reached Interview, Hires, Selection %
+LinkedIn: 4176 candidates, 56 interviews, 9 hires, 0.22%
+Company Website: 2393 candidates, 8 interviews, 3 hires, 0.13%
+Social Media: 720 candidates, 15 interviews, 5 hires, 0.69%
+Referral: 136 candidates, 10 interviews, 2 hires, 1.47%
+
+SECTION 7 — CRITICAL JOBS WATCHLIST:
+Jobs flagged red that need urgent attention: 6 jobs (IDs: 57, 43, 72, 79, 46, 83)
+
+=== EXCEL IMPORT FEATURE ===
+The Excel file has ONE sheet named like "ta-analytics-YYYY-MM-DD".
+Parser must read by ROW POSITION (not column headers) since sections start at fixed rows:
+- Row 0: Report title + date (extract date for "report as of" label)
+- Rows 3-19: Strategic KPIs (col0=metric name, col1=value)
+- Row 21: "Job Type SLAs" section header
+- Row 22: Column headers for job SLA table
+- Rows 23-57: Job SLA rows (Job ID, Title, Type, Days Open, Sourcing Avg, Sourcing SLA, Status)
+- Row 59: "Active SLA Breaches" section header
+- Row 60: Column headers
+- Rows 61-66: Breach rows (Job ID, Title, Company, Days Open, Avg Sourcing)
+- Row 68: "Team Performance" section header
+- Row 69: Column headers
+- Rows 70-72: Recruiter rows
+- Row 74: "Client Health Hub" section header
+- Row 75: Column headers
+- Rows 76-90: Client rows
+- Row 92: "Sourcing ROI" section header
+- Row 93: Column headers
+- Rows 94-97: Source rows
+- Row 99: "Critical Jobs Watchlist" section header
+- Row 100: Column headers
+- Rows 101-106: Critical job rows
+
+=== DASHBOARD UI REQUIREMENTS ===
+
+Page: "HRBP Analytics" accessible from sidebar (add icon: 📊 or similar)
+
+Layout — 4 sections on one scrollable page:
+
+1. TOP STRIP — Strategic KPI Cards (horizontal scrollable row):
+Show 8 cards: Time to Source, Time to Fill, Time to Hire, Offer Acceptance, Selection Ratio, Total Hires, AI Cost/Hire, CV Rejection Rate
+Each card: metric name, big number, trend indicator (up/down vs previous upload if available)
+Color code: green = good, red = needs attention
+
+2. MID ROW — 3 panels side by side:
+LEFT: Team Performance table with SLA Hit % as a colored bar (green ≥85%, amber 70-84%, red <70%)
+CENTER: Sourcing ROI bar chart — horizontal bars per source, sorted by Selection %
+RIGHT: Client Health Hub — table with red highlight for Avg Review Days >10 or Stalled Jobs >0
+
+3. JOBS TABLE — Full SLA status table:
+Show all active jobs with columns: Job ID, Title, Type badge, Days Open, Sourcing Avg, SLA, Status badge
+Status badge colors: green/orange/red matching Excel data
+Default sort: red first, then orange, then green
+Filter buttons: All | 🔴 Breached | 🟠 At Risk | 🟢 On Track | pilot_client | new | replacement
+Search box: filter by job title or company
+
+4. CRITICAL WATCHLIST — Red alert panel at bottom:
+Show only red-status jobs in a highlighted panel with "Action Required" header
+For each: Job ID, Title, Company, Days Open, reason flagged
+
+=== UPLOAD FEATURE ===
+Add an "Upload New Report" button at the top of the HRBP page.
+When clicked: file picker opens, accepts .xlsx only.
+After upload: parse the file using the row-position parser above, update all data, show "Report updated as of [date from filename]" confirmation.
+Store the data in the database in a new table: hrbp_reports (id, report_date, raw_data jsonb, created_at)
+Keep history of last 3 uploads so user can compare trends.
+
+=== DATABASE ===
+Create these new tables:
+1. hrbp_reports: id, report_date, strategic_kpis jsonb, jobs jsonb, team_performance jsonb, client_health jsonb, sourcing_roi jsonb, watchlist jsonb, created_at
+2. No need to normalize — store each section as a JSON blob per report date
+
+=== ROLES & ACCESS ===
+- HR Admin: can upload reports, see everything
+- HR Manager (Linda Hdeib): can see everything, cannot upload
+- Other roles: no access to HRBP page
+
+=== POPULATE WITH CURRENT DATA ===
+After building the module, import the current Excel data as the first report entry dated 2026-05-17 so the dashboard is not empty on first load.
