@@ -543,6 +543,7 @@ export function HRKpiPage() {
   const currentQ = Math.ceil((now.getMonth() + 1) / 3);
   const { user } = useAuth();
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const canEdit = isSuperAdmin || user?.role === "MANAGER";
 
   const [year,    setYear]    = useState(now.getFullYear());
   const [quarter, setQuarter] = useState(currentQ);
@@ -774,18 +775,22 @@ export function HRKpiPage() {
               quarter === q ? "bg-primary/20 text-primary border-primary/40" : "bg-card text-muted-foreground border-border hover:border-primary/30"
             )}>Q{q}</button>
           ))}
-          <button
-            onClick={() => setShowQuarterlyImport(true)}
-            className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold border transition-all bg-primary/10 text-primary border-primary/40 hover:bg-primary/20"
-          >
-            <FileUp className="w-3.5 h-3.5" /> Import KPI Tracker
-          </button>
-          <button
-            onClick={() => setShowImport(true)}
-            className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold border transition-all bg-card text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
-          >
-            <FileUp className="w-3.5 h-3.5" /> Monthly HC Report
-          </button>
+          {canEdit && (
+            <button
+              onClick={() => setShowQuarterlyImport(true)}
+              className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold border transition-all bg-primary/10 text-primary border-primary/40 hover:bg-primary/20"
+            >
+              <FileUp className="w-3.5 h-3.5" /> Import KPI Tracker
+            </button>
+          )}
+          {canEdit && (
+            <button
+              onClick={() => setShowImport(true)}
+              className="flex items-center gap-2 px-4 py-1.5 rounded-lg text-sm font-bold border transition-all bg-card text-muted-foreground border-border hover:border-primary/30 hover:text-foreground"
+            >
+              <FileUp className="w-3.5 h-3.5" /> Monthly HC Report
+            </button>
+          )}
           {isSuperAdmin && (
             <button
               onClick={adminResetAll}

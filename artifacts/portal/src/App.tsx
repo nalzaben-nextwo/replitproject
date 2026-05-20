@@ -66,7 +66,7 @@ function Router() {
         <Redirect to="/my-kpis" />
       </Route>
       <Route path="/hr-kpis">
-        <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
+        <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
       </Route>
       <Route path="/my-kpis">
         <Layout><ProtectedRoute component={MyHRKpisPage} /></Layout>
@@ -96,7 +96,7 @@ function Router() {
         <Layout><ProtectedRoute component={SpinPage} /></Layout>
       </Route>
       <Route path="/am-kpis">
-        <Layout><ProtectedRoute component={AMDashboardHome} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["am", "account"]} /></Layout>
+        <Layout><ProtectedRoute component={AMDashboardHome} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["am", "account"]} /></Layout>
       </Route>
       <Route path="/hrbp-kpis">
         <Layout><ProtectedRoute component={HRBPDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["hrbp"]} /></Layout>

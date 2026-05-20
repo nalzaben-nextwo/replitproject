@@ -307,7 +307,7 @@ async function buildScorecardForDepartment(departmentId: number, year: number, v
 
 // ─── GET /hr-ops/scorecard?year=2026&quarter=1 ───────────────────────────────
 // Optional ?quarter= bounds ytd and ytdTotal to Q1..quarter (BUG-2 fix).
-router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireHrAccess, async (req, res) => {
+router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireHrAccess, async (req, res) => {
   try {
     const year        = Number(req.query.year) || 2026;
     const viewQuarter = req.query.quarter ? Number(req.query.quarter) : undefined;
@@ -325,7 +325,7 @@ router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
 // Lightweight endpoint for dashboard widgets — returns the current quarter's
 // KPI scores without the full quarterly breakdown.
 // buildScorecardForDepartment is called with viewQuarter so ytd/ytdTotal are already correctly bounded.
-router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireHrAccess, async (req, res) => {
+router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireHrAccess, async (req, res) => {
   try {
     const year    = Number(req.query.year)    || 2026;
     const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
@@ -357,7 +357,7 @@ router.get("/hr-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
 
 // ─── Setup ────────────────────────────────────────────────────────────────────
 
-router.get("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireHrAccess, async (req, res) => {
+router.get("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireHrAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`);
@@ -405,7 +405,7 @@ router.post("/hr-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"),
 
 // ─── Quarterly Data ───────────────────────────────────────────────────────────
 
-router.get("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireHrAccess, async (req, res) => {
+router.get("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireHrAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`);
@@ -432,7 +432,7 @@ router.post("/hr-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
 
 // ─── Monthly HC Report Data ──────────────────────────────────────────────────
 
-router.get("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireHrAccess, async (req, res) => {
+router.get("/hr-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireHrAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM hr_ops_monthly WHERE year = ${year} ORDER BY month`);
@@ -567,7 +567,7 @@ router.post("/hr-ops/monthly/calculate-quarter", requireAuth, requireRole("SUPER
 
 // ─── Timesheet (KPI 5) ────────────────────────────────────────────────────────
 
-router.get("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireHrAccess, async (req, res) => {
+router.get("/hr-ops/timesheet", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireHrAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM hr_ops_timesheet WHERE year = ${year} ORDER BY month, client`);

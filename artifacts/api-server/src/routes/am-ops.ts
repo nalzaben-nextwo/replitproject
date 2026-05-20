@@ -19,12 +19,21 @@ function rows(r: unknown): unknown[] {
  * came from.
  */
 async function resolveAmDeptId(): Promise<number | null> {
-  const [amDept] = await db
+  const [byCode] = await db
     .select({ id: departmentsTable.id })
     .from(departmentsTable)
     .where(eq(departmentsTable.code, "AM"))
     .limit(1);
-  return amDept?.id ?? null;
+  if (byCode) return byCode.id;
+
+  // Fallback: dept named with 'account management' variants
+  const fallback = await db.execute(sql`
+    SELECT id FROM departments
+    WHERE LOWER(name) IN ('account management','am','account mgmt')
+    LIMIT 1
+  `);
+  const row = (fallback as { rows?: Array<{ id: number }> }).rows?.[0];
+  return row?.id ?? null;
 }
 
 /**
@@ -222,7 +231,7 @@ async function buildAmScorecard(year: number, viewQuarter?: number) {
 
 // ─── Routes ───────────────────────────────────────────────────────────────────
 
-router.get("/am-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
+router.get("/am-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireAmAccess, async (req, res) => {
   try {
     const year    = Number(req.query.year)    || 2026;
     const quarter = Number(req.query.quarter) || Math.ceil((new Date().getMonth() + 1) / 3);
@@ -242,7 +251,7 @@ router.get("/am-ops/kpi-snapshot", requireAuth, requireRole("SUPER_ADMIN", "MANA
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to get AM KPI snapshot" }); }
 });
 
-router.get("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
+router.get("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireAmAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM am_ops_setup WHERE year = ${year}`);
@@ -267,7 +276,7 @@ router.post("/am-ops/setup", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"),
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
-router.get("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
+router.get("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireAmAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM am_ops_monthly WHERE year = ${year} ORDER BY month`);
@@ -290,7 +299,7 @@ router.post("/am-ops/monthly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
-router.get("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
+router.get("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"), requireAmAccess, async (req, res) => {
   try {
     const year = Number(req.query.year) || 2026;
     const r = await db.execute(sql`SELECT * FROM am_ops_quarterly WHERE year = ${year} ORDER BY quarter`);

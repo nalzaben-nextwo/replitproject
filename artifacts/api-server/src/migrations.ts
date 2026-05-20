@@ -628,11 +628,21 @@ export async function runMigrations(): Promise<void> {
     EXCEPTION WHEN duplicate_table THEN NULL;
     END $$
   `);
-  // Stamp HRBP department code so requireHrbpAccess can resolve it
+  // Stamp department codes so dept-access guards can resolve them reliably
   await db.execute(sql`
     UPDATE departments SET code = 'HRBP'
-    WHERE LOWER(name) IN ('hrbp','recruitment','hrbp / recruitment')
-      AND code IS NULL
+    WHERE LOWER(name) LIKE '%hrbp%'
+      AND (code IS NULL OR code = '')
+  `);
+  await db.execute(sql`
+    UPDATE departments SET code = 'AM'
+    WHERE LOWER(name) IN ('account management','am','account mgmt')
+      AND (code IS NULL OR code = '')
+  `);
+  await db.execute(sql`
+    UPDATE departments SET code = 'HR'
+    WHERE LOWER(name) IN ('hr','human resources','hr operations','hr ops')
+      AND (code IS NULL OR code = '')
   `);
 
   // ── HRBP seed: initial 2026-05-17 dataset (Q2 2026) ─────────────────────

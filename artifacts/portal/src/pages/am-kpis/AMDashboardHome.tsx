@@ -137,7 +137,9 @@ function SummaryBadge({ label, value, icon, color }: { label: string; value: str
 
 export function AMDashboardHome() {
   const { user } = useAuth();
-  const canSeeKpis = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
+  const deptName   = ((user as unknown as { departmentName?: string | null })?.departmentName ?? "").toLowerCase();
+  const canSeeKpis = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER" || deptName.includes("account") || deptName === "am";
+  const canEdit    = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
 
   const now      = new Date();
   const currentQ = Math.ceil((now.getMonth() + 1) / 3);
@@ -204,9 +206,11 @@ export function AMDashboardHome() {
               Q{q}
             </button>
           ))}
-          <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
-            ✏️ Edit KPIs
-          </button>
+          {canEdit && (
+            <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
+              ✏️ Edit KPIs
+            </button>
+          )}
         </div>
       </div>
 
