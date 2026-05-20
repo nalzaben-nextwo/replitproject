@@ -731,7 +731,8 @@ const YEAR_OPTIONS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 
 export function HRBPDashboardPage() {
   const { user } = useAuth();
-  const canView   = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
+  const deptName  = ((user as unknown as { departmentName?: string | null })?.departmentName ?? "").toLowerCase();
+  const canView   = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER" || deptName.includes("hrbp");
   const canUpload = user?.role === "SUPER_ADMIN";
   const [tab, setTab] = useState<DashTab>("overview");
   const [showImport, setShowImport] = useState(false);

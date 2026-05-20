@@ -389,8 +389,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
     if (!section.deptKeywords || section.deptKeywords.length === 0) return true;
     return section.deptKeywords.some((kw) => deptName.includes(kw));
   }).map((section) => {
-    // Employees see the section label + My KPIs submenu, but no parent dashboard navigation
-    if (isEmployee) return { ...section, href: undefined };
+    // Employees can navigate to their own dept's dashboard; strip the link for
+    // sections that don't match their department (e.g. HR employee can't visit AM dashboard).
+    if (isEmployee) {
+      const deptMatches =
+        !section.deptKeywords ||
+        section.deptKeywords.length === 0 ||
+        section.deptKeywords.some((kw) => deptName.includes(kw));
+      return { ...section, href: deptMatches ? section.href : undefined };
+    }
     return section;
   });
 

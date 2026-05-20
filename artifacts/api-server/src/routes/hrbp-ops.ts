@@ -12,12 +12,22 @@ function rows(r: unknown): unknown[] {
 }
 
 async function resolveHrbpDeptId(): Promise<number | null> {
-  const [dept] = await db
+  // Primary lookup: by the 'HRBP' code stamped during migrations
+  const [byCode] = await db
     .select({ id: departmentsTable.id })
     .from(departmentsTable)
     .where(eq(departmentsTable.code, "HRBP"))
     .limit(1);
-  return dept?.id ?? null;
+  if (byCode) return byCode.id;
+
+  // Fallback: match any department whose name contains 'hrbp' (handles
+  // departments created after the last migration run, before the server
+  // restarts and stamps the code again)
+  const fallback = await db.execute(sql`
+    SELECT id FROM departments WHERE LOWER(name) LIKE '%hrbp%' LIMIT 1
+  `);
+  const row = (fallback as { rows?: Array<{ id: number }> }).rows?.[0];
+  return row?.id ?? null;
 }
 
 async function requireHrbpAccess(req: Request, res: Response, next: NextFunction) {
@@ -40,7 +50,7 @@ async function requireHrbpAccess(req: Request, res: Response, next: NextFunction
 router.get(
   "/hrbp-ops/snapshot",
   requireAuth,
-  requireRole("SUPER_ADMIN", "MANAGER"),
+  requireRole("SUPER_ADMIN", "MANAGER", "EMPLOYEE"),
   requireHrbpAccess,
   async (req, res) => {
     try {

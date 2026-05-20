@@ -99,7 +99,7 @@ function Router() {
         <Layout><ProtectedRoute component={AMDashboardHome} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["am", "account"]} /></Layout>
       </Route>
       <Route path="/hrbp-kpis">
-        <Layout><ProtectedRoute component={HRBPDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["hrbp"]} /></Layout>
+        <Layout><ProtectedRoute component={HRBPDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["hrbp"]} /></Layout>
       </Route>
       <Route>
         <Layout><NotFound /></Layout>
