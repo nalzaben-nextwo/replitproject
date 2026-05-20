@@ -44,7 +44,7 @@ async function resolveAmDeptId(): Promise<number | null> {
  */
 async function requireAmAccess(req: Request, res: Response, next: NextFunction) {
   if (!req.user) return void res.status(401).json({ error: "Unauthorized" });
-  if (req.user.role === "SUPER_ADMIN") return next();
+  if (req.user.role === "SUPER_ADMIN" || req.user.role === "MANAGER") return next();
 
   try {
     const amDeptId = await resolveAmDeptId();

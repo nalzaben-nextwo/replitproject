@@ -39,9 +39,11 @@ function ProtectedRoute({
 
   const deptName = ((user as unknown as { departmentName?: string | null })?.departmentName ?? "").toLowerCase();
   const isSuperAdmin = user?.role === "SUPER_ADMIN";
+  const isManager    = user?.role === "MANAGER";
   const hasDeptAccess =
     !allowedDeptKeywords ||
     isSuperAdmin ||
+    isManager ||
     allowedDeptKeywords.some((kw) => deptName.split(/[^a-z0-9]+/).includes(kw));
 
   useEffect(() => {

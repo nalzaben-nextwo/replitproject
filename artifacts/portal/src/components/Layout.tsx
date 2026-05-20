@@ -385,7 +385,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
    * - EMPLOYEE     → only matching section(s), but parent href removed (no dashboard link shown)
    */
   const visibleKpiSections: KpiSection[] = KPI_SECTIONS.filter((section) => {
-    if (isAdmin) return true; // SUPER_ADMIN sees everything
+    if (isAdmin || canManage) return true; // SUPER_ADMIN and MANAGER see everything
     if (!section.deptKeywords || section.deptKeywords.length === 0) return true;
     return section.deptKeywords.some((kw) => deptName.split(/[^a-z0-9]+/).includes(kw));
   }).map((section) => {
