@@ -104,7 +104,7 @@ const KPI_SECTIONS: KpiSection[] = [
     label: "HRBP",
     icon: "🔍",
     accentColor: "#6366f1",
-    role: "manage" as NavRole,
+    role: null,
     href: "/hrbp-kpis",
     deptKeywords: ["hrbp"],
     items: [

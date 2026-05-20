@@ -1,4 +1,4 @@
-import { Switch, Route, Router as WouterRouter, useLocation, Redirect } from "wouter";
+import { Switch, Route, Router as WouterRouter, useLocation } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -24,6 +24,29 @@ import { HRBPDashboardPage } from "@/pages/hrbp/HRBPDashboardPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
+
+function SmartRedirect() {
+  const { user, isLoading } = useAuth();
+  const [, setLocation] = useLocation();
+
+  useEffect(() => {
+    if (isLoading) return;
+    if (!user) { setLocation("/login"); return; }
+    const deptName = ((user as unknown as { departmentName?: string | null }).departmentName ?? "").toLowerCase();
+    const words = deptName.split(/[^a-z0-9]+/);
+    if (user.role === "SUPER_ADMIN" || user.role === "MANAGER") {
+      setLocation("/hr-kpis");
+    } else if (words.includes("hrbp")) {
+      setLocation("/hrbp-kpis");
+    } else if (words.some((w) => ["am", "account"].includes(w))) {
+      setLocation("/my-am-kpis");
+    } else {
+      setLocation("/my-kpis");
+    }
+  }, [user, isLoading]);
+
+  return null;
+}
 
 function ProtectedRoute({
   component: Component,
@@ -65,16 +88,16 @@ function Router() {
       <Route path="/register" component={Register} />
       <Route path="/verify" component={Verify} />
       <Route path="/">
-        <Redirect to="/my-kpis" />
+        <SmartRedirect />
       </Route>
       <Route path="/hr-kpis">
         <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
       </Route>
       <Route path="/my-kpis">
-        <Layout><ProtectedRoute component={MyHRKpisPage} /></Layout>
+        <Layout><ProtectedRoute component={MyHRKpisPage} allowedDeptKeywords={["hr", "human"]} /></Layout>
       </Route>
       <Route path="/my-am-kpis">
-        <Layout><ProtectedRoute component={MyAMKpisPage} /></Layout>
+        <Layout><ProtectedRoute component={MyAMKpisPage} allowedDeptKeywords={["am", "account"]} /></Layout>
       </Route>
       <Route path="/policies">
         <Layout><ProtectedRoute component={PoliciesPage} /></Layout>
