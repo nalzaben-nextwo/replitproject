@@ -42,7 +42,7 @@ function ProtectedRoute({
   const hasDeptAccess =
     !allowedDeptKeywords ||
     isSuperAdmin ||
-    allowedDeptKeywords.some((kw) => deptName.includes(kw));
+    allowedDeptKeywords.some((kw) => deptName.split(/[^a-z0-9]+/).includes(kw));
 
   useEffect(() => {
     if (!isLoading && !user) setLocation("/login");

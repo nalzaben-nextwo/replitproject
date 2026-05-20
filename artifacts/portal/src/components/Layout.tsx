@@ -387,7 +387,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const visibleKpiSections: KpiSection[] = KPI_SECTIONS.filter((section) => {
     if (isAdmin) return true; // SUPER_ADMIN sees everything
     if (!section.deptKeywords || section.deptKeywords.length === 0) return true;
-    return section.deptKeywords.some((kw) => deptName.includes(kw));
+    return section.deptKeywords.some((kw) => deptName.split(/[^a-z0-9]+/).includes(kw));
   }).map((section) => {
     // Employees can navigate to their own dept's dashboard; strip the link for
     // sections that don't match their department (e.g. HR employee can't visit AM dashboard).
@@ -395,7 +395,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       const deptMatches =
         !section.deptKeywords ||
         section.deptKeywords.length === 0 ||
-        section.deptKeywords.some((kw) => deptName.includes(kw));
+        section.deptKeywords.some((kw) => deptName.split(/[^a-z0-9]+/).includes(kw));
       return { ...section, href: deptMatches ? section.href : undefined };
     }
     return section;
