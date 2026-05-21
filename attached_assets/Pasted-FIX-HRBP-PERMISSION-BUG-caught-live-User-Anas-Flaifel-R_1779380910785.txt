@@ -1,0 +1,72 @@
+FIX HRBP PERMISSION BUG — caught live:
+
+User: Anas Flaifel
+Role: MANAGER  
+Department: HRBP (id 151)
+
+Live test results:
+- POST /api/hrbp-ops/snapshot → 403 Forbidden ❌ "Insufficient permissions"
+- POST /api/hrbp-ops/import → 200 OK ✅
+- GET /api/hrbp-ops/scorecard/2026 → 200 OK ✅
+- GET /api/hrbp-ops/setup/2026 → 200 OK ✅
+
+ROOT CAUSE:
+The POST /api/hrbp-ops/snapshot endpoint is restricted to SUPER_ADMIN only via requireRole middleware. But the permission spec says: "Manager can edit, add, target data for their own department". A Manager of HRBP department MUST be allowed to save HRBP snapshots — that is their primary job.
+
+The inconsistency: /import allows Manager (good) but /snapshot blocks Manager (bug). Both endpoints modify the same hrbp_reports table — same permission level required.
+
+FIX in routes/hrbp-ops.ts (or wherever the snapshot endpoint is defined):
+
+Find the POST /snapshot route. It probably looks like:
+  router.post('/snapshot', requireAuth, requireRole(['SUPER_ADMIN']), async (req, res) => { ... })
+
+Change it to allow Managers of the HRBP department (and SUPER_ADMIN):
+  router.post('/snapshot', requireAuth, requireDepartmentManagerOrAdmin('HRBP'), async (req, res) => { ... })
+
+If you don't have a helper like requireDepartmentManagerOrAdmin, create one:
+
+```typescript
+// middlewares/auth.ts
+export function requireDepartmentManagerOrAdmin(departmentName: string) {
+  return async (req, res, next) => {
+    const user = req.user;
+    if (!user) return res.status(401).json({ message: 'Not authenticated' });
+    
+    // Super admin always allowed
+    if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return next();
+    
+    // Manager allowed if their department matches
+    if (user.role === 'MANAGER') {
+      const dept = await db.query.departments.findFirst({ where: eq(departments.id, user.departmentId) });
+      if (dept && dept.name.toLowerCase().includes(departmentName.toLowerCase())) {
+        return next();
+      }
+    }
+    
+    return res.status(403).json({ message: 'Insufficient permissions' });
+  };
+}
+```
+
+ALSO CHECK: Apply the same pattern to ALL write endpoints across all modules to ensure consistency:
+- POST /api/hr-ops/setup → Manager of HR allowed
+- POST /api/hr-ops/quarter/:q → Manager of HR allowed
+- POST /api/hr-ops/timesheet → Manager of HR allowed
+- POST /api/hr-ops/import → Manager of HR allowed
+- POST /api/am-kpis/setup → Manager of Account Management allowed
+- POST /api/am-kpis/monthly → Manager of Account Management allowed
+- POST /api/am-kpis/import → Manager of Account Management allowed
+- POST /api/hrbp-ops/snapshot → Manager of HRBP allowed ← THIS IS THE FAILING ONE
+- POST /api/hrbp-ops/import → Manager of HRBP allowed (already works)
+
+Run this test after fixing:
+1. Login as Anas Flaifel (HRBP Manager)
+2. Open HRBP dashboard → Edit/Import → Save Snapshot
+3. Should succeed with 200 OK (not 403)
+
+Also verify EMPLOYEE role still blocked:
+1. Login as Sahar Hammad (Employee)
+2. Try same endpoint
+3. Should return 403 (employees never edit dept data)
+
+Return a confirmation that Manager can now save snapshots for their own department but cannot save for other departments.
