@@ -83,7 +83,7 @@ function calculateKpiScore(
       // Formula: (cohort - exclusions - voluntary) / cohort * 100
       // Returns the actual retention rate directly (e.g. 0.9438 = 94.38%)
       const actualRate  = (cohort - exclusions - voluntary) / cohort;
-      return Math.min(Math.max(actualRate, 0), 1.1);
+      return Math.min(Math.max(actualRate, 0), 1.0);
     }
 
     // ── KPI 2: New Employee Retention (Post-Probation) ──
@@ -98,7 +98,7 @@ function calculateKpiScore(
       if (passed === 0) return null;
       const left        = Number(data["left_after_probation"] ?? 0);
       const actualRate  = (passed - left) / passed;
-      return Math.min(Math.max(actualRate, 0), 1.1);
+      return Math.min(Math.max(actualRate, 0), 1.0);
     }
 
     // ── KPI 3: Resignation Notification SLA ──
@@ -154,7 +154,7 @@ function calculateKpiScore(
       const responses    = Number(data["responses"] ?? 0);
       const responseRate = surveyed > 0 ? responses / surveyed : 0;
       const responseScore = Math.min(responseRate / 0.70, 1.0);
-      return Math.min(deployed * 0.4 + responseScore * 0.4 + actionPlan * 0.2, 1.5);
+      return Math.min(deployed * 0.4 + responseScore * 0.4 + actionPlan * 0.2, 1.0);
     }
 
     // ── KPI 7: HR Process Documentation & Audit Compliance ──
@@ -179,15 +179,15 @@ function calculateKpiScore(
       const ratingScore    = auditRating ? (ratingMap[auditRating] ?? null) : null;
 
       if (quarter === 4 && ratingScore !== null && closureRate !== null) {
-        return Math.min(docScore * 0.4 + ratingScore * 0.3 + closureRate * 0.3, 1.1);
+        return Math.min(docScore * 0.4 + ratingScore * 0.3 + closureRate * 0.3, 1.0);
       }
       // Q1 / Q2 / Q3 (or Q4 without audit data yet) — full formula when findings tracked
       if (closureRate !== null) {
-        return Math.min(docScore * 0.6 + closureRate * 0.4, 1.1);
+        return Math.min(docScore * 0.6 + closureRate * 0.4, 1.0);
       }
       // No findings entered yet — score purely on documentation completion (doc target %)
       // so 3/5 docs = 60%, not penalised for untracken audit data
-      if (documented > 0) return Math.min(docScore, 1.1);
+      if (documented > 0) return Math.min(docScore, 1.0);
       return null;
     }
 
@@ -265,7 +265,7 @@ async function buildScorecardForDepartment(departmentId: number, year: number, v
   const normaliseForWeighting = (kpiId: number, score: number, quarterlyTarget: number): number => {
     if (kpiId === 1 || kpiId === 2) {
       if (!quarterlyTarget || quarterlyTarget === 0) return score;
-      return Math.min(score / quarterlyTarget, 1.1);
+      return Math.min(score / quarterlyTarget, 1.0);
     }
     return score;
   };

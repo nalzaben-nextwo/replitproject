@@ -445,16 +445,16 @@ function scorePct(score: number | null) {
 
 function healthTier(pct: number | null): { label: string; color: string; bg: string } {
   if (pct === null) return { label: "No Data",  color: "#94a3b8", bg: "#94a3b815" };
-  if (pct >= 120)   return { label: "Legendary", color: "#fcd34d", bg: "#fcd34d15" };
-  if (pct >= 90)    return { label: "On Target",  color: "#4ade80", bg: "#4ade8015" };
-  if (pct >= 70)    return { label: "At Risk",    color: "#fb923c", bg: "#fb923c15" };
-  return                   { label: "Critical",   color: "#f87171", bg: "#f8717115" };
+  if (pct >= 95)    return { label: "On Target", color: "#4ade80", bg: "#4ade8015" };
+  if (pct >= 80)    return { label: "Healthy",   color: "#60a5fa", bg: "#60a5fa15" };
+  if (pct >= 60)    return { label: "At Risk",   color: "#fb923c", bg: "#fb923c15" };
+  return                   { label: "Critical",  color: "#f87171", bg: "#f8717115" };
 }
 
 function ScoreGauge({ pct, color, size = 80 }: { pct: number | null; color: string; size?: number }) {
   const radius   = (size - 12) / 2;
   const circ     = 2 * Math.PI * radius;
-  const progress = pct !== null ? Math.min(pct, 150) / 150 : 0;
+  const progress = pct !== null ? Math.min(pct, 100) / 100 : 0;
   const dash     = progress * circ;
   return (
     <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
@@ -599,18 +599,29 @@ export function HRKpiPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  // After data loads, if the selected quarter has no entries but other quarters do,
+  // After data loads, if the selected quarter has no data but other quarters do,
   // auto-switch to the latest quarter that has data (only once per year).
   useEffect(() => {
     if (loading) return;
     if (autoSwitchedForYear.current === year) return;
+
+    // Prefer scorecard.hasData (server-computed) — fall back to raw quarterly rows
+    const hasDataMap = scorecard?.hasData as Record<string, boolean> | undefined;
+    const quartersWithData = hasDataMap
+      ? ([1, 2, 3, 4] as const).filter(q => hasDataMap[`q${q}`])
+      : quarterly.map(r => Number(r.quarter)).filter((v, i, a) => a.indexOf(v) === i);
+
+    if (quartersWithData.length === 0) return;
+
     autoSwitchedForYear.current = year;
-    if (quarterly.length === 0) return;
-    if (!quarterly.some(r => r.quarter === quarter)) {
-      const latestQ = Math.max(...quarterly.map(r => r.quarter));
+
+    const qKey = `q${quarter}` as "q1" | "q2" | "q3" | "q4";
+    const currentHasData = hasDataMap ? (hasDataMap[qKey] ?? false) : quarterly.some(r => Number(r.quarter) === quarter);
+    if (!currentHasData) {
+      const latestQ = Math.max(...quartersWithData) as 1 | 2 | 3 | 4;
       setQuarter(latestQ);
     }
-  }, [loading, quarterly, year, quarter]);
+  }, [loading, scorecard, quarterly, year, quarter]);
 
   function getQData(kpiId: number) {
     const row = quarterly.find(r => r.kpi_id === kpiId && r.quarter === quarter);
@@ -870,7 +881,7 @@ export function HRKpiPage() {
                       <div className="mt-3 h-3 rounded-full bg-white/5 overflow-hidden border border-white/10 max-w-sm">
                         <div className="h-full rounded-full transition-all duration-700"
                           style={{
-                            width: `${totalPct !== null ? Math.min(totalPct, 150) / 1.5 : 0}%`,
+                            width: `${totalPct !== null ? Math.min(totalPct, 100) : 0}%`,
                             background: `linear-gradient(90deg, ${overallTier.color}88, ${overallTier.color})`,
                             boxShadow: `0 0 10px ${overallTier.color}55`,
                           }} />
