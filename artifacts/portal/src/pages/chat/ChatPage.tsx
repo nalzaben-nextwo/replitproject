@@ -435,12 +435,11 @@ function ChatActiveArea({
                         </span>
                       : isUser
                         ? m.content
-                        : <ReactMarkdown
-                            remarkPlugins={[remarkGfm]}
-                            className="prose prose-sm prose-invert max-w-none prose-p:my-1 prose-p:leading-relaxed prose-headings:font-bold prose-headings:text-foreground prose-h2:text-sm prose-h3:text-xs prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-strong:text-foreground prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-code:bg-white/[0.08] prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs prose-pre:bg-white/[0.05] prose-pre:border prose-pre:border-white/[0.08] prose-blockquote:border-primary/40 prose-blockquote:text-muted-foreground prose-hr:border-white/[0.08]"
-                          >
-                            {m.content}
-                          </ReactMarkdown>
+                        : <div className="prose prose-sm prose-invert max-w-none prose-p:my-1 prose-p:leading-relaxed prose-headings:font-bold prose-headings:text-foreground prose-h2:text-sm prose-h3:text-xs prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-strong:text-foreground prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-code:bg-white/[0.08] prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs prose-pre:bg-white/[0.05] prose-pre:border prose-pre:border-white/[0.08] prose-blockquote:border-primary/40 prose-blockquote:text-muted-foreground prose-hr:border-white/[0.08]">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                              {m.content}
+                            </ReactMarkdown>
+                          </div>
                     }
                   </div>
                   {/* Timestamp on hover */}
