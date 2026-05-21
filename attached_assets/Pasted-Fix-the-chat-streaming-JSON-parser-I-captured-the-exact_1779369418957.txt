@@ -1,0 +1,91 @@
+Fix the chat streaming JSON parser. I captured the exact bug live:
+
+ROOT CAUSE:
+The endpoint POST /api/openai/conversations/:id/messages returns a Server-Sent Events stream with content-type "text/event-stream". The response body is multiple JSON objects in this format:
+
+data: {"content":"I appreciate"}
+
+data: {"content":" you asking again about working hours..."}
+
+data: {"content":" the currently loaded policies..."}
+
+data: {"done":true,"logId":34}
+
+The client code is currently doing something like JSON.parse(buffer) on the accumulated text, which fails as soon as the buffer contains 2 chunks because "...will"}\n\ndata: {"co..." is not valid JSON.
+
+Error reproduced live: "Unexpected token 'd', \"data: {\"co\"... is not valid JSON" at buffer length 1237 — exactly matching the user's "position 1210" error.
+
+FIX: Find the file that calls /api/openai/conversations/:id/messages (likely portal/src/pages/chat/ChatPage.tsx or a useChat hook) and replace the response handling with a proper SSE parser.
+
+Here's the correct streaming parser code:
+
+```typescript
+const response = await fetch(`/api/openai/conversations/${conversationId}/messages`, {
+  method: 'POST',
+  credentials: 'include',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ content: userMessage })
+});
+
+if (!response.body) throw new Error('No response body');
+
+const reader = response.body.getReader();
+const decoder = new TextDecoder();
+let buffer = '';
+let assistantMessage = '';
+
+while (true) {
+  const { done, value } = await reader.read();
+  if (done) break;
+  
+  buffer += decoder.decode(value, { stream: true });
+  
+  // Split on SSE delimiter and process complete events
+  const lines = buffer.split('\n\n');
+  buffer = lines.pop() || ''; // Keep incomplete line in buffer for next iteration
+  
+  for (const line of lines) {
+    if (!line.startsWith('data: ')) continue;
+    const jsonStr = line.slice(6); // Remove "data: " prefix
+    
+    try {
+      const event = JSON.parse(jsonStr);
+      
+      if (event.done) {
+        // Stream complete
+        return assistantMessage;
+      }
+      
+      if (event.content) {
+        assistantMessage += event.content;
+        // Update UI with streaming message
+        setMessages(prev => updateLastAssistantMessage(prev, assistantMessage));
+      }
+      
+      if (event.error) {
+        throw new Error(event.error);
+      }
+    } catch (parseErr) {
+      console.error('Failed to parse SSE chunk:', jsonStr, parseErr);
+      // Skip malformed chunks instead of crashing
+    }
+  }
+}
+```
+
+KEY POINTS OF THE FIX:
+1. Split buffer on "\n\n" (SSE event delimiter)
+2. Keep the last incomplete piece in buffer for the next read iteration
+3. Strip the "data: " prefix from each event before JSON.parse
+4. Wrap each JSON.parse in try/catch so one malformed chunk doesn't kill the stream
+5. Handle the {done: true} event to know when stream is complete
+6. Accumulate content into assistantMessage for progressive UI updates
+
+ALSO: Check if there's any code doing `JSON.parse(text)` on the full response body — that line is the bug. Replace it with the streaming reader above.
+
+After fixing, test with these questions to verify:
+1. "Tell me about working hours" (long response — was crashing)
+2. "What is the vacation policy?" (medium response)
+3. "Hello" (short response)
+
+All three should display the streaming text without any "Unterminated string in JSON" error.

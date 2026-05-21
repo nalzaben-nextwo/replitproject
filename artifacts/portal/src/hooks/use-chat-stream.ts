@@ -65,53 +65,78 @@ export function useChatStream(conversationId: number) {
 
       const reader  = response.body.getReader();
       const decoder = new TextDecoder();
-      let done = false;
 
-      while (!done) {
+      // Accumulate raw bytes across reads so SSE events split across network
+      // packets are always reassembled before JSON.parse is attempted.
+      let buffer = "";
+      let streamDone = false;
+
+      while (!streamDone) {
         const { value, done: readerDone } = await reader.read();
-        done = readerDone;
-        if (value) {
-          const chunk = decoder.decode(value, { stream: true });
-          for (const line of chunk.split("\n\n")) {
+        if (readerDone) break;
+
+        // Append the new bytes to the running buffer.
+        buffer += decoder.decode(value, { stream: true });
+
+        // SSE events are delimited by a blank line ("\n\n").
+        // Split on that delimiter and keep the last (potentially incomplete)
+        // piece in the buffer for the next iteration.
+        const parts = buffer.split("\n\n");
+        buffer = parts.pop() ?? "";
+
+        for (const part of parts) {
+          // Each part may span multiple lines; find the "data: ..." line.
+          for (const line of part.split("\n")) {
             if (!line.startsWith("data: ")) continue;
+
+            const jsonStr = line.slice(6); // strip "data: " prefix
+            let data: Record<string, unknown>;
             try {
-              const data = JSON.parse(line.substring(6));
-              if (data.done) {
-                done = true;
-                if (data.logId) setLastLogId(data.logId);
-              } else if (data.content) {
-                setMessages(prev => {
-                  const next = [...prev];
-                  const last = next[next.length - 1];
-                  if (last?.role === "assistant") last.content += data.content;
-                  return next;
-                });
-              } else if (data.meta) {
-              // Final structured meta payload from the server. Replace the streamed
-              // content with the cleaned text and attach actions/suggestions/citations.
+              data = JSON.parse(jsonStr) as Record<string, unknown>;
+            } catch {
+              // Malformed chunk — skip it, do not crash the stream.
+              continue;
+            }
+
+            if (data.done) {
+              streamDone = true;
+              if (typeof data.logId === "number") setLastLogId(data.logId);
+            } else if (typeof data.content === "string") {
+              setMessages(prev => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last?.role === "assistant") {
+                  next[next.length - 1] = { ...last, content: last.content + data.content };
+                }
+                return next;
+              });
+            } else if (data.meta && typeof data.meta === "object") {
+              // Final structured meta payload — replace streamed content with
+              // the server-cleaned text and attach actions/suggestions/citations.
+              const meta = data.meta as {
+                cleanText?: unknown;
+                actions?: unknown;
+                suggestions?: unknown;
+                citations?: unknown;
+              };
               setMessages(prev => {
                 const next = [...prev];
                 const last = next[next.length - 1];
                 if (last?.role === "assistant") {
                   next[next.length - 1] = {
                     ...last,
-                    content: typeof data.meta.cleanText === "string"
-                      ? data.meta.cleanText
-                      : last.content,
+                    content: typeof meta.cleanText === "string" ? meta.cleanText : last.content,
                     meta: {
-                      actions: Array.isArray(data.meta.actions) ? data.meta.actions : [],
-                      suggestions: Array.isArray(data.meta.suggestions) ? data.meta.suggestions : [],
-                      citations: Array.isArray(data.meta.citations) ? data.meta.citations : [],
+                      actions:     Array.isArray(meta.actions)     ? (meta.actions     as string[]) : [],
+                      suggestions: Array.isArray(meta.suggestions) ? (meta.suggestions as string[]) : [],
+                      citations:   Array.isArray(meta.citations)   ? (meta.citations   as AskMeMeta["citations"]) : [],
                     },
                   };
                 }
                 return next;
               });
-            } else if (data.error) {
+            } else if (typeof data.error === "string") {
               throw new Error(data.error);
-            }
-            } catch (e) {
-              if (e instanceof Error && e.message !== "Failed to parse SSE chunk") throw e;
             }
           }
         }
