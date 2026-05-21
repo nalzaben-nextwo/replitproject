@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useLocation } from "wouter";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   useListConversations, useCreateConversation, useDeleteConversation, useGetConversation
 } from "@workspace/api-client-react";
@@ -422,15 +424,23 @@ function ChatActiveArea({
                     "px-4 py-3 rounded-2xl border text-sm leading-relaxed",
                     isUser
                       ? "bg-primary/8 border-primary/15 rounded-tr-sm text-foreground"
-                      : "bg-black/20 border-white/[0.06] rounded-tl-sm text-foreground/90 whitespace-pre-wrap"
+                      : "bg-black/20 border-white/[0.06] rounded-tl-sm text-foreground/90"
                   )}>
                     {isLastStreaming && !m.content
-                      ? <span className="inline-flex gap-1 items-center">
+                      ? <span className="inline-flex gap-2 items-center text-muted-foreground/70">
                           <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:0ms]" />
                           <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:150ms]" />
                           <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce [animation-delay:300ms]" />
+                          <span className="text-[11px] ml-1">Thinking…</span>
                         </span>
-                      : m.content
+                      : isUser
+                        ? m.content
+                        : <ReactMarkdown
+                            remarkPlugins={[remarkGfm]}
+                            className="prose prose-sm prose-invert max-w-none prose-p:my-1 prose-p:leading-relaxed prose-headings:font-bold prose-headings:text-foreground prose-h2:text-sm prose-h3:text-xs prose-ul:my-1 prose-ol:my-1 prose-li:my-0.5 prose-strong:text-foreground prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-code:bg-white/[0.08] prose-code:px-1 prose-code:py-0.5 prose-code:rounded prose-code:text-xs prose-pre:bg-white/[0.05] prose-pre:border prose-pre:border-white/[0.08] prose-blockquote:border-primary/40 prose-blockquote:text-muted-foreground prose-hr:border-white/[0.08]"
+                          >
+                            {m.content}
+                          </ReactMarkdown>
                     }
                   </div>
                   {/* Timestamp on hover */}
@@ -505,10 +515,10 @@ function ChatActiveArea({
                       <ActionButton icon={<FileText size={11} />} label="Open Policy"
                         onClick={() => onCitationClick(citations[0].policyId, citations[0].clauseNumber)} />
                     )}
-                    <ActionButton icon={<Mail size={11} />} label="Submit Request"
-                      onClick={() => window.open("mailto:hr@nextwo.com?subject=Policy%20Request", "_blank")} />
+                    <ActionButton icon={<Mail size={11} />} label="Contact HR"
+                      onClick={() => window.open("mailto:l.hdeib@nextwo.com?subject=Policy%20Question", "_blank")} />
                     <ActionButton icon={<ArrowUpRight size={11} />} label="Escalate"
-                      onClick={() => window.open("mailto:manager@nextwo.com?subject=Policy%20Escalation", "_blank")} />
+                      onClick={() => window.open("mailto:l.hdeib@nextwo.com?subject=Policy%20Escalation", "_blank")} />
                   </div>
 
                   {/* Thumbs feedback */}

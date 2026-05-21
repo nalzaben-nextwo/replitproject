@@ -78,6 +78,8 @@
   "dependencies": {
     "@types/canvas-confetti": "^1.9.0",
     "canvas-confetti": "^1.9.4",
-    "read-excel-file": "^5.8.8"
+    "react-markdown": "^10.1.0",
+    "read-excel-file": "^5.8.8",
+    "remark-gfm": "^4.0.1"
   }
 }

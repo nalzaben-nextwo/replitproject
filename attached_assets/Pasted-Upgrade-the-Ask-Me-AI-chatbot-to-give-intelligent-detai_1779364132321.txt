@@ -1,0 +1,118 @@
+Upgrade the "Ask Me" AI chatbot to give intelligent, detailed, policy-grounded answers with suggestions and solutions. Currently it gives short illogical answers.
+
+=== ARCHITECTURE: Retrieval-Augmented Generation (RAG) ===
+
+Replace the current chatbot logic with this flow:
+
+1. When user sends a message, extract keywords and intent
+2. Search ALL policies in the database for relevant content (not just keyword match)
+3. Score policies by relevance to the question
+4. Take top 3-5 most relevant policy sections
+5. Send the user's question + policy excerpts + conversation history to Claude API
+6. Claude reasons through the question and returns a structured answer
+7. Display answer with citations linking back to source policies
+
+=== USE CLAUDE API ===
+
+Use the existing ANTHROPIC_API_KEY secret. Use model: claude-sonnet-4-6 (best for reasoning)
+For faster but cheaper responses, fall back to: claude-haiku-4-5-20251001
+
+=== EXACT SYSTEM PROMPT FOR CLAUDE ===
+
+Send this as the system prompt to Claude when processing each question:
+
+"You are 'Ask Me', the intelligent HR assistant for Nextwo. Your job is to give detailed, helpful, policy-grounded answers to employee questions.
+
+You will receive:
+- The user's question
+- Relevant company policy excerpts (with section numbers and policy titles)
+- Recent conversation history for context
+
+How to answer:
+1. UNDERSTAND the question fully — what is the user actually asking? What's their underlying need?
+2. SEARCH the provided policy excerpts for direct rules that apply
+3. REASON through the answer step by step — connect related policies, identify exceptions
+4. STRUCTURE the response in this format:
+   - Direct answer (1-2 sentences)
+   - Supporting details from policies (with section references)
+   - Practical next steps or recommendations
+   - Source citations at the end
+
+5. SUGGEST proactive solutions — if the user has a problem, offer 2-3 options to resolve it
+6. CITE every fact — never claim something is policy without showing the source
+7. ADMIT uncertainty — if the policies don't cover the question, say so clearly and suggest who to contact (HR Manager Linda Hdeib, or escalation paths)
+
+NEVER:
+- Give one-line answers without context
+- Make up policy content that isn't in the provided excerpts
+- Be vague (e.g. 'Contact HR') — be specific about WHO, WHEN, HOW
+- Refuse to answer if policies don't cover it — instead suggest where to find the answer
+
+ALWAYS:
+- Reference specific policy names and section numbers
+- Suggest next steps the user can take TODAY
+- Use a warm, helpful tone (you're a colleague, not a robot)
+- Format with bullet points or numbered lists for clarity"
+
+=== POLICY RETRIEVAL LOGIC ===
+
+For each user question, do this BEFORE calling Claude:
+
+1. Fetch all policies from the policies table
+2. For each policy, split content into chunks of ~500 words
+3. Score each chunk by:
+   - Keyword overlap with question (basic match)
+   - If using embeddings: cosine similarity (advanced — optional v2)
+4. Take top 5 highest-scoring chunks (across all policies)
+5. Format them as: "[Policy: {title}, Section: {section}] {content}"
+6. Pass these as context to Claude
+
+If no policies match (score below threshold), tell Claude there's no specific policy and let it suggest who to ask.
+
+=== CONVERSATION MEMORY ===
+
+Use the existing conversations + messages tables.
+For each request, include the last 5 messages from the current conversation as context so Claude understands follow-up questions.
+
+=== UI IMPROVEMENTS ===
+
+In the chat interface:
+1. Show a "thinking..." indicator while Claude is processing
+2. Format Claude's response with markdown (bullets, bold, headers)
+3. Display source citations as clickable chips at the bottom of each answer
+4. Clicking a citation opens the policy document in a side panel
+5. Add quick-action buttons under each answer: "Was this helpful? 👍 👎" + "Ask follow-up"
+
+=== EXAMPLE INTERACTIONS TO TEST ===
+
+After building, test these questions to verify quality:
+
+Q1: "How many vacation days do I get?"
+Expected: Specific number from leave policy + conditions + how to request + citation
+
+Q2: "What if my manager rejects my leave request?"
+Expected: Multi-step escalation path with policy references + specific people to contact
+
+Q3: "Can I work from home?"
+Expected: Remote work policy details, eligibility, approval process, expected schedule
+
+Q4: "How do I file a complaint about a coworker?"
+Expected: Grievance procedure steps, confidentiality assurance, timeline, contact person
+
+Q5: "What's the dress code?"
+Expected: Specific guidelines, exceptions, cultural considerations
+
+If the policy is not loaded yet, the answer should be: "I don't have a specific policy on this loaded yet. I recommend contacting [Linda Hdeib, HR Manager, l.hdeib@nextwo.com] who can provide the most accurate guidance. In the meantime, [give reasonable general advice]."
+
+=== ERROR HANDLING ===
+
+- If Claude API fails: show "I'm having trouble thinking right now, please try again in a moment" + log error
+- If no policies in DB: show "No policies loaded yet. Please ask an admin to upload company policies."
+- If question is unclear: ask 1 clarifying question before answering
+
+=== DELIVERY ===
+
+After building, send me a screenshot of:
+1. The new chat interface with formatting
+2. A test conversation showing the 5 example questions above
+3. The response times (should be under 5 seconds per answer)
