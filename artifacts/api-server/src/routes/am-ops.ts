@@ -323,6 +323,25 @@ router.post("/am-ops/quarterly", requireAuth, requireRole("SUPER_ADMIN", "MANAGE
   } catch (err) { res.status(500).json({ message: "Failed" }); }
 });
 
+// ─── DELETE /am-ops/quarter ────────────────────────────────────────────────────
+// Deletes all monthly rows (3 months of the quarter) AND the quarterly row for
+// a given year + quarter. This clears all AM KPI data for that quarter.
+router.delete("/am-ops/quarter", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
+  try {
+    const { year, quarter } = req.body as { year?: number; quarter?: number };
+    if (!year || !quarter) return void res.status(400).json({ message: "year and quarter required" });
+    const q = Number(quarter);
+    const months = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
+    const [mRes, qRes] = await Promise.all([
+      db.execute(sql`DELETE FROM am_ops_monthly   WHERE year = ${Number(year)} AND month   IN (${months[0]}, ${months[1]}, ${months[2]})`),
+      db.execute(sql`DELETE FROM am_ops_quarterly WHERE year = ${Number(year)} AND quarter = ${q}`),
+    ]);
+    const deletedMonthly   = (mRes as unknown as { rowCount?: number }).rowCount ?? 0;
+    const deletedQuarterly = (qRes as unknown as { rowCount?: number }).rowCount ?? 0;
+    res.json({ ok: true, deletedMonthly, deletedQuarterly });
+  } catch (err) { console.error(err); res.status(500).json({ message: "Failed to clear AM quarter data" }); }
+});
+
 router.post("/am-ops/fan-out-kpis", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireAmAccess, async (req, res) => {
   try {
     const { year, quarter } = req.body as { year: number; quarter: number };

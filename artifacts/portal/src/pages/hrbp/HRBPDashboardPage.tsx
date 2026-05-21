@@ -733,12 +733,33 @@ export function HRBPDashboardPage() {
   const { user } = useAuth();
   const deptName  = ((user as unknown as { departmentName?: string | null })?.departmentName ?? "").toLowerCase();
   const canView   = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER" || deptName.includes("hrbp");
-  const canUpload = user?.role === "SUPER_ADMIN";
+  const canUpload = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
   const [tab, setTab] = useState<DashTab>("overview");
   const [showImport, setShowImport] = useState(false);
   const [year, setYear]       = useState(CURRENT_YEAR);
   const [quarter, setQuarter] = useState<1 | 2 | 3 | 4>(() => Math.ceil((new Date().getMonth() + 1) / 3) as 1 | 2 | 3 | 4);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearBusy, setClearBusy] = useState(false);
   const queryClient = useQueryClient();
+
+  async function doClearHrbp() {
+    setClearBusy(true);
+    try {
+      const res = await fetch(`${API}/api/hrbp-ops/snapshot`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ year, quarter }),
+      });
+      if (!res.ok) throw new Error((await res.json()).message ?? "Failed");
+      await queryClient.invalidateQueries({ queryKey: ["hrbp-snapshot"] });
+      setConfirmClear(false);
+    } catch (err) {
+      alert(`Failed to clear: ${(err as Error).message}`);
+    } finally {
+      setClearBusy(false);
+    }
+  }
 
   const { data: snap, isLoading } = useQuery<{ data: SnapshotData | null; reportDate: string | null; year: number | null; quarter: number | null }>({
     queryKey: ["hrbp-snapshot", year, quarter],
@@ -830,6 +851,25 @@ export function HRBPDashboardPage() {
               style={{ background: HRBP_COLOR, borderColor: HRBP_COLOR }}>
               ✏️ Edit / Import
             </button>
+          )}
+          {canUpload && !confirmClear && (
+            <button
+              onClick={() => setConfirmClear(true)}
+              title={`Clear Q${quarter} ${year} data`}
+              className="h-9 px-3 rounded-xl border border-border text-muted-foreground hover:border-destructive/50 hover:text-destructive transition-all bg-transparent flex items-center gap-1.5 text-sm font-bold">
+              🗑️ Clear Q{quarter}
+            </button>
+          )}
+          {canUpload && confirmClear && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-destructive/40 bg-destructive/8 h-9">
+              <span className="text-xs font-bold text-destructive">Delete all Q{quarter} {year} data?</span>
+              <button onClick={doClearHrbp} disabled={clearBusy}
+                className="text-xs font-black text-destructive hover:underline disabled:opacity-50">
+                {clearBusy ? "Clearing…" : "Yes, clear"}
+              </button>
+              <button onClick={() => setConfirmClear(false)}
+                className="text-xs font-black text-muted-foreground hover:underline">Cancel</button>
+            </div>
           )}
         </div>
       </div>

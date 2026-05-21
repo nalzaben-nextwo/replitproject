@@ -128,4 +128,27 @@ router.post(
   },
 );
 
+// ─── DELETE /hrbp-ops/snapshot ────────────────────────────────────────────────
+// Deletes the snapshot for a specific (year, quarter).
+router.delete(
+  "/hrbp-ops/snapshot",
+  requireAuth,
+  requireRole("SUPER_ADMIN", "MANAGER"),
+  requireHrbpAccess,
+  async (req, res) => {
+    try {
+      const { year, quarter } = req.body as { year?: number; quarter?: number };
+      if (!year || !quarter) return void res.status(400).json({ message: "year and quarter required" });
+      const result = await db.execute(sql`
+        DELETE FROM hrbp_snapshot WHERE year = ${year} AND quarter = ${quarter}
+      `);
+      const deleted = (result as unknown as { rowCount?: number }).rowCount ?? 0;
+      res.json({ ok: true, deleted });
+    } catch (err) {
+      console.error(err);
+      res.status(500).json({ message: "Failed to delete HRBP snapshot" });
+    }
+  },
+);
+
 export default router;

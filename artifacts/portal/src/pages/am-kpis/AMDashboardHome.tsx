@@ -147,7 +147,28 @@ export function AMDashboardHome() {
   const [quarter, setQuarter] = useState(currentQ);
 
   const [showImport, setShowImport] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [clearBusy, setClearBusy] = useState(false);
   const queryClient = useQueryClient();
+
+  async function doClearAm() {
+    setClearBusy(true);
+    try {
+      const res = await fetch(`${API}/api/am-ops/quarter`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ year, quarter }),
+      });
+      if (!res.ok) throw new Error((await res.json()).message ?? "Failed");
+      await queryClient.invalidateQueries({ queryKey: ["am-kpi-snapshot"] });
+      setConfirmClear(false);
+    } catch (err) {
+      alert(`Failed to clear: ${(err as Error).message}`);
+    } finally {
+      setClearBusy(false);
+    }
+  }
 
   const { data, isLoading } = useQuery<KpiSnapshot>({
     queryKey: ["am-kpi-snapshot", year, quarter],
@@ -210,6 +231,25 @@ export function AMDashboardHome() {
             <button onClick={() => setShowImport(true)} className="roblox-btn roblox-btn-blue text-sm py-1.5 px-4" style={{ background: AM_COLOR, border: `1px solid ${AM_COLOR}` }}>
               ✏️ Edit KPIs
             </button>
+          )}
+          {canEdit && !confirmClear && (
+            <button
+              onClick={() => setConfirmClear(true)}
+              title={`Clear Q${quarter} ${year} data`}
+              className="px-3 py-1.5 rounded-lg border border-border text-muted-foreground hover:border-destructive/50 hover:text-destructive transition-all text-sm font-bold flex items-center gap-1.5">
+              🗑️ Clear Q{quarter}
+            </button>
+          )}
+          {canEdit && confirmClear && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-destructive/40 bg-destructive/8">
+              <span className="text-xs font-bold text-destructive">Delete all Q{quarter} {year} data?</span>
+              <button onClick={doClearAm} disabled={clearBusy}
+                className="text-xs font-black text-destructive hover:underline disabled:opacity-50">
+                {clearBusy ? "Clearing…" : "Yes, clear"}
+              </button>
+              <button onClick={() => setConfirmClear(false)}
+                className="text-xs font-black text-muted-foreground hover:underline">Cancel</button>
+            </div>
           )}
         </div>
       </div>
