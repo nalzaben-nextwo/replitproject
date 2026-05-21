@@ -1,9 +1,9 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth-context";
 import {
   Loader2, Clock, Users, TrendingUp, AlertTriangle, CheckCircle,
-  Target, Building2, BarChart3, Briefcase,
+  Target, Building2, BarChart3, Briefcase, Info,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { HRBPImportModal } from "./HRBPImportModal";
@@ -42,6 +42,7 @@ interface SnapshotData {
 interface HrbpKpiDef {
   id: number; code: string; emoji: string; color: string;
   desc: string; target: string; weight: number; freq: string;
+  formula: string; formulaPlain: string;
   getScore: (k: StrategicKpis) => number | null;
   getRaw:   (k: StrategicKpis) => string;
 }
@@ -49,42 +50,41 @@ interface HrbpKpiDef {
 const HRBP_KPIS: HrbpKpiDef[] = [
   {
     id: 1, code: "HRBP1", emoji: "⏱️", color: "#6366f1",
-    desc: "Time-to-Fill Efficiency", target: "≤30 days avg", weight: 0.25, freq: "Monthly",
+    desc: "Avg Time to Source", target: "≤5 days", weight: 0.25, freq: "Per Batch",
+    formula: "∑ (Date → Client Review − Job Start) ÷ Total Batches",
+    formulaPlain: "Average days from job activation (or previous batch rejection) until candidates are sent to the client for review. Lower is faster.",
+    getScore: k => k.avgTimeToSource > 0 ? parseFloat((Math.min(5 / k.avgTimeToSource, 1.0) * 100).toFixed(2)) : null,
+    getRaw:   k => `${k.avgTimeToSource}d avg`,
+  },
+  {
+    id: 2, code: "HRBP2", emoji: "📅", color: "#10b981",
+    desc: "Avg Time to Fill", target: "≤30 days", weight: 0.20, freq: "Per Hire",
+    formula: "∑ (Offer Accepted Date − Job Activated Date) ÷ Total Hires",
+    formulaPlain: "Average calendar days from when a job opens until an offer is accepted. Measures end-to-end hiring speed.",
     getScore: k => k.avgTimeToFill > 0 ? parseFloat((Math.min(30 / k.avgTimeToFill, 1.0) * 100).toFixed(2)) : null,
     getRaw:   k => `${k.avgTimeToFill}d avg`,
   },
   {
-    id: 2, code: "HRBP2", emoji: "🤝", color: "#10b981",
-    desc: "Offer Acceptance Rate", target: "≥85%", weight: 0.20, freq: "Monthly",
-    getScore: k => parseFloat((Math.min(k.offerAcceptanceRate / 85, 1.0) * 100).toFixed(2)),
-    getRaw:   k => `${k.offerAcceptanceRate}%`,
-  },
-  {
     id: 3, code: "HRBP3", emoji: "📋", color: "#f59e0b",
-    desc: "CV Acceptance Rate", target: "≥70%", weight: 0.15, freq: "Monthly",
+    desc: "CV Acceptance Rate", target: "≥70%", weight: 0.15, freq: "Per Batch",
+    formula: "Avg [ (Candidates at 'Interview Scheduled') ÷ (Batch Size) × 100 ]",
+    formulaPlain: "Average share of submitted candidates who advance to interview stage per batch. Measures CV quality and client alignment.",
     getScore: k => parseFloat((Math.min(k.avgCvAcceptance / 70, 1.0) * 100).toFixed(2)),
     getRaw:   k => `${k.avgCvAcceptance}%`,
   },
   {
-    id: 4, code: "HRBP4", emoji: "🔍", color: "#8b5cf6",
-    desc: "Time-to-Source Speed", target: "≤14 days avg", weight: 0.20, freq: "Monthly",
-    getScore: k => k.avgTimeToSource > 0 ? parseFloat((Math.min(14 / k.avgTimeToSource, 1.0) * 100).toFixed(2)) : null,
-    getRaw:   k => `${k.avgTimeToSource}d avg`,
+    id: 4, code: "HRBP4", emoji: "🤝", color: "#8b5cf6",
+    desc: "Offer Acceptance Rate", target: "≥85%", weight: 0.20, freq: "Monthly",
+    formula: "Total Offers Accepted ÷ Total Valid Offers Sent × 100",
+    formulaPlain: "Percentage of job offers that candidates accept. Reflects compensation competitiveness, candidate fit, and recruiter prep quality.",
+    getScore: k => parseFloat((Math.min(k.offerAcceptanceRate / 85, 1.0) * 100).toFixed(2)),
+    getRaw:   k => `${k.offerAcceptanceRate}%`,
   },
   {
-    id: 5, code: "HRBP5", emoji: "🎯", color: "#ec4899",
-    desc: "Pipeline Conversion Rate", target: "≥5% hire rate", weight: 0.10, freq: "Cumulative",
-    getScore: k => {
-      const pct = k.totalApplicants > 0 ? (k.totalHires / k.totalApplicants) * 100 : null;
-      return pct !== null ? parseFloat((Math.min(pct / 5, 1.0) * 100).toFixed(2)) : null;
-    },
-    getRaw: k => k.totalApplicants > 0
-      ? `${((k.totalHires / k.totalApplicants) * 100).toFixed(2)}%`
-      : "—",
-  },
-  {
-    id: 6, code: "HRBP6", emoji: "💰", color: "#0ea5e9",
-    desc: "Cost Efficiency per Hire", target: "≤150 JOD/hire", weight: 0.10, freq: "Cumulative",
+    id: 5, code: "HRBP5", emoji: "💰", color: "#0ea5e9",
+    desc: "AI Cost per Hire", target: "≤150 JOD/hire", weight: 0.20, freq: "Cumulative",
+    formula: "[∑ OpenAI Spend (USD) × 0.71 JOD/USD] ÷ Candidates Accepted",
+    formulaPlain: "Total AI screening costs converted to JOD, divided by accepted hires. Measures the cost efficiency of AI-assisted sourcing.",
     getScore: k => k.aiCostPerHireJod > 0 ? parseFloat((Math.min(150 / k.aiCostPerHireJod, 1.0) * 100).toFixed(2)) : null,
     getRaw:   k => `${k.aiCostPerHireJod} JOD`,
   },
@@ -145,6 +145,32 @@ function ScoreGauge({ pct, color, size = 64 }: { pct: number | null; color: stri
   );
 }
 
+// ─── Formula tooltip ──────────────────────────────────────────────────────────
+function FormulaTooltip({ formula, formulaPlain }: { formula: string; formulaPlain: string }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        onClick={e => { e.stopPropagation(); setOpen(v => !v); }}
+        className="text-muted-foreground/40 hover:text-muted-foreground transition-colors p-0.5 rounded"
+        title="View formula">
+        <Info size={11} />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+          <div className="absolute left-0 top-6 z-50 w-64 rounded-xl border border-border bg-card shadow-xl p-3 space-y-2">
+            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">Formula</p>
+            <p className="font-mono text-[11px] text-foreground leading-relaxed">{formula}</p>
+            <p className="text-[10px] text-muted-foreground leading-relaxed border-t border-border pt-2">{formulaPlain}</p>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ─── KPI Card (gauge-style, matching HR/AM) ────────────────────────────────
 function KpiCard({ kpiDef, kpis }: { kpiDef: HrbpKpiDef; kpis: StrategicKpis }) {
   const pct  = kpiDef.getScore(kpis);
@@ -152,7 +178,7 @@ function KpiCard({ kpiDef, kpis }: { kpiDef: HrbpKpiDef; kpis: StrategicKpis }) 
   return (
     <div className="roblox-card p-4 flex flex-col gap-3 hover:border-primary/30 transition-all duration-200 group">
       <div className="flex items-start justify-between gap-2">
-        <div>
+        <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 mb-1">
             <span className="font-mono text-[10px] font-black px-1.5 py-0.5 rounded border"
               style={{ color: kpiDef.color, borderColor: `${kpiDef.color}44`, background: `${kpiDef.color}12` }}>
@@ -162,6 +188,7 @@ function KpiCard({ kpiDef, kpis }: { kpiDef: HrbpKpiDef; kpis: StrategicKpis }) 
               style={{ color: tier.color, background: tier.bg }}>
               {tier.label}
             </span>
+            <FormulaTooltip formula={kpiDef.formula} formulaPlain={kpiDef.formulaPlain} />
           </div>
           <p className="text-xs font-bold text-foreground leading-snug">{kpiDef.desc}</p>
           <p className="text-[10px] text-muted-foreground mt-0.5">Weight: {(kpiDef.weight * 100).toFixed(0)}%</p>
@@ -170,7 +197,7 @@ function KpiCard({ kpiDef, kpis }: { kpiDef: HrbpKpiDef; kpis: StrategicKpis }) 
           <ScoreGauge pct={pct} color={kpiDef.color} size={64} />
           <div className="absolute inset-0 flex items-center justify-center">
             <span className="text-xs font-black" style={{ color: pct !== null ? kpiDef.color : "#94a3b8" }}>
-              {pct !== null ? `${pct}%` : "N/A"}
+              {pct !== null ? `${Math.min(Math.round(pct), 100)}%` : "N/A"}
             </span>
           </div>
         </div>
@@ -961,7 +988,7 @@ export function HRBPDashboardPage() {
               Enter Data →
             </button>
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
             {HRBP_KPIS.map(kpiDef => <KpiCard key={kpiDef.id} kpiDef={kpiDef} kpis={kpis} />)}
           </div>
         </div>

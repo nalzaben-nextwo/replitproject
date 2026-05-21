@@ -1,0 +1,103 @@
+Update the HRBP dashboard to use these EXACT formulas for the 5 strategic KPIs. The Excel file format also changed — please update the parser too.
+
+=== NEW EXCEL FORMAT (ta-analytics-2026-05-21.xlsx) ===
+
+The Excel now has cleaner structure:
+- Row 0: Title "NEXTWO HRBP Dashboard Report — 2026-05-21"
+- Row 2: Section header "Strategic KPIs"
+- Row 3: Column headers "Metric | Value | Unit"
+- Rows 4-9: 6 strategic KPI rows
+- Row 12: "Performance & SLAs by Job Type" header
+- Row 13: Column headers
+- Rows 14-16: Job type rows
+- Row 20: "Team Performance" header
+- Row 21: Column headers
+- Rows 22+: Recruiter rows
+
+Update the parser in HRBPImportModal (or wherever the Excel is read) to handle BOTH the old and new format. Detect format by checking row 2 — if it says "Strategic KPIs" use new parser, otherwise use the old one.
+
+=== EXACT KPI FORMULAS ===
+
+HRBP1 — Avg Time to Source (days)
+Definition: ∑ (Date Candidate Moves to 'Client Review' − [Job Start OR Date Previous Batch Rejected]) ÷ Total Batches
+Stored value from Excel: 6 days
+Target: ≤ 5 days (lower is better)
+Score formula: score = Math.min(target / actual, 1.0) → 5/6 = 0.833 = 83%
+Status: At Risk (target not met)
+
+HRBP2 — Avg Time to Fill (days)
+Definition: ∑ (Offer Accepted Date − Job Activated Date) ÷ Total Hires
+Stored value from Excel: 11 days
+Target: ≤ 30 days (lower is better)
+Score formula: score = Math.min(target / actual, 1.0) → 30/11 = capped to 1.0 = 100%
+Status: On Target
+
+HRBP3 — CV Acceptance Rate (Avg)
+Definition: Avg over all batches of: (Candidates reaching 'Interview Scheduled') ÷ (Candidates in batch) × 100
+Stored value from Excel: 60%
+Target: ≥ 70% (higher is better)
+Score formula: score = Math.min(actual / target, 1.0) → 60/70 = 0.857 = 86%
+Status: At Risk
+
+HRBP4 — Offer Acceptance Rate (%)
+Definition: (Total Offers Accepted) ÷ (Total Valid Offers Sent) × 100
+Stored value from Excel: 95%
+Target: ≥ 85% (higher is better)
+Score formula: score = Math.min(actual / target, 1.0) → 95/85 = capped to 1.0 = 100%
+Status: On Target
+
+HRBP5 — AI Cost per Hire (JOD)
+Definition: [ ∑ (OpenAI API Spend in USD) × 0.71 JOD/USD ] ÷ (Total Candidates in 'Accepted' Stage)
+Stored value from Excel: 17.65 JOD
+Total AI Spend: 317.69 JOD
+Target: ≤ 150 JOD per hire (lower is better)
+Score formula: score = Math.min(target / actual, 1.0) → 150/17.65 = capped to 1.0 = 100%
+Status: On Target
+
+=== WEIGHTS (use these for overall HRBP score) ===
+HRBP1 Time to Source: 25%
+HRBP2 Time to Fill: 20%
+HRBP3 CV Acceptance: 15%
+HRBP4 Offer Acceptance: 20%
+HRBP5 AI Cost/Hire: 20%
+
+Overall HRBP Score = sum of (score × weight) for all 5 KPIs
+With current data: 0.833×0.25 + 1.0×0.20 + 0.857×0.15 + 1.0×0.20 + 1.0×0.20 = 0.208 + 0.20 + 0.129 + 0.20 + 0.20 = 0.937 = 94%
+
+=== DASHBOARD CARD LAYOUT ===
+
+For each KPI card display:
+- KPI code (HRBP1-5) + Title
+- Big gauge ring showing score percentage
+- "Target: ≤X days" or "Target: ≥X%" depending on metric
+- "Actual: [value] [unit]"
+- Status badge: On Target (green ≥95%), Healthy (blue ≥80%), At Risk (amber ≥60%), Critical (red <60%)
+- NEVER show "Legendary" — cap everything at 100%
+
+For card formula tooltip (hover icon):
+- Show the full mathematical definition above
+- Plain English explanation
+- Why this metric matters
+
+=== ADDITIONAL CARDS BELOW STRATEGIC KPIs ===
+
+Job Type Performance table from rows 14-16:
+| Job Type | Job Count | Avg Time to Source | SLA Target | Status |
+| Pilot Client | 8 | 2.3 days | 2 days | At Risk |
+| New Role | 20 | 5.7 days | 5 days | At Risk |
+| Replacement Role | 4 | 5.8 days | 3 days | Critical |
+
+Team Performance table from rows 22+:
+| Recruiter | SLA Hit % | Avg TTS | Exec Delays | Blocked Days | Jobs |
+| Ahmad | 67% | 2.6d | 1 | 92 | 20 |
+| Rama | 71% | 3.7d | 1 | 110 | 11 |
+
+=== ALSO: import the attached Excel for Q1 2026 ===
+After fixing the formulas, automatically import the file ta-analytics-2026-05-21.xlsx data into Q1 2026 so the dashboard is no longer empty.
+
+Expected result after import:
+- Overall HRBP Score: ~94% (Healthy)
+- All 5 KPI cards filled with values above
+- Job Type Performance table populated
+- Team Performance table populated
+- Date stamp: "as of 2026-05-21"
