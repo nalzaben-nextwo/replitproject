@@ -46,16 +46,16 @@ function scorePct(score: number | null) {
 
 function healthTier(pct: number | null): { label: string; color: string; bg: string } {
   if (pct === null) return { label: "No Data", color: "#94a3b8", bg: "#94a3b815" };
-  if (pct >= 120)  return { label: "Legendary", color: "#fcd34d", bg: "#fcd34d15" };
-  if (pct >= 90)   return { label: "On Target",  color: "#4ade80", bg: "#4ade8015" };
-  if (pct >= 70)   return { label: "At Risk",    color: "#fb923c", bg: "#fb923c15" };
-  return                  { label: "Critical",   color: "#f87171", bg: "#f8717115" };
+  if (pct >= 95)   return { label: "On Target", color: "#4ade80", bg: "#4ade8015" };
+  if (pct >= 80)   return { label: "Healthy",   color: "#60a5fa", bg: "#60a5fa15" };
+  if (pct >= 60)   return { label: "At Risk",   color: "#fb923c", bg: "#fb923c15" };
+  return                  { label: "Critical",  color: "#f87171", bg: "#f8717115" };
 }
 
 function ScoreGauge({ pct, color, size = 80 }: { pct: number | null; color: string; size?: number }) {
   const radius   = (size - 12) / 2;
   const circ     = 2 * Math.PI * radius;
-  const progress = pct !== null ? Math.min(pct, 150) / 150 : 0;
+  const progress = pct !== null ? Math.min(pct, 100) / 100 : 0;
   const dash     = progress * circ;
   return (
     <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
@@ -235,7 +235,7 @@ export function AMDashboardHome() {
               <div className="mt-3 h-3 rounded-full bg-white/5 overflow-hidden border border-white/10 max-w-sm">
                 <div className="h-full rounded-full transition-all duration-700"
                   style={{
-                    width: `${totalPct !== null ? Math.min(totalPct, 150) / 1.5 : 0}%`,
+                    width: `${totalPct !== null ? Math.min(totalPct, 100) : 0}%`,
                     background: `linear-gradient(90deg, ${overallTier.color}88, ${overallTier.color})`,
                     boxShadow: `0 0 10px ${overallTier.color}55`,
                   }} />

@@ -93,12 +93,12 @@ function calculateAmKpiScore(
       if (!entry) return null;
       const mrr = Number(entry.data["current_mrr"] ?? 0);
       if (!setup.baseline_mrr) return null;
-      return Math.min(mrr / setup.baseline_mrr, 1.5);
+      return Math.min(mrr / setup.baseline_mrr, 1.0);
     }
     case 2: { // Upselling: quarterly sum / 325 000
       if (qData.length === 0) return null;
       const total = qData.reduce((s, m) => s + Number(m.data["upsell_revenue"] ?? 0), 0);
-      return Math.min(total / 325_000, 1.5);
+      return Math.min(total / 325_000, 1.0);
     }
     case 3: { // Collection On Time
       if (qData.length === 0) return null;
@@ -125,11 +125,12 @@ function calculateAmKpiScore(
       return visitsRate ?? qbrRate;
     }
     case 6: { // Client Visits to Nextwo — cumulative
-      const upToQ       = allMonthly.filter(m => Number(m.month) <= qMonths[2]);
+      const upToQ      = allMonthly.filter(m => Number(m.month) <= qMonths[2]);
       if (upToQ.length === 0) return null;
-      const cumulative  = upToQ.reduce((s, m) => s + Number(m.data["visits_to_nextwo"] ?? 0), 0);
-      const qTarget     = quarter * 1.5; // 1.5, 3, 4.5, 6
-      return Math.min(cumulative / qTarget, 1.5);
+      const cumulative = upToQ.reduce((s, m) => s + Number(m.data["visits_to_nextwo"] ?? 0), 0);
+      if (cumulative === 0) return null; // no visits entered yet — treat as no data
+      const qTarget    = quarter * 1.5; // 1.5, 3, 4.5, 6
+      return Math.min(cumulative / qTarget, 1.0);
     }
     case 7: { // Stability & Engagement
       if (qData.length === 0) return null;
@@ -143,7 +144,7 @@ function calculateAmKpiScore(
       const upTo      = allMonthly.filter(m => Number(m.month) <= endMonth).sort((a, b) => Number(b.month) - Number(a.month));
       if (upTo.length === 0) return null;
       const cumulative = Number(upTo[0].data["payment_terms_improved"] ?? 0);
-      return Math.min(cumulative / 4, 1.5);
+      return Math.min(cumulative / 4, 1.0);
     }
     case 9: { // Audit Compliance
       const total    = qData.reduce((s, m) => s + Number(m.data["audit_findings_total"] ?? 0), 0);
@@ -213,7 +214,7 @@ async function buildAmScorecard(year: number, viewQuarter?: number) {
     let wSum = 0, wActive = 0;
     for (const k of kpiScores) {
       const score = (k as any)[`q${q}`] as number | null;
-      if (score !== null) { wSum += Math.min(score, 1.1) * k.weight; wActive += k.weight; }
+      if (score !== null) { wSum += Math.min(score, 1.0) * k.weight; wActive += k.weight; }
     }
     weightedTotals[`q${q}`] = wActive > 0 ? wSum / wActive : null;
   }

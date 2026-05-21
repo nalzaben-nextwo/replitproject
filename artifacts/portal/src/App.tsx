@@ -125,6 +125,9 @@ function Router() {
       <Route path="/hrbp-kpis">
         <Layout><ProtectedRoute component={HRBPDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["hrbp"]} /></Layout>
       </Route>
+      <Route path="/dashboard">
+        <SmartRedirect />
+      </Route>
       <Route>
         <Layout><NotFound /></Layout>
       </Route>
