@@ -50,25 +50,25 @@ const HRBP_KPIS: HrbpKpiDef[] = [
   {
     id: 1, code: "HRBP1", emoji: "⏱️", color: "#6366f1",
     desc: "Time-to-Fill Efficiency", target: "≤30 days avg", weight: 0.25, freq: "Monthly",
-    getScore: k => k.avgTimeToFill > 0 ? parseFloat((Math.min(30 / k.avgTimeToFill, 1.5) * 100).toFixed(2)) : null,
+    getScore: k => k.avgTimeToFill > 0 ? parseFloat((Math.min(30 / k.avgTimeToFill, 1.0) * 100).toFixed(2)) : null,
     getRaw:   k => `${k.avgTimeToFill}d avg`,
   },
   {
     id: 2, code: "HRBP2", emoji: "🤝", color: "#10b981",
     desc: "Offer Acceptance Rate", target: "≥85%", weight: 0.20, freq: "Monthly",
-    getScore: k => parseFloat((Math.min(k.offerAcceptanceRate / 85, 1.5) * 100).toFixed(2)),
+    getScore: k => parseFloat((Math.min(k.offerAcceptanceRate / 85, 1.0) * 100).toFixed(2)),
     getRaw:   k => `${k.offerAcceptanceRate}%`,
   },
   {
     id: 3, code: "HRBP3", emoji: "📋", color: "#f59e0b",
     desc: "CV Acceptance Rate", target: "≥70%", weight: 0.15, freq: "Monthly",
-    getScore: k => parseFloat((Math.min(k.avgCvAcceptance / 70, 1.5) * 100).toFixed(2)),
+    getScore: k => parseFloat((Math.min(k.avgCvAcceptance / 70, 1.0) * 100).toFixed(2)),
     getRaw:   k => `${k.avgCvAcceptance}%`,
   },
   {
     id: 4, code: "HRBP4", emoji: "🔍", color: "#8b5cf6",
     desc: "Time-to-Source Speed", target: "≤14 days avg", weight: 0.20, freq: "Monthly",
-    getScore: k => k.avgTimeToSource > 0 ? parseFloat((Math.min(14 / k.avgTimeToSource, 1.5) * 100).toFixed(2)) : null,
+    getScore: k => k.avgTimeToSource > 0 ? parseFloat((Math.min(14 / k.avgTimeToSource, 1.0) * 100).toFixed(2)) : null,
     getRaw:   k => `${k.avgTimeToSource}d avg`,
   },
   {
@@ -76,7 +76,7 @@ const HRBP_KPIS: HrbpKpiDef[] = [
     desc: "Pipeline Conversion Rate", target: "≥5% hire rate", weight: 0.10, freq: "Cumulative",
     getScore: k => {
       const pct = k.totalApplicants > 0 ? (k.totalHires / k.totalApplicants) * 100 : null;
-      return pct !== null ? parseFloat((Math.min(pct / 5, 1.5) * 100).toFixed(2)) : null;
+      return pct !== null ? parseFloat((Math.min(pct / 5, 1.0) * 100).toFixed(2)) : null;
     },
     getRaw: k => k.totalApplicants > 0
       ? `${((k.totalHires / k.totalApplicants) * 100).toFixed(2)}%`
@@ -85,7 +85,7 @@ const HRBP_KPIS: HrbpKpiDef[] = [
   {
     id: 6, code: "HRBP6", emoji: "💰", color: "#0ea5e9",
     desc: "Cost Efficiency per Hire", target: "≤150 JOD/hire", weight: 0.10, freq: "Cumulative",
-    getScore: k => k.aiCostPerHireJod > 0 ? parseFloat((Math.min(150 / k.aiCostPerHireJod, 1.5) * 100).toFixed(2)) : null,
+    getScore: k => k.aiCostPerHireJod > 0 ? parseFloat((Math.min(150 / k.aiCostPerHireJod, 1.0) * 100).toFixed(2)) : null,
     getRaw:   k => `${k.aiCostPerHireJod} JOD`,
   },
 ];
@@ -102,10 +102,10 @@ function computeWeightedTotal(k: StrategicKpis): number | null {
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 function healthTier(pct: number | null): { label: string; color: string; bg: string } {
   if (pct === null) return { label: "No Data", color: "#94a3b8", bg: "#94a3b815" };
-  if (pct >= 120)   return { label: "Legendary", color: "#fcd34d", bg: "#fcd34d15" };
-  if (pct >= 90)    return { label: "On Target",  color: "#4ade80", bg: "#4ade8015" };
-  if (pct >= 70)    return { label: "At Risk",    color: "#fb923c", bg: "#fb923c15" };
-  return                   { label: "Critical",   color: "#f87171", bg: "#f8717115" };
+  if (pct >= 95)    return { label: "On Target", color: "#4ade80", bg: "#4ade8015" };
+  if (pct >= 80)    return { label: "Healthy",   color: "#60a5fa", bg: "#60a5fa15" };
+  if (pct >= 60)    return { label: "At Risk",   color: "#fb923c", bg: "#fb923c15" };
+  return                   { label: "Critical",  color: "#f87171", bg: "#f8717115" };
 }
 
 function statusColor(status: string) {
@@ -132,7 +132,7 @@ function slaHitColor(pct: number) {
 function ScoreGauge({ pct, color, size = 64 }: { pct: number | null; color: string; size?: number }) {
   const radius   = (size - 12) / 2;
   const circ     = 2 * Math.PI * radius;
-  const progress = pct !== null ? Math.min(pct, 150) / 150 : 0;
+  const progress = pct !== null ? Math.min(pct, 100) / 100 : 0;
   const dash     = progress * circ;
   return (
     <svg width={size} height={size} style={{ transform: "rotate(-90deg)" }}>
