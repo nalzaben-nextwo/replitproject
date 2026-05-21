@@ -5,7 +5,7 @@ import {
   feedPostsTable, documentsTable, recognitionsTable, transactionsTable, kpiTasksTable,
   objectUploadGrantsTable,
 } from "@workspace/db";
-import { eq, or } from "drizzle-orm";
+import { eq, or, and, inArray } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import crypto from "crypto";
 import "../types";
@@ -290,6 +290,10 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
     // existing upload grants. Those grants record the old department and would
     // otherwise allow the transferred user to keep downloading or reusing files
     // that belong to their prior department.
+    //
+    // Also unassign any objectives and delete any KPI tasks that belonged to
+    // the old department, so that neither the transferred employee nor their
+    // former manager retains stale access to prior-department performance data.
     if (
       departmentId !== undefined &&
       beforeUpdate &&
@@ -298,6 +302,42 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
       await db
         .delete(objectUploadGrantsTable)
         .where(eq(objectUploadGrantsTable.userId, id));
+
+      const oldDeptId = beforeUpdate.departmentId;
+      if (oldDeptId !== null) {
+        // Unassign objectives that belong to the old department
+        await db
+          .update(objectivesTable)
+          .set({ assignedUserId: null })
+          .where(
+            and(
+              eq(objectivesTable.assignedUserId, id),
+              eq(objectivesTable.departmentId, oldDeptId)
+            )
+          );
+
+        // Delete KPI tasks assigned to the user for KPIs in the old department
+        const oldDeptKpis = await db
+          .select({ id: objectivesTable.id })
+          .from(objectivesTable)
+          .where(
+            and(
+              eq(objectivesTable.type, "KPI"),
+              eq(objectivesTable.departmentId, oldDeptId)
+            )
+          );
+        const oldKpiIds = oldDeptKpis.map((k) => k.id);
+        if (oldKpiIds.length > 0) {
+          await db
+            .delete(kpiTasksTable)
+            .where(
+              and(
+                eq(kpiTasksTable.assignedUserId, id),
+                inArray(kpiTasksTable.kpiId, oldKpiIds)
+              )
+            );
+        }
+      }
     }
 
     res.json(formatUser(updated));

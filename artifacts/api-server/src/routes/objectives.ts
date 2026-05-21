@@ -38,6 +38,9 @@ router.get("/objectives", requireAuth, async (req, res) => {
         conditions.push(isNull(objectivesTable.assignedUserId));
       } else {
         conditions.push(eq(objectivesTable.assignedUserId, currentUser.id));
+        if (currentUser.departmentId) {
+          conditions.push(eq(objectivesTable.departmentId, currentUser.departmentId));
+        }
       }
     } else if (currentUser.role === "MANAGER") {
       if (!currentUser.departmentId) {
@@ -115,7 +118,10 @@ router.get("/objectives/:id", requireAuth, async (req, res) => {
     }
 
     const currentUser = req.user!;
-    if (currentUser.role === "EMPLOYEE" && objective.assignedUserId !== currentUser.id) {
+    if (currentUser.role === "EMPLOYEE" && (
+      objective.assignedUserId !== currentUser.id ||
+      objective.departmentId !== currentUser.departmentId
+    )) {
       res.status(403).json({ message: "Insufficient permissions" });
       return;
     }
@@ -157,7 +163,10 @@ router.patch("/objectives/:id", requireAuth, async (req, res) => {
         return;
       }
 
-      if (existing.assignedUserId !== currentUser.id) {
+      if (
+        existing.assignedUserId !== currentUser.id ||
+        existing.departmentId !== currentUser.departmentId
+      ) {
         res.status(403).json({ message: "Insufficient permissions" });
         return;
       }

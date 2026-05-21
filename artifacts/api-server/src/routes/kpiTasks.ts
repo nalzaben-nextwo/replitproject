@@ -61,7 +61,19 @@ router.get("/kpi-tasks", requireAuth, async (req, res) => {
 
     let tasks: RawTask[];
     if (user.role === "EMPLOYEE") {
-      const conditions = [eq(kpiTasksTable.assignedUserId, user.id)];
+      if (!user.departmentId) return void res.json([]);
+      // Scope to KPIs that belong to the employee's current department to
+      // prevent stale access after a department transfer.
+      const currentDeptKpis = await db
+        .select({ id: objectivesTable.id })
+        .from(objectivesTable)
+        .where(and(eq(objectivesTable.type, "KPI"), eq(objectivesTable.departmentId, user.departmentId)));
+      const currentKpiIds = currentDeptKpis.map((k) => k.id);
+      if (currentKpiIds.length === 0) return void res.json([]);
+      const conditions = [
+        eq(kpiTasksTable.assignedUserId, user.id),
+        inArray(kpiTasksTable.kpiId, currentKpiIds),
+      ];
       if (kpiId) conditions.push(eq(kpiTasksTable.kpiId, kpiId));
       tasks = await db.select().from(kpiTasksTable).where(and(...conditions)) as RawTask[];
     } else if (user.role === "MANAGER") {
@@ -148,6 +160,12 @@ router.patch("/kpi-tasks/:id", requireAuth, async (req, res) => {
 
     if (user.role === "EMPLOYEE") {
       if (task.assignedUserId !== user.id) return void res.status(403).json({ message: "Not your task" });
+      // Verify the task's KPI still belongs to the employee's current department
+      // to block access after a department transfer.
+      const [taskKpi] = await db.select().from(objectivesTable).where(eq(objectivesTable.id, task.kpiId)).limit(1);
+      if (!taskKpi || taskKpi.departmentId !== user.departmentId) {
+        return void res.status(403).json({ message: "Insufficient permissions" });
+      }
       if (task.status === "approved") return void res.status(400).json({ message: "Task already approved" });
       if (typeof progressPercentage !== "number") return void res.status(400).json({ message: "progressPercentage required" });
       const pct = Math.min(100, Math.max(0, Math.round(progressPercentage)));
