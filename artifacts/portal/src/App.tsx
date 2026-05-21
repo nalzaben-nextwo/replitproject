@@ -17,6 +17,7 @@ import { DepartmentsPage } from "@/pages/departments/DepartmentsPage";
 import { ShopPage } from "@/pages/shop/ShopPage";
 import { SpinPage } from "@/pages/spin/SpinPage";
 import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
+import { HRKpiDashboardPage } from "@/pages/hr-kpis/HRKpiDashboardPage";
 import { PoliciesPage } from "@/pages/policies/PoliciesPage";
 import { MyHRKpisPage, MyAMKpisPage } from "@/pages/my-kpis/MyPersonalKpisPage";
 import { AMDashboardHome } from "@/pages/am-kpis/AMDashboardHome";
@@ -90,7 +91,10 @@ function Router() {
         <SmartRedirect />
       </Route>
       <Route path="/hr-kpis">
-        <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
+        <Layout><ProtectedRoute component={HRKpiDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
+      </Route>
+      <Route path="/hr-kpis/data">
+        <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
       </Route>
       <Route path="/my-kpis">
         <Layout><ProtectedRoute component={MyHRKpisPage} allowedDeptKeywords={["hr", "human"]} /></Layout>
