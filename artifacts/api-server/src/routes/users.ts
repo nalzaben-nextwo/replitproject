@@ -225,6 +225,10 @@ router.patch("/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), a
         res.status(403).json({ message: "Insufficient permissions" });
         return;
       }
+      if (targetUser.role === "MANAGER" || targetUser.role === "SUPER_ADMIN") {
+        res.status(403).json({ message: "Managers cannot edit other managers or administrators" });
+        return;
+      }
       if (role) { res.status(403).json({ message: "Managers cannot change user roles" }); return; }
       if (departmentId !== undefined) { res.status(403).json({ message: "Managers cannot change department assignments" }); return; }
       if (password) { res.status(403).json({ message: "Managers cannot change passwords" }); return; }

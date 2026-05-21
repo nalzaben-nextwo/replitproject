@@ -122,6 +122,9 @@ router.patch("/hr/users/:id", requireAuth, requireRole("SUPER_ADMIN", "MANAGER")
       if (target.departmentId !== callerDeptId) {
         return void res.status(403).json({ message: "Access denied: user belongs to a different department" });
       }
+      if (target.role === "MANAGER" || target.role === "SUPER_ADMIN") {
+        return void res.status(403).json({ message: "Managers cannot edit other managers or administrators" });
+      }
     }
 
     const updates: Record<string, unknown> = {};
