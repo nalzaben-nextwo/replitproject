@@ -32,7 +32,7 @@ async function resolveHrbpDeptId(): Promise<number | null> {
 
 async function requireHrbpAccess(req: Request, res: Response, next: NextFunction) {
   if (!req.user) return void res.status(401).json({ error: "Unauthorized" });
-  if (req.user.role === "SUPER_ADMIN" || req.user.role === "MANAGER") return next();
+  if (req.user.role === "SUPER_ADMIN") return next();
   try {
     const deptId = await resolveHrbpDeptId();
     if (deptId === null || req.user.departmentId !== deptId) {
