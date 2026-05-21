@@ -32,7 +32,7 @@ async function resolveAmDeptId(): Promise<number | null> {
     WHERE LOWER(name) IN ('account management','am','account mgmt')
     LIMIT 1
   `);
-  const row = (fallback as { rows?: Array<{ id: number }> }).rows?.[0];
+  const row = (fallback as unknown as { rows?: Array<{ id: number }> }).rows?.[0];
   return row?.id ?? null;
 }
 

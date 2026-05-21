@@ -34,7 +34,7 @@ function SmartRedirect() {
     if (!user) { setLocation("/login"); return; }
     const deptName = ((user as unknown as { departmentName?: string | null }).departmentName ?? "").toLowerCase();
     const words = deptName.split(/[^a-z0-9]+/);
-    if (user.role === "SUPER_ADMIN" || user.role === "MANAGER") {
+    if (user.role === "SUPER_ADMIN") {
       setLocation("/hr-kpis");
     } else if (words.includes("hrbp")) {
       setLocation("/hrbp-kpis");
@@ -66,7 +66,6 @@ function ProtectedRoute({
   const hasDeptAccess =
     !allowedDeptKeywords ||
     isSuperAdmin ||
-    isManager ||
     allowedDeptKeywords.some((kw) => deptName.split(/[^a-z0-9]+/).includes(kw));
 
   useEffect(() => {

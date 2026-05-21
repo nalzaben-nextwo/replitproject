@@ -26,7 +26,7 @@ async function resolveHrbpDeptId(): Promise<number | null> {
   const fallback = await db.execute(sql`
     SELECT id FROM departments WHERE LOWER(name) LIKE '%hrbp%' LIMIT 1
   `);
-  const row = (fallback as { rows?: Array<{ id: number }> }).rows?.[0];
+  const row = (fallback as unknown as { rows?: Array<{ id: number }> }).rows?.[0];
   return row?.id ?? null;
 }
 
