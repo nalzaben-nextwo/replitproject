@@ -307,15 +307,27 @@ function PolicyViewer({ policy, highlightClause }: { policy: Policy; highlightCl
         )}
 
         {/* Roles */}
-        {tab === "roles" && (
-          <div>
-            {policy.roles_responsibilities ? (
-              <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">{policy.roles_responsibilities}</p>
-            ) : (
-              <p className="text-sm text-muted-foreground text-center py-8">No roles & responsibilities defined.</p>
-            )}
-          </div>
-        )}
+        {tab === "roles" && (() => {
+          const raw = policy.roles_responsibilities;
+          if (!raw) return <p className="text-sm text-muted-foreground text-center py-8">No roles & responsibilities defined.</p>;
+          // Try to parse as a JSON array of {role, responsibilities}
+          let roleList: Array<{ role: string; responsibilities: string }> | null = null;
+          if (raw.trimStart().startsWith("[")) {
+            try { roleList = JSON.parse(raw); } catch { /* fallback to text */ }
+          }
+          return roleList && roleList.length > 0 ? (
+            <div className="space-y-2">
+              {roleList.map((r, i) => (
+                <div key={i} className="flex gap-4 bg-white/[0.02] rounded-xl p-3">
+                  <span className="font-black text-xs text-foreground w-40 flex-shrink-0 pt-0.5">{r.role}</span>
+                  <span className="text-xs text-muted-foreground leading-relaxed whitespace-pre-wrap">{r.responsibilities}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">{raw}</p>
+          );
+        })()}
 
         {/* Compliance */}
         {tab === "compliance" && (

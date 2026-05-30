@@ -537,9 +537,14 @@ function inspectZipBomb(
   return null; // archive passed all checks
 }
 
-// ─── Parsed policy shape returned by AI import ────────────────────────────────
+// ─── Parsed policy shape returned by document import ─────────────────────────
 interface ParsedPolicy {
   title?: string;
+  doc_id?: string;
+  version?: string;
+  effective_date?: string;
+  owner?: string;
+  review_date?: string;
   purpose?: string;
   scope?: string;
   definitions?: Array<{ term: string; definition: string }>;
@@ -552,30 +557,377 @@ interface ParsedPolicy {
   tags?: string[];
 }
 
+// ─── HTML utilities ────────────────────────────────────────────────────────────
+
+function htmlDecode(s: string): string {
+  return s
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+    .replace(/&nbsp;/g, " ").replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'").replace(/&#x27;/g, "'").replace(/&#x2F;/g, "/");
+}
+
+function stripHtml(html: string): string {
+  return htmlDecode(
+    html
+      .replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n")
+      .replace(/<\/div>/gi, "\n").replace(/<\/li>/gi, "\n")
+      .replace(/<\/tr>/gi, "\n").replace(/<[^>]+>/g, "")
+  ).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function parseTables(html: string): string[][][] {
+  const tables: string[][][] = [];
+  const tableRe = /<table[^>]*>([\s\S]*?)<\/table>/gi;
+  let tm: RegExpExecArray | null;
+  while ((tm = tableRe.exec(html)) !== null) {
+    const rows: string[][] = [];
+    const rowRe = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
+    let rm: RegExpExecArray | null;
+    while ((rm = rowRe.exec(tm[1])) !== null) {
+      const cells: string[] = [];
+      const cellRe = /<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi;
+      let cm: RegExpExecArray | null;
+      while ((cm = cellRe.exec(rm[1])) !== null) {
+        cells.push(stripHtml(cm[1]).replace(/\s+/g, " ").trim());
+      }
+      if (cells.some(c => c.trim())) rows.push(cells);
+    }
+    if (rows.length > 0) tables.push(rows);
+  }
+  return tables;
+}
+
+// ─── Section detection ─────────────────────────────────────────────────────────
+
+type PolicyField =
+  | "purpose" | "scope" | "definitions" | "policy_statement"
+  | "procedures" | "roles_responsibilities" | "compliance_exceptions"
+  | "references" | "revision_history" | "unknown";
+
+const FIELD_MATCHERS: Array<{ field: PolicyField; re: RegExp }> = [
+  { field: "purpose",                re: /\b(purpose|objective|aim|goal|overview)\b/i },
+  { field: "scope",                  re: /\b(scope|applicability|applies?\s*(to)?)\b/i },
+  { field: "definitions",            re: /\b(definitions?|terminology|abbreviations?|glossary)\b/i },
+  { field: "procedures",             re: /\b(procedures?|processes?|workflow|steps?|how\s*(to)?)\b/i },
+  // Note: trailing \b is omitted on partial stems (responsibilit-, penalt-) because the
+  // full word contains more characters; \b would fail on "responsibilities" / "penalties".
+  { field: "roles_responsibilities", re: /\b(roles?\s*(and|&)?\s*responsibilit|governance|organization|raci|stakeholder)/i },
+  { field: "compliance_exceptions",  re: /\b(compliance|kpis?|exceptions?|enforcement|audit|penalt|violation)\b/i },
+  { field: "references",             re: /\b(references?|related\s*doc|see\s*also|appendix)\b/i },
+  { field: "revision_history",       re: /\b(revision\s*history|change\s*log|version\s*history|document\s*history)/i },
+  { field: "policy_statement",       re: /\b(policy(\s*statement)?|rules|principles)\b/i },
+];
+
+function normalizeHeading(h: string): string {
+  return h
+    .replace(/^(\d+\.)+\d*\.?\s*/g, "")
+    .replace(/^section\s+\d+\s*[:\-]?\s*/i, "")
+    .trim();
+}
+
+function detectField(heading: string): PolicyField {
+  const norm = normalizeHeading(heading);
+  for (const { field, re } of FIELD_MATCHERS) {
+    if (re.test(norm)) return field;
+  }
+  return "unknown";
+}
+
+// ─── Document structure splitting ─────────────────────────────────────────────
+
+interface DocSegment {
+  heading: string;
+  level: number;
+  field: PolicyField;
+  htmlContent: string;
+}
+
+function splitByHeadings(html: string): { preamble: string; segments: DocSegment[] } {
+  const headingRe = /<(h[1-6])([^>]*)>([\s\S]*?)<\/\1>/gi;
+  const segments: DocSegment[] = [];
+  let preamble = "";
+  let lastIndex = 0;
+  let pending: { heading: string; level: number; field: PolicyField; startIndex: number } | null = null;
+
+  let m: RegExpExecArray | null;
+  while ((m = headingRe.exec(html)) !== null) {
+    const between = html.slice(lastIndex, m.index);
+    if (pending) {
+      segments.push({ ...pending, htmlContent: between });
+    } else {
+      preamble = between;
+    }
+    const level = parseInt(m[1][1], 10);
+    const headingText = stripHtml(m[3]).trim();
+    const field = detectField(headingText);
+    pending = { heading: headingText, level, field, startIndex: m.index + m[0].length };
+    lastIndex = pending.startIndex;
+  }
+  if (pending) segments.push({ ...pending, htmlContent: html.slice(lastIndex) });
+  else preamble = html;
+
+  return { preamble, segments };
+}
+
 /**
- * Use OpenAI to map raw document text to the policy template fields.
- * Falls back to putting everything in policy_statement if the call fails or
- * returns unparseable JSON.
+ * Level-based field inheritance: a subsection (h2, h3) that doesn't
+ * match any section pattern inherits the parent heading's field.
+ * E.g. "5.1 Travel Arrangements" under "5. Procedures" → field: procedures
  */
+function resolveFields(segments: DocSegment[]): DocSegment[] {
+  const fieldByLevel: Record<number, PolicyField> = {};
+  return segments.map(seg => {
+    if (seg.field !== "unknown") {
+      fieldByLevel[seg.level] = seg.field;
+      return seg;
+    }
+    for (let l = seg.level - 1; l >= 1; l--) {
+      if (fieldByLevel[l] && fieldByLevel[l] !== "unknown") {
+        return { ...seg, field: fieldByLevel[l] };
+      }
+    }
+    return seg;
+  });
+}
+
+// ─── Metadata extraction from header tables ────────────────────────────────────
+
+type MetaMap = Pick<ParsedPolicy, "doc_id" | "version" | "effective_date" | "owner" | "review_date">;
+
+const META_KEY_MAP: Array<{ keywords: string[]; field: keyof MetaMap }> = [
+  { keywords: ["document id", "doc id", "policy no", "policy number", "document no", "reference no"], field: "doc_id" },
+  { keywords: ["version", "revision no", "issue no"], field: "version" },
+  { keywords: ["effective date", "issued date", "issue date", "date issued", "created date"], field: "effective_date" },
+  { keywords: ["document owner", "policy owner", "owner", "prepared by", "author", "responsible"], field: "owner" },
+  { keywords: ["review date", "next review", "review cycle", "expiry date"], field: "review_date" },
+];
+
+function extractMetadata(tables: string[][][]): MetaMap {
+  const meta: Partial<MetaMap> = {};
+  for (const table of tables.slice(0, 3)) {
+    for (const row of table) {
+      if (row.length < 2) continue;
+      const key = row[0].toLowerCase().trim();
+      const val = row[1].trim();
+      if (!val) continue;
+      for (const { keywords, field } of META_KEY_MAP) {
+        if (!meta[field] && keywords.some(kw => key.includes(kw))) {
+          meta[field] = val;
+        }
+      }
+    }
+  }
+  return meta as MetaMap;
+}
+
+// ─── Per-field structured parsers ─────────────────────────────────────────────
+
+function parseDefinitions(segs: DocSegment[]): Array<{ term: string; definition: string }> | undefined {
+  const list: Array<{ term: string; definition: string }> = [];
+  for (const seg of segs) {
+    const tables = parseTables(seg.htmlContent);
+    if (tables.length > 0) {
+      for (const table of tables) {
+        const startRow = /term|definition|abbreviation/i.test(table[0]?.[0] ?? "") ? 1 : 0;
+        for (const row of table.slice(startRow)) {
+          if (row.length >= 2 && row[0].trim()) {
+            list.push({ term: row[0].trim(), definition: row.slice(1).join(" ").trim() });
+          }
+        }
+      }
+    } else {
+      for (const line of stripHtml(seg.htmlContent).split("\n")) {
+        const t = line.trim().replace(/^[-•·*]\s*/, "");
+        const mm = t.match(/^(.{1,60}?)\s*[:\u2014\u2013\-]\s+(.+)/);
+        if (mm) list.push({ term: mm[1].trim(), definition: mm[2].trim() });
+      }
+    }
+  }
+  return list.length > 0 ? list : undefined;
+}
+
+function parseProcedures(segs: DocSegment[]): Array<{ step: string; description?: string }> | undefined {
+  const steps: Array<{ step: string; description?: string }> = [];
+  for (const seg of segs) {
+    const tables = parseTables(seg.htmlContent);
+    const bodyText = stripHtml(seg.htmlContent).trim();
+
+    if (tables.length > 0) {
+      for (const table of tables) {
+        const header = table[0] ?? [];
+        const isHeader = header.some(h => /step|no\.?|#|action|description|owner|task|activity/i.test(h));
+        const dataRows = isHeader ? table.slice(1) : table;
+        const actionIdx = header.findIndex(h => /action|description|task|activity|procedure/i.test(h));
+        const ownerIdx  = header.findIndex(h => /owner|responsible|who\b|by\b/i.test(h));
+        const numIdx    = header.findIndex(h => /^(step|no\.?|#)$/i.test(h.trim()));
+        for (const row of dataRows) {
+          if (!row.some(c => c.trim())) continue;
+          const num    = numIdx >= 0 ? row[numIdx].trim() : "";
+          const action = (actionIdx >= 0 ? row[actionIdx] : row[0])?.trim() ?? "";
+          const owner  = ownerIdx >= 0 ? row[ownerIdx].trim() : "";
+          if (!action) continue;
+          const label  = num ? `${num}. ${action}` : action;
+          steps.push({ step: label, description: owner ? `Owner: ${owner}` : undefined });
+        }
+      }
+    }
+
+    // Always preserve each subsection heading + text to capture numbered lists
+    if (bodyText) {
+      steps.push({ step: seg.heading, description: bodyText });
+    }
+  }
+  return steps.length > 0 ? steps : undefined;
+}
+
+function parseRoles(segs: DocSegment[]): string | undefined {
+  const list: Array<{ role: string; responsibilities: string }> = [];
+  const textParts: string[] = [];
+  for (const seg of segs) {
+    const tables = parseTables(seg.htmlContent);
+    const text = stripHtml(seg.htmlContent).trim();
+    if (text) textParts.push((seg.heading ? seg.heading + "\n" : "") + text);
+    for (const table of tables) {
+      const header = table[0] ?? [];
+      const isHeader = header.some(h => /role|position|title|responsibilit/i.test(h));
+      const dataRows = isHeader ? table.slice(1) : table;
+      const roleIdx = Math.max(0, header.findIndex(h => /role|position|title|function|who/i.test(h)));
+      const respIdx = header.findIndex(h => /responsibilit|duties|task|description/i.test(h));
+      for (const row of dataRows) {
+        if (!row.some(c => c.trim())) continue;
+        const role = (row[roleIdx] ?? "").trim();
+        const resp = (respIdx >= 0 ? row[respIdx] : row.slice(1).join(" "))?.trim() ?? "";
+        if (role) list.push({ role, responsibilities: resp });
+      }
+    }
+  }
+  if (list.length > 0) return JSON.stringify(list);
+  return textParts.join("\n\n").trim() || undefined;
+}
+
+function parseRevisionHistory(segs: DocSegment[]): Array<{ version: string; date: string; author: string; changes: string }> | undefined {
+  const history: Array<{ version: string; date: string; author: string; changes: string }> = [];
+  for (const seg of segs) {
+    for (const table of parseTables(seg.htmlContent)) {
+      const header = table[0] ?? [];
+      const isHeader = header.some(h => /version|date|author|change/i.test(h));
+      const dataRows = isHeader ? table.slice(1) : table;
+      const vIdx = Math.max(0, header.findIndex(h => /version|ver\b|rev\b/i.test(h)));
+      const dIdx = header.findIndex(h => /date/i.test(h));
+      const aIdx = header.findIndex(h => /author|by\b|owner|prepared|approver/i.test(h));
+      const cIdx = header.findIndex(h => /change|description|reason|notes?|summary/i.test(h));
+      for (const row of dataRows) {
+        if (!row.some(c => c.trim())) continue;
+        history.push({
+          version: (row[vIdx] ?? "").trim() || "—",
+          date:    (dIdx >= 0 ? row[dIdx] : row[Math.min(1, row.length - 1)])?.trim() ?? "—",
+          author:  aIdx >= 0 ? (row[aIdx]?.trim() ?? "—") : "—",
+          changes: cIdx >= 0 ? (row[cIdx]?.trim() ?? "—") : (row.slice(isHeader ? 2 : 1).join(" ").trim() || "—"),
+        });
+      }
+    }
+  }
+  return history.length > 0 ? history : undefined;
+}
+
+function parseReferences(segs: DocSegment[]): Array<{ title: string; url?: string }> | undefined {
+  const refs: Array<{ title: string; url?: string }> = [];
+  for (const seg of segs) {
+    for (const line of stripHtml(seg.htmlContent).split("\n")) {
+      const t = line.trim().replace(/^[-•*·]\s*/, "").replace(/^\d+[\.\)]\s*/, "");
+      if (t.length > 3 && !/^(references?|related|see also)/i.test(t)) {
+        refs.push({ title: t });
+      }
+    }
+  }
+  return refs.length > 0 ? refs : undefined;
+}
+
+// ─── Main deterministic DOCX parser ───────────────────────────────────────────
+
+function parseDocxHtml(html: string, filename: string): ParsedPolicy {
+  const result: ParsedPolicy = {};
+  result.title = filename.replace(/\.[^.]+$/, "").replace(/[_\-]+/g, " ").trim();
+
+  const { preamble, segments: raw } = splitByHeadings(html);
+  const segments = resolveFields(raw);
+
+  // Metadata from preamble tables (first tables are usually the header block)
+  const preambleTables = parseTables(preamble);
+  Object.assign(result, extractMetadata(preambleTables));
+
+  const byField = new Map<PolicyField, DocSegment[]>();
+  for (const seg of segments) {
+    if (!byField.has(seg.field)) byField.set(seg.field, []);
+    byField.get(seg.field)!.push(seg);
+  }
+
+  const textOf = (segs: DocSegment[]) =>
+    segs.map(s => [s.heading, stripHtml(s.htmlContent).trim()].filter(Boolean).join("\n"))
+      .join("\n\n").trim();
+
+  const purposeSegs = byField.get("purpose") ?? [];
+  if (purposeSegs.length) result.purpose = textOf(purposeSegs);
+
+  const scopeSegs = byField.get("scope") ?? [];
+  if (scopeSegs.length) result.scope = textOf(scopeSegs);
+
+  const defSegs = byField.get("definitions") ?? [];
+  if (defSegs.length) result.definitions = parseDefinitions(defSegs);
+
+  // Policy statement — includes any sections not matched to a specific field
+  const stmtSegs = [...(byField.get("policy_statement") ?? []), ...(byField.get("unknown") ?? [])];
+  if (stmtSegs.length) result.policy_statement = textOf(stmtSegs);
+  else if (segments.length === 0) result.policy_statement = stripHtml(preamble).trim();
+
+  const procSegs = byField.get("procedures") ?? [];
+  if (procSegs.length) result.procedures = parseProcedures(procSegs);
+
+  const rolesSegs = byField.get("roles_responsibilities") ?? [];
+  if (rolesSegs.length) result.roles_responsibilities = parseRoles(rolesSegs);
+
+  const compSegs = byField.get("compliance_exceptions") ?? [];
+  if (compSegs.length) result.compliance_exceptions = textOf(compSegs);
+
+  const refSegs = byField.get("references") ?? [];
+  if (refSegs.length) result.references = parseReferences(refSegs);
+
+  const histSegs = byField.get("revision_history") ?? [];
+  if (histSegs.length) result.revision_history = parseRevisionHistory(histSegs);
+
+  return result;
+}
+
+// ─── AI parser (PDF / plain text) ────────────────────────────────────────────
+// Context bumped to 30 000 chars; prompt is much more explicit about routing
+// sections correctly instead of dumping everything into policy_statement.
+
 async function parseWithAI(text: string, filename: string): Promise<ParsedPolicy> {
-  const truncated = text.slice(0, 14000);
+  const truncated = text.slice(0, 30000);
   const systemPrompt = `You are a document analysis assistant for a company policy management system.
 Extract information from the provided document and map it to the following policy template fields.
 Return ONLY a valid JSON object — no markdown, no explanation, no code fences.
 
-Required JSON shape (omit any key that has no relevant content in the document):
+CRITICAL RULES:
+- "procedures" MUST capture ALL step-by-step content, including every numbered subsection (5.1, 5.2, 5.3 …). Each subsection becomes one array item: "step" = section heading, "description" = full verbatim text of that subsection.
+- "roles_responsibilities" MUST list EVERY named role with their FULL specific duties, not a 2-sentence summary.
+- "revision_history" MUST be extracted from any version/change-history table.
+- "references" MUST include all listed reference documents and related policies.
+- Do NOT dump unrelated content into "policy_statement". Route each section to its correct field.
+
+Required JSON shape (omit any key that has no relevant content):
 {
-  "title": "string — the policy title (derive from filename if not stated)",
-  "purpose": "string — why this policy exists",
-  "scope": "string — who and what it applies to",
+  "title": "string",
+  "purpose": "string",
+  "scope": "string",
   "definitions": [{"term": "string", "definition": "string"}],
-  "policy_statement": "string — main policy content; PRESERVE any numbered clause structure (e.g. 1., 1.1, 4.2.3) exactly as in the source",
-  "procedures": [{"step": "string — step title or summary", "description": "string — detail (optional)"}],
-  "roles_responsibilities": "string — who is responsible for what",
-  "compliance_exceptions": "string — non-compliance consequences and exception handling",
+  "policy_statement": "string — ONLY the core policy rules/principles, with numbered clauses preserved",
+  "procedures": [{"step": "string — subsection heading or step number", "description": "string — full verbatim content"}],
+  "roles_responsibilities": "string — full text of ALL roles and their specific responsibilities",
+  "compliance_exceptions": "string — compliance, KPIs, enforcement, exception-handling content",
   "references": [{"title": "string", "url": "string (optional)"}],
   "revision_history": [{"version": "string", "date": "string", "author": "string", "changes": "string"}],
-  "tags": ["string — short topic tag, 1-3 words each, 3-7 total"]
+  "tags": ["string — 3-7 short topic tags, 1-3 words each"]
 }`;
 
   try {
@@ -588,37 +940,46 @@ Required JSON shape (omit any key that has no relevant content in the document):
         { role: "user",   content: `Filename: ${filename}\n\n---\n\n${truncated}` },
       ],
     });
-
     const raw = completion.choices[0]?.message?.content ?? "{}";
     const parsed = JSON.parse(raw) as ParsedPolicy;
-    // Guarantee title falls back to filename stem
     if (!parsed.title) parsed.title = filename.replace(/\.[^.]+$/, "");
     return parsed;
   } catch (err) {
     console.error("AI import parse error:", err);
-    // Graceful fallback: put everything into policy_statement
-    return {
-      title: filename.replace(/\.[^.]+$/, ""),
-      policy_statement: text.trim(),
-    };
+    return { title: filename.replace(/\.[^.]+$/, ""), policy_statement: text.trim() };
   }
 }
 
-// ─── POST /policies/import — extract + AI-parse uploaded file ──────────────────
+// ─── POST /policies/import — extract + parse uploaded file ────────────────────
 router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN"), upload.single("file"), async (req, res) => {
   try {
     const file = req.file;
     if (!file) return void res.status(400).json({ message: "No file uploaded" });
 
-    const ext = (file.originalname.split(".").pop() ?? "").toLowerCase();
+    const ext  = (file.originalname.split(".").pop() ?? "").toLowerCase();
     const mime = file.mimetype.toLowerCase();
+
+    // ── DOCX: deterministic HTML-based parser ─────────────────────────────
+    if (ext === "docx" || mime.includes("wordprocessingml") || mime.includes("word")) {
+      const zipErr = inspectZipBomb(file.buffer);
+      if (zipErr) return void res.status(422).json({ message: `File rejected: ${zipErr}` });
+
+      const mammoth = (await import("mammoth")).default;
+      const { value: html } = await mammoth.convertToHtml({ buffer: file.buffer });
+      if (!html.trim()) return void res.status(422).json({ message: "No readable content found in the file." });
+      if (html.length > 2_000_000) return void res.status(422).json({ message: "File content is too large to process." });
+
+      const parsed = parseDocxHtml(html, file.originalname);
+      return void res.json({ filename: file.originalname, parsed });
+    }
+
+    // ── Everything else: extract text then use AI ─────────────────────────
     let text = "";
 
     if (ext === "txt" || mime === "text/plain") {
       text = file.buffer.toString("utf-8");
 
     } else if (ext === "xlsx" || mime.includes("spreadsheet") || mime.includes("excel")) {
-      // Pre-parse ZIP inspection — reject archive bombs before any decompression
       const zipErr = inspectZipBomb(file.buffer);
       if (zipErr) return void res.status(422).json({ message: `File rejected: ${zipErr}` });
 
@@ -628,13 +989,8 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
       // @ts-expect-error exceljs Buffer type predates Node generic Buffer
       await wb.xlsx.load(file.buffer);
       const lines: string[] = [];
-      // Cap sheets and rows as a secondary defence layer
-      const MAX_SHEETS = 10;
-      const MAX_ROWS_PER_SHEET = 2000;
-      const MAX_EXTRACTED_CHARS = 500_000;
-      let sheetCount = 0;
-      let totalChars = 0;
-      let bombed = false;
+      const MAX_SHEETS = 10, MAX_ROWS_PER_SHEET = 2000, MAX_EXTRACTED_CHARS = 500_000;
+      let sheetCount = 0, totalChars = 0, bombed = false;
       wb.eachSheet((ws) => {
         if (bombed || sheetCount >= MAX_SHEETS) return;
         sheetCount++;
@@ -657,49 +1013,26 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
           lines.push(chunk);
         }
       });
-      if (bombed) {
-        return void res.status(422).json({ message: "File content is too large to process. Please upload a smaller file." });
-      }
+      if (bombed) return void res.status(422).json({ message: "File content is too large to process." });
       text = lines.join("\n\n");
 
     } else if (ext === "xls") {
-      return void res.status(400).json({ message: "Legacy .xls format is not supported. Please save your file as .xlsx and try again." });
-
-    } else if (ext === "docx" || mime.includes("wordprocessingml") || mime.includes("word")) {
-      // Pre-parse ZIP inspection — reject archive bombs before any decompression
-      const zipErr = inspectZipBomb(file.buffer);
-      if (zipErr) return void res.status(422).json({ message: `File rejected: ${zipErr}` });
-
-      const mammoth = (await import("mammoth")).default;
-      const result = await mammoth.extractRawText({ buffer: file.buffer });
-      // Secondary cap on extracted text size
-      const MAX_DOCX_CHARS = 500_000;
-      if (result.value.length > MAX_DOCX_CHARS) {
-        return void res.status(422).json({ message: "File content is too large to process. Please upload a smaller file." });
-      }
-      text = result.value;
+      return void res.status(400).json({ message: "Legacy .xls format is not supported. Please save as .xlsx." });
 
     } else if (ext === "pdf" || mime === "application/pdf") {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const pdfMod = await import("pdf-parse") as any;
       const pdfParse = pdfMod.default ?? pdfMod;
       const data = await pdfParse(file.buffer, { max: 100 });
-      // Cap extracted text to prevent large PDF abuse
-      const MAX_PDF_CHARS = 500_000;
-      if (data.text.length > MAX_PDF_CHARS) {
-        return void res.status(422).json({ message: "File content is too large to process. Please upload a smaller file." });
-      }
+      if (data.text.length > 500_000) return void res.status(422).json({ message: "File content is too large to process." });
       text = data.text;
 
     } else {
       return void res.status(400).json({ message: `Unsupported file type: .${ext}` });
     }
 
-    if (!text.trim()) {
-      return void res.status(422).json({ message: "No readable text found in the file." });
-    }
+    if (!text.trim()) return void res.status(422).json({ message: "No readable text found in the file." });
 
-    // AI-powered mapping to template fields
     const parsed = await parseWithAI(text.trim(), file.originalname);
     res.json({ filename: file.originalname, parsed });
   } catch (err) {

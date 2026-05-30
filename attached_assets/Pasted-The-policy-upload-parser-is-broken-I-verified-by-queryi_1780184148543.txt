@@ -1,0 +1,118 @@
+The policy upload parser is broken. I verified by querying /api/policies/23 (Business Travel Policy) and inspecting the database. Of 17 uploaded policies:
+- policy_statement: 7,385 chars (95% of content dumped here — including procedures, roles, compliance)
+- procedures: empty array []
+- roles_responsibilities: 309 chars (only 2 sentences)
+- compliance_exceptions: 186 chars (generic placeholder)
+- references: empty array []
+- revision_history: empty (tables are being ignored)
+
+The parser is not splitting the document at section headers. It needs to detect heading markers and route content to the correct field.
+
+=== FIX THE PARSER (likely in routes/policies.ts or a parsePolicy helper) ===
+
+REQUIRED BEHAVIOR:
+When a .docx or .pdf is uploaded, the parser must:
+
+1. EXTRACT METADATA from the document header table (first table or top section):
+   - Document ID (e.g. POL-AM-001, HR-SOP 4/Nextwo/2026) → field: doc_id
+   - Version (e.g. 1.0) → field: version
+   - Effective Date → field: effective_date
+   - Document Owner / Owner → field: owner
+   - Classification → field: classification
+   - Review Cycle / Review Date → field: review_date
+   - Related Policy → store as cross-reference
+
+2. SPLIT DOCUMENT BY HEADING SECTIONS using these regex patterns (case-insensitive, allow numbering like "1.", "1.1", "Section 1:", "5.1"):
+   
+   PURPOSE / OBJECTIVE  → field: purpose
+   Pattern: /^(purpose|objective|aim|goal)/i
+   
+   SCOPE / APPLICABILITY → field: scope
+   Pattern: /^(scope|applicability|applies?\s*to)/i
+   
+   DEFINITIONS / TERMINOLOGY / ABBREVIATIONS → field: definitions (JSON array of {term, definition})
+   Pattern: /^(definitions?|terminology|abbreviations|glossary)/i
+   Parse any table inside this section as term→definition pairs
+   
+   POLICY / POLICY STATEMENT / RULES → field: policy_statement
+   Pattern: /^(policy|policy\s*statement|rules|principles)/i
+   STOP at next heading match
+   
+   PROCEDURES / PROCESS / WORKFLOW / STEPS → field: procedures (JSON array of {step, action, owner, timeline, frequency} OR plain text)
+   Pattern: /^(procedures?|process(es)?|workflow|step(-by-)?step|how\s*to)/i
+   Parse any tables inside as numbered step entries
+   This is the MOST IMPORTANT fix — procedures must capture content like "Step 1: Handoff Meeting...", section "6.2 Procedure: The Handoff Checklist", and any numbered/bulleted list under a Procedure heading
+   
+   ROLES & RESPONSIBILITIES / GOVERNANCE / ORGANIZATION → field: roles_responsibilities (JSON array of {role, responsibilities})
+   Pattern: /^(roles?\s*(and|&)?\s*responsibilit|governance|organization|hierarchy|stakeholder|raci)/i
+   Parse any table inside as role→responsibilities pairs
+   
+   COMPLIANCE / KPIs / EXCEPTIONS / ENFORCEMENT → field: compliance_exceptions
+   Pattern: /^(compliance|kpis?|exceptions?|enforcement|audit|penalties|violations)/i
+   
+   REFERENCES / RELATED DOCUMENTS / SEE ALSO → field: references (JSON array of strings)
+   Pattern: /^(references?|related\s*documents?|see\s*also|appendix)/i
+   
+   REVISION HISTORY / CHANGE LOG / VERSION HISTORY → field: revision_history (JSON array of {version, date, description})
+   Pattern: /^(revision\s*history|change\s*log|version\s*history|document\s*history)/i
+   Parse the table that follows
+   
+3. PARSE TABLES PROPERLY:
+   - If a table is INSIDE a section, store it as structured array (not flatten to text)
+   - Roles table: [{role: "KAM", responsibilities: "..."}]
+   - Procedures table: [{step: 1, action: "...", owner: "...", frequency: "..."}]
+   - Revision history table: [{version: "1.0", date: "28/02/2026", description: "..."}]
+   - Definitions table: [{term: "KAM", definition: "Key Account Manager..."}]
+
+4. NUMBERED SUBSECTIONS (1.1, 1.2, 5.1, 5.2, 7.2.1) should be PRESERVED as nested structure under their parent section, not dumped into one giant string.
+
+5. AFTER PARSING, the policy detail view should display:
+   - Overview tab: purpose, scope, definitions table
+   - Policy tab: policy_statement with subsections intact
+   - Procedures tab: step-by-step list with owner/frequency columns (NOT "No procedures defined")
+   - Roles tab: role→responsibilities table
+   - Compliance tab: compliance + KPIs table if present
+   - References tab: clickable list of related docs
+   - History tab: revision history table
+
+=== BACKFILL EXISTING POLICIES ===
+
+After fixing the parser, please re-parse ALL 17 existing policies in the database. You can:
+- Either re-trigger the parser on each stored DOCX/PDF if you kept the original files
+- OR ask me to re-upload all 17 files (I'll do it)
+
+Specifically these uploaded files need their procedures + roles + references + revision history populated:
+1. Business_Travel_Policy__.docx
+2. 5-_Nextwo_Business_Travel_.docx  
+3. Nextwo_Business_Etiquette_Manual_Final.docx
+4. Performance_Management_System_-_Final_draft_.docx
+5. Nextwo_Working_Hours_Policy.docx
+6. Payroll.docx
+7. Onboarding_and_Induction.docx
+8. Internal_Transfer.docx
+9. Nextwo_Office_Computing_Policy.docx
+10. Nextwo_Code_of_Conduct___Ethics_Policy.docx
+11. Training___Development_.docx
+12. Disciplinary_Actions_Policy.docx
+13. End_of_Service_Policy.docx
+14. Loans__policy.docx
+15. Grievance.docx
+16. Succession_Planning.docx
+17. Nextwo_Vacations___Leaves_Procedures.docx
+18. NexTwo_AM_Policy___Procedures_v1.pdf (already 1,536 ch — verify it's complete)
+19. Sales_Policy_and_Procedures_V1_Official.pdf (verify)
+
+=== VERIFICATION ===
+
+After fixing, test by viewing the "Business Travel Policy" detail page. The Procedures tab MUST show:
+- 5.6 Travel Request and Preparation steps
+- 5.2 Travel Arrangements numbered list (18 items)
+- 5.3 Cash Advances & Per Diems list (4 items)
+- 5.4 Reimbursable Travel Expenses list (3 items)
+- 5.5 Work Schedule list
+
+The Roles tab MUST list HR Department, Finance Department, Direct Manager, CFO, CEO with their specific responsibilities.
+
+The History tab MUST show the revision history table from the doc.
+
+Confirm the fix worked by sharing the API response for /api/policies/23 — procedures field should be 2000+ chars (not 2), roles should be 400+ chars (not 309 generic text).
