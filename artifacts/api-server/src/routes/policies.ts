@@ -746,8 +746,10 @@ const FIELD_MATCHERS: Array<{ field: PolicyField; re: RegExp }> = [
   { field: "procedures", re: /\b(procedures?|processes?|workflow|steps?|how\s*(to)?|application\s*(process|procedure)|request\s*(process|procedure|and\s+preparation)?|arrangements?|advance[sd]?|reimburs\w*|provisioning|activation|handoff|checklist|preparation|maintenance|equipment\s+(issue|provision|standards?)|operation|allocation|distribution)\b/i },
   // roles: "roles?\b" standalone catches a heading of just "Roles"; the compound
   // pattern catches "Roles and Responsibilities", "Roles & Accountabilities", etc.
-  { field: "roles_responsibilities", re: /\b(roles?\s*(and|&|\/)\s*(?:responsibilit|accountabilit)\w*|roles?\b|governance|organization|raci|stakeholder|accountability)/i },
-  { field: "compliance_exceptions",  re: /\b(compliance|kpis?|exceptions?|enforcement|audit|penalt|violation|consequence|non.?compliance)/i },
+  // "escalation\w*" catches "Escalation Matrix", "Escalation Path", "Escalation Chain".
+  { field: "roles_responsibilities", re: /\b(roles?\s*(and|&|\/)\s*(?:responsibilit|accountabilit)\w*|roles?\b|governance|organization|raci|stakeholder|accountability|escalation\w*)/i },
+  // compliance: added slas?, service\s*level\w*, metrics?, targets?, performance\s*standard\w*
+  { field: "compliance_exceptions",  re: /\b(compliance|kpis?|exceptions?|enforcement|audit|penalt|violation|consequence|non.?compliance|slas?|service\s*level\w*|metrics?|targets?|performance\s*standard\w*)\b/i },
   // references: "doc\w*" and "polic\w*" consume the full word so \b lands at the true
   // word end — fixes "related\s*doc\b" failing on "Related Documents".
   { field: "references", re: /\b(references?|related\s*doc\w*|related\s*polic\w*|see\s*also|appendix|annex|supporting\s*doc\w*)\b/i },
@@ -1095,6 +1097,24 @@ CRITICAL RULES:
 - "revision_history" MUST be extracted from any version/change-history table.
 - "references" MUST include all listed reference documents and related policies.
 - Do NOT dump unrelated content into "policy_statement". Route each section to its correct field.
+
+COMBINED HEADINGS — split the content at the logical boundary:
+- A section titled "Purpose and Scope" or "Purpose & Scope": sentences about objectives/goals → "purpose"; sentences about applicability, who it covers, geographic/organisational reach → "scope".
+- A section titled "Background and Purpose" or "Introduction and Scope": apply the same split.
+
+TABLE ROUTING — when a heading is followed by a table, route the table content to the correct field:
+- Heading matches "Definitions", "Key Terms", "Glossary", "Terminology" → "definitions" array [{term, definition}]. Extract EVERY row verbatim.
+- Heading matches "SLA", "Service Level Agreement", "KPI", "Metrics", "Targets", "Performance Standards" → "compliance_exceptions" string. Preserve column headers and all rows.
+- Heading matches "Escalation", "Escalation Matrix", "Escalation Path", "Escalation Chain" → "roles_responsibilities" string. Include all levels/tiers verbatim.
+- Heading matches "Roles", "Responsibilities", "RACI", "Governance", "Accountability" → "roles_responsibilities" string.
+- Heading matches "Revision History", "Version History", "Document Control", "Change Log", "Amendment Record" → "revision_history" array [{version, date, author, changes}].
+- Heading matches "References", "Related Documents", "Related Policies", "See Also", "Appendix" → "references" array [{title, url?}].
+
+FIELD ROUTING RULES:
+- "compliance_exceptions" captures: SLAs, KPIs, metrics, targets, enforcement rules, penalty/consequence clauses, audit criteria, exception-handling procedures.
+- "roles_responsibilities" captures: named roles with duties, escalation chains/matrices, RACI tables, accountability frameworks.
+- "policy_statement" contains ONLY the core policy rules/principles (numbered clauses, guiding principles, standards). Do NOT put SLA tables, escalation matrices, or role tables here.
+- "scope" must be non-empty if the document mentions who/what the policy applies to — even if merged with Purpose in a combined heading.
 
 Required JSON shape (omit any key that has no relevant content):
 {

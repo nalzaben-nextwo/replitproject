@@ -1,0 +1,186 @@
+There are TWO bugs I need fixed. I verified both LIVE in the production app:
+
+=== BUG 1: ASK ME CHATBOT HARDCODES "Linda Hdeib" REGARDLESS OF DEPARTMENT ===
+
+I logged in as Anas Flaifel (MANAGER, HRBP department), selected HRBP badge in chat, asked "i want to know how the onboarding". The chatbot replied:
+
+"Reach out directly to Linda Hdeib (l.hdeib@nextwo.com) from HR — she would have the full onboarding documentation"
+
+This is WRONG. Anas is in HRBP. HRBP has its own policy (id 51, "HRB Policy and Procedure"). The HRB policy §1.7 even has its OWN escalation contact: "HR Business Manager → Account Manager → CEO".
+
+The chatbot must NEVER recommend a contact from a different department than the user's.
+
+=== BUG 2: HRB POLICY (id 51) PARSED INCOMPLETELY ===
+
+I uploaded HRB_Policy_and_Procedure_Manual_Final_V9.pdf. Verified stored data via GET /api/policies/51:
+- purpose: 653 chars ✓
+- scope: 0 chars ❌ (missing — it's merged into purpose)
+- definitions: 2 chars ❌ (the 10-row table of key terms — Buttervue, Odoo, Pilot Client, Talent Pool, Cost Sheet, etc. — is COMPLETELY LOST)
+- policy_statement: 8,562 chars (overloaded — contains SLAs + Escalation Matrix that should be in other fields)
+- procedures: 9,220 chars with 4 sections ✓
+- roles_responsibilities: 1,078 chars ✓
+- compliance_exceptions: 2 chars ❌ (SLA targets table should be here)
+- references: 2 chars ❌
+- revision_history: 2 chars ❌
+
+The DOCX/PDF parser is still misrouting tables that come between heading sections.
+
+==========================================================
+=== FIX 1: DEPARTMENT-ISOLATED CHATBOT ===
+==========================================================
+
+Refactor the Ask Me chatbot into a department-aware system. The user has a department badge selector at the top right of the chat. Use that + the user's own department to enforce strict isolation.
+
+STEP 1.1 — Database & user fixes:
+Run this SQL to ensure each department has a manager assigned:
+```sql
+-- Find managers and their dept assignments
+SELECT u.id, u.username, u.email, u.role, u.department_id, d.name AS dept
+FROM users u LEFT JOIN departments d ON u.department_id = d.id
+WHERE u.role = 'MANAGER';
+
+-- Fix any missing dept assignments (use the actual IDs from above)
+UPDATE users SET department_id = 1 WHERE email = 'l.hdeib@nextwo.com';   -- HR
+UPDATE users SET department_id = 3 WHERE email = 'k.ishaq@nextwo.com';   -- AM
+-- HRBP already correct: Anas Flaifel
+```
+
+STEP 1.2 — Build department context resolver:
+
+```typescript
+// In routes/openai.ts or chat handler
+async function getDepartmentContext(deptId: number) {
+  const dept = await db.query.departments.findFirst({ where: eq(departments.id, deptId) });
+  if (!dept) return null;
+  
+  // Find the manager for this department
+  const manager = await db.query.users.findFirst({
+    where: and(
+      eq(users.departmentId, deptId),
+      eq(users.role, 'MANAGER')
+    )
+  });
+  
+  // Get ONLY this department's policies
+  const policies = await db.query.policies.findMany({
+    where: eq(policies.category, dept.name)
+  });
+  
+  return { dept, manager, policies };
+}
+```
+
+STEP 1.3 — Replace the hardcoded system prompt:
+
+```typescript
+function buildSystemPrompt(ctx, user) {
+  const managerLine = ctx.manager
+    ? `${ctx.manager.username} (${ctx.manager.email})`
+    : `the ${ctx.dept.name} department head (no manager assigned yet — escalate to CEO)`;
+  
+  return `You are "Ask Me" — the policy assistant for the ${ctx.dept.name} department at Nextwo.
+
+=== STRICT ISOLATION RULES ===
+You ONLY answer based on ${ctx.dept.name} department policies. You DO NOT reference policies from other departments (HR, AM, HRBP, Sales) unless the user explicitly asks about cross-department topics.
+
+You ONLY recommend contacts from the ${ctx.dept.name} department or escalation paths defined IN the ${ctx.dept.name} policies.
+
+NEVER mention managers from other departments. NEVER suggest contacting "HR" if the user is in HRBP/AM/Sales — they have their own contacts.
+
+=== AVAILABLE CONTACTS FOR ${ctx.dept.name} ===
+- Department Manager: ${managerLine}
+- The user asking: ${user.username} (${user.email}, role=${user.role})
+
+=== ESCALATION PATH (from policies) ===
+If the ${ctx.dept.name} policies define an escalation matrix, USE IT. For example, HRBP policy §1.7 escalates: HR Business Manager → Account Manager → CEO. Use the policy-defined escalation, not generic "contact HR" advice.
+
+=== POLICIES AVAILABLE TO YOU (ONLY these — do not reference others) ===
+${ctx.policies.map(p => `- Policy ${p.id}: ${p.title}\n  Sections: ${p.policy_statement?.substring(0,300)}...`).join('\n\n')}
+
+=== USER QUESTION ===
+${userQuestion}
+
+=== INSTRUCTIONS ===
+1. Search ONLY the ${ctx.dept.name} policy excerpts above for the answer
+2. Cite specific policy numbers and sections (e.g., "Policy 51 §3.2")
+3. If the answer isn't in the policies, say so honestly and suggest:
+   - Asking ${managerLine}
+   - Following the escalation path defined in the policies
+4. NEVER mention contacts from other departments
+5. Format with markdown — headers, bullets, citation chips`;
+}
+```
+
+STEP 1.4 — Wire the dept context to each chat message:
+
+The frontend already sends a department selector. Make sure:
+- POST /api/openai/conversations — accepts {deptId} and stores it on the conversation row
+- POST /api/openai/conversations/:id/messages — reads the conversation's dept_id and calls getDepartmentContext(deptId)
+- The RAG search SQL must filter: WHERE policies.category = $departmentName
+
+STEP 1.5 — UI fix:
+In the chat sidebar, when a department is selected (HRBP badge), make it visually clear: "Ask Me — HRBP Department · Only answers from HRBP policies". This signals isolation.
+
+==========================================================
+=== FIX 2: COMPLETE HRB POLICY PARSING ===
+==========================================================
+
+Re-parse the HRB Policy (id 51) with these specific issues to fix:
+
+ISSUE A — Scope field empty:
+The doc has "1.1 Purpose and Scope" as a combined heading. Currently the parser dumps everything into purpose. Split it:
+- If a heading contains both "Purpose" AND "Scope", split the content at any sentence that starts with "The scope" or "This applies" or "Scope:" and route the second half to scope.
+
+ISSUE B — Definitions table completely lost:
+The doc has "1.4 Definitions of Key Terms" followed by a 2-column table with 10 rows: Buttervue System, Odoo System, Pilot Client, Current Client, Time to Source, Replacement, Quality of Hire, Talent Pool, Cost Sheet, Disclosure Form, Joining Kit, Pulse Check, Success Meeting.
+
+The PDF parser needs to:
+1. Detect the heading "Definitions of Key Terms" (case-insensitive, strip numbering)
+2. Look for the next table in the document
+3. Parse each row as {term: row[0], definition: row[1]}
+4. Store as definitions array
+
+ISSUE C — SLAs table misrouted to policy_statement:
+The doc has "1.5 Service Level Agreements (SLAs)" followed by a 3-column table (Metric, Target/Standard, Description). This table belongs in compliance_exceptions, not policy_statement.
+
+Add to parser:
+- Heading match for compliance: /^(slas?|service\s*level|compliance|kpis?|metrics?|targets?)/i
+
+ISSUE D — Escalation Matrix misrouted:
+"1.7 Client Escalation Matrix" with 3 levels (HR Business Manager → Account Manager → CEO) should be in roles_responsibilities or compliance_exceptions, not in policy_statement.
+
+Add heading match: /^(escalation|escalation\s*matrix|escalation\s*path)/i → routes to roles_responsibilities
+
+ISSUE E — Revision History empty:
+The PDF likely doesn't have a "Revision History" table at the end. That's OK — leave it empty. But verify by checking if the parser is even SEARCHING for "Revision History" or "Document Control" headings.
+
+==========================================================
+=== VERIFICATION TESTS ===
+==========================================================
+
+After deploying both fixes, test these:
+
+TEST 1 — Re-import HRB Policy. Verify GET /api/policies/51:
+- definitions: should be array with 10+ entries (Buttervue, Odoo, Pilot Client, etc.)
+- compliance_exceptions: should contain SLA targets (2 days for Pilot, 2-5 days for Current)
+- roles_responsibilities: should contain escalation matrix
+- scope: should be 100+ chars
+
+TEST 2 — As Anas (HRBP), ask "what is the onboarding process?"
+Expected: References Policy 51 §3, mentions "Pre-boarding & Day 1 Onboarding", Phase 1 & Phase 2 SOPs, the Welcome Email/Welcome Call procedures.
+Expected: Recommends contacting Anas himself OR the HR Business Manager (NOT Linda Hdeib).
+
+TEST 3 — As Anas (HRBP), ask "what is the SLA for time to source?"
+Expected: Cites Policy 51 §1.5 SLA table. Says "2 days for Pilot Clients, 2-5 days for Current Clients".
+
+TEST 4 — As Sahar (HR Employee), ask the same questions.
+Expected: Only sees HR policies. Recommends Linda Hdeib (HR Manager). Does NOT reference Policy 51 (HRBP).
+
+TEST 5 — As Anas, search Ask Me for "Buttervue".
+Expected: Finds the definition from the Definitions table. Currently this returns nothing because the table was lost.
+
+After fixing, share:
+1. The full updated buildSystemPrompt function
+2. GET /api/policies/51 JSON dump showing all fields populated
+3. Screenshots of Anas's chat with the 3 test questions
+4. Screenshot of Sahar's chat for comparison (department isolation proof)
