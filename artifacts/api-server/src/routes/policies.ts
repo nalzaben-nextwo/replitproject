@@ -597,6 +597,107 @@ function parseTables(html: string): string[][][] {
   return tables;
 }
 
+// ─── mammoth HTML extraction with heading promotion ───────────────────────────
+
+/**
+ * Extended style map for mammoth — covers standard Word heading styles PLUS
+ * common custom variants (MdHeading*, Title, Section Heading, etc.).
+ * The `:fresh` modifier prevents mammoth from merging adjacent headings.
+ */
+const MAMMOTH_STYLE_MAP = [
+  "p[style-name='Heading 1'] => h1:fresh",
+  "p[style-name='Heading 2'] => h2:fresh",
+  "p[style-name='Heading 3'] => h3:fresh",
+  "p[style-name='Heading 4'] => h4:fresh",
+  "p[style-name='Heading 5'] => h5:fresh",
+  "p[style-name='MdHeading1'] => h1:fresh",
+  "p[style-name='MdHeading2'] => h2:fresh",
+  "p[style-name='MdHeading3'] => h3:fresh",
+  "p[style-name='MdHeading4'] => h4:fresh",
+  "p[style-name='Title'] => h1:fresh",
+  "p[style-name='Subtitle'] => h2:fresh",
+  "p[style-name='Section Title'] => h2:fresh",
+  "p[style-name='Section Heading'] => h2:fresh",
+  "p[style-name='Subsection Heading'] => h3:fresh",
+  "p[style-name='Chapter Heading'] => h1:fresh",
+  "p[style-name='Policy Heading'] => h2:fresh",
+  "p[style-name='Procedure Heading'] => h2:fresh",
+];
+
+/**
+ * After mammoth converts the DOCX to HTML, some documents use bold paragraphs
+ * or numbered plain paragraphs instead of Word heading styles.
+ * This function detects and promotes them to <h2> tags so splitByHeadings
+ * can process them like real headings.
+ *
+ * Two patterns detected:
+ *  1. <p><strong>Short Text</strong></p> — entire paragraph is bold, short, no sentence-end
+ *  2. <p>N. / N.M  Short Title</p> — numbered section heading (tight length/format guard)
+ */
+function promoteBoldHeadings(html: string): string {
+  // Pattern 1: fully-bold paragraph (entire content wrapped in <strong>)
+  html = html.replace(
+    /<p><strong>([^<]{2,120})<\/strong><\/p>/gi,
+    (match, content) => {
+      const text = content.trim();
+      if (
+        text.length >= 3 &&
+        text.length <= 120 &&
+        /[a-zA-Z]/.test(text) &&
+        !/[,?!]\s*$/.test(text) &&     // no sentence-ending punctuation
+        !text.startsWith("•") &&
+        !text.startsWith("-")
+      ) {
+        return `<h2>${content}</h2>`;
+      }
+      return match;
+    }
+  );
+
+  // Pattern 2: numbered section heading not yet converted to a heading tag
+  // Must start with digits like "5.", "5.2", "3.1.2" and be short + title-like.
+  // Extra guards prevent body-text list items ("1. Employees must submit...") from
+  // being falsely promoted.
+  html = html.replace(
+    /<p>((\d+\.)+\d*\.?\s+[A-Z][^<]{2,90})<\/p>/g,
+    (match, content) => {
+      const text = content.trim();
+      // Strip the leading number to examine the title part alone
+      const titlePart = text.replace(/^(\d+\.)+\d*\.?\s*/, "").trim();
+      if (
+        text.length <= 100 &&
+        !/\.\s*$/.test(text) &&                     // not a sentence ending in period
+        !/[,?!]\s*$/.test(text) &&                  // no sentence punctuation
+        text.split(" ").length <= 12 &&              // max 12 words
+        // Don't promote if the part after the number looks like a sentence:
+        // - starts with an article / determiner
+        !/^(the|a|an|this|that|these|those|each|all|any)\s/i.test(titlePart) &&
+        // - contains modal/auxiliary verbs (= is a clause, not a title)
+        !/\b(must|shall|should|will|may|can|is|are|was|were)\b/i.test(titlePart)
+      ) {
+        return `<h2>${content}</h2>`;
+      }
+      return match;
+    }
+  );
+
+  return html;
+}
+
+/**
+ * Convert a DOCX buffer to a section-aware HTML string.
+ * Uses an extended styleMap so custom Word heading styles become <h1>/<h2> etc.,
+ * then promotes bold/numbered paragraphs as a fallback.
+ */
+async function docxToSectionedHtml(buffer: Buffer): Promise<string> {
+  const mammoth = (await import("mammoth")).default;
+  const { value: html } = await mammoth.convertToHtml(
+    { buffer },
+    { styleMap: MAMMOTH_STYLE_MAP }
+  );
+  return promoteBoldHeadings(html);
+}
+
 // ─── Section detection ─────────────────────────────────────────────────────────
 
 type PolicyField =
@@ -604,18 +705,29 @@ type PolicyField =
   | "procedures" | "roles_responsibilities" | "compliance_exceptions"
   | "references" | "revision_history" | "unknown";
 
+/**
+ * Section heading → policy field mapping.
+ * Ordered from most specific to least specific (first match wins).
+ * Trailing \b omitted on partial stems (responsibilit-, penalt-) to avoid
+ * word-boundary mismatch on "responsibilities" / "penalties".
+ *
+ * "procedures" deliberately broad: catches travel/leave/equipment request
+ * section names like "Travel Arrangements", "Cash Advances", "Application Process".
+ */
 const FIELD_MATCHERS: Array<{ field: PolicyField; re: RegExp }> = [
-  { field: "purpose",                re: /\b(purpose|objective|aim|goal|overview)\b/i },
-  { field: "scope",                  re: /\b(scope|applicability|applies?\s*(to)?)\b/i },
-  { field: "definitions",            re: /\b(definitions?|terminology|abbreviations?|glossary)\b/i },
-  { field: "procedures",             re: /\b(procedures?|processes?|workflow|steps?|how\s*(to)?)\b/i },
-  // Note: trailing \b is omitted on partial stems (responsibilit-, penalt-) because the
-  // full word contains more characters; \b would fail on "responsibilities" / "penalties".
-  { field: "roles_responsibilities", re: /\b(roles?\s*(and|&)?\s*responsibilit|governance|organization|raci|stakeholder)/i },
-  { field: "compliance_exceptions",  re: /\b(compliance|kpis?|exceptions?|enforcement|audit|penalt|violation)\b/i },
-  { field: "references",             re: /\b(references?|related\s*doc|see\s*also|appendix)\b/i },
-  { field: "revision_history",       re: /\b(revision\s*history|change\s*log|version\s*history|document\s*history)/i },
-  { field: "policy_statement",       re: /\b(policy(\s*statement)?|rules|principles)\b/i },
+  { field: "purpose",    re: /\b(purpose|objective|aim|goal|overview|introduction|background)\b/i },
+  { field: "scope",      re: /\b(scope|applicability|applies?\s*(to)?|coverage|applicability)\b/i },
+  // Definitions: also catches "Kinds of Leave", "Types of Leave", "Leave Types"
+  { field: "definitions",re: /\b(definitions?|terminology|abbreviations?|glossary|terms?\s*(used)?|kinds?\s+of|types?\s+of\s+(leave|request)|leave\s+types?)\b/i },
+  // Procedures: broad synonym set for travel, HR, IT request sections
+  // "arrangements?" and "reimburs\w*" are written with explicit suffix/greedy-\w*
+  // so the trailing \b lands at the true end of the word (not mid-stem).
+  { field: "procedures", re: /\b(procedures?|processes?|workflow|steps?|how\s*(to)?|application\s*(process|procedure)|request\s*(process|procedure|and\s+preparation)?|arrangements?|advance[sd]?|reimburs\w*|provisioning|activation|handoff|checklist|preparation|maintenance|equipment\s+(issue|provision|standards?)|operation|allocation|distribution)\b/i },
+  { field: "roles_responsibilities", re: /\b(roles?\s*(and|&)?\s*responsibilit|governance|organization|raci|stakeholder|accountability)/i },
+  { field: "compliance_exceptions",  re: /\b(compliance|kpis?|exceptions?|enforcement|audit|penalt|violation|consequence|non.?compliance)/i },
+  { field: "references", re: /\b(references?|related\s*doc|see\s*also|appendix|annex|supporting\s*doc)\b/i },
+  { field: "revision_history", re: /\b(revision\s*history|change\s*log|version\s*history|document\s*(history|control|information)|amendment\s*record)/i },
+  { field: "policy_statement", re: /\b(policy(\s*statement)?|rules?|principles?|standards?|requirements?)\b/i },
 ];
 
 function normalizeHeading(h: string): string {
@@ -688,6 +800,47 @@ function resolveFields(segments: DocSegment[]): DocSegment[] {
     }
     return seg;
   });
+}
+
+/**
+ * Last-resort content heuristic for segments that didn't match any heading pattern
+ * even after level-based inheritance.  Only applied to "unknown" segments AFTER
+ * resolveFields() has already run.
+ *
+ * Logic (in priority order):
+ *   1. Contains a numbered/bulleted step list + process verbs → procedures
+ *   2. Contains "responsible for" / "accountable for" style text → roles
+ *   3. Truly unknown → stays as-is (goes to policy_statement)
+ */
+function routeUnknownByContent(segs: DocSegment[]): {
+  extraProcSegs: DocSegment[];
+  extraRolesSegs: DocSegment[];
+  trueUnknownSegs: DocSegment[];
+} {
+  const extraProcSegs: DocSegment[] = [];
+  const extraRolesSegs: DocSegment[] = [];
+  const trueUnknownSegs: DocSegment[] = [];
+
+  for (const seg of segs) {
+    const text = stripHtml(seg.htmlContent);
+
+    // Numbered-step list OR action verbs common in procedure sections
+    const hasNumberedSteps = /(?:^|\n)\s*\d+[\.\)]\s+\S/.test(text);
+    const hasProcedureVerbs = /\b(submit|request|obtain|book|arrange|reimburse|provision|install|register|apply\s+for|complete\s+the|fill\s+in|attach|send\s+to|forward\s+to|follow\s+up|seek\s+approval)\b/i.test(text);
+
+    // Role/accountability language
+    const hasRoleKeywords = /\b(responsible\s+for|accountable\s+for|shall\s+(approve|review|monitor|conduct|maintain|ensure|verify)|is\s+responsible|owned\s+by|managed\s+by)\b/i.test(text);
+
+    if ((hasNumberedSteps || hasProcedureVerbs) && text.length > 150) {
+      extraProcSegs.push({ ...seg, field: "procedures" });
+    } else if (hasRoleKeywords && text.length < 3000) {
+      extraRolesSegs.push({ ...seg, field: "roles_responsibilities" });
+    } else {
+      trueUnknownSegs.push(seg);
+    }
+  }
+
+  return { extraProcSegs, extraRolesSegs, trueUnknownSegs };
 }
 
 // ─── Metadata extraction from header tables ────────────────────────────────────
@@ -875,15 +1028,18 @@ function parseDocxHtml(html: string, filename: string): ParsedPolicy {
   const defSegs = byField.get("definitions") ?? [];
   if (defSegs.length) result.definitions = parseDefinitions(defSegs);
 
-  // Policy statement — includes any sections not matched to a specific field
-  const stmtSegs = [...(byField.get("policy_statement") ?? []), ...(byField.get("unknown") ?? [])];
+  // Unknown segments: try content heuristics before falling through to policy_statement
+  const { extraProcSegs, extraRolesSegs, trueUnknownSegs } = routeUnknownByContent(byField.get("unknown") ?? []);
+
+  // Policy statement — only genuine policy sections + truly unclassifiable content
+  const stmtSegs = [...(byField.get("policy_statement") ?? []), ...trueUnknownSegs];
   if (stmtSegs.length) result.policy_statement = textOf(stmtSegs);
   else if (segments.length === 0) result.policy_statement = stripHtml(preamble).trim();
 
-  const procSegs = byField.get("procedures") ?? [];
+  const procSegs = [...(byField.get("procedures") ?? []), ...extraProcSegs];
   if (procSegs.length) result.procedures = parseProcedures(procSegs);
 
-  const rolesSegs = byField.get("roles_responsibilities") ?? [];
+  const rolesSegs = [...(byField.get("roles_responsibilities") ?? []), ...extraRolesSegs];
   if (rolesSegs.length) result.roles_responsibilities = parseRoles(rolesSegs);
 
   const compSegs = byField.get("compliance_exceptions") ?? [];
@@ -964,8 +1120,11 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
       const zipErr = inspectZipBomb(file.buffer);
       if (zipErr) return void res.status(422).json({ message: `File rejected: ${zipErr}` });
 
-      const mammoth = (await import("mammoth")).default;
-      const { value: html } = await mammoth.convertToHtml({ buffer: file.buffer });
+      // docxToSectionedHtml uses an extended mammoth styleMap (covers MdHeading*,
+      // Title, Section Heading, etc.) plus promotes bold/numbered paragraphs to <h2>
+      // so the section splitter can detect them even when the document doesn't use
+      // standard Word heading styles.
+      const html = await docxToSectionedHtml(file.buffer);
       if (!html.trim()) return void res.status(422).json({ message: "No readable content found in the file." });
       if (html.length > 2_000_000) return void res.status(422).json({ message: "File content is too large to process." });
 

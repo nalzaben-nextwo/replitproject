@@ -1,0 +1,175 @@
+The policy parser is still broken after the previous fix. I just re-uploaded 3 policies and verified via API. Here are the EXACT measurements:
+
+Business Travel Policy (id 42) — re-uploaded 2026-05-30 23:56:
+- procedures: 0 (empty array) but original doc has 5.6 Travel Request procedure with 8 steps
+- scope: 0 chars, definitions: 0 chars, roles: 0 chars, compliance: 0 chars, references: 0 chars, revision_history: 0 chars
+- ALL content dumped into policy_statement (5,399 chars)
+
+Vacations & Leaves (id 43):
+- 12,069 chars in original → only 3,587 chars stored = 70% data LOST
+- procedures: only 990 chars with 1 step — should be ~5,000 chars covering 8 leave types
+- roles: 0, references: 0, revision_history: 0 (2 tables ignored)
+
+Office Computing Policy (id 44):
+- 9,468 chars original → policy_statement got ALL 9,722 chars dumped in
+- procedures: 0 (empty) despite doc having sections "6. Employee Equipment Provisioning", "7. Printer Standards" which are procedure-heavy
+- purpose: 0, scope: 0, roles: 0, compliance: 0, references: 0
+
+=== THE ACTUAL FIX NEEDED ===
+
+The parser is using simplistic keyword matching that fails when:
+1. Section headings have NUMBERED prefixes like "5.2 Travel Arrangements", "6. Employee Equipment", "2.1 Policy Statement"
+2. Section headings use synonyms like "Application Process" instead of "Procedures"
+3. The DOCX uses custom styles (MdHeading2, MdHeading3, Heading 1, Heading 2)
+4. Tables exist (revision history, role tables, definitions tables) — parser is ignoring them entirely
+
+REQUIRED IMPLEMENTATION (in the policy import endpoint, likely routes/policies.ts):
+
+```typescript
+import mammoth from 'mammoth';
+// OR use the docx library to read paragraphs WITH their styles
+
+async function parseDocxPolicy(buffer: Buffer) {
+  // Step 1: Extract paragraphs with style information
+  const result = await mammoth.convertToHtml({ buffer }, {
+    styleMap: ["p[style-name='Heading 1'] => h1", "p[style-name='Heading 2'] => h2", "p[style-name='Heading 3'] => h3", "p[style-name='MdHeading1'] => h1", "p[style-name='MdHeading2'] => h2", "p[style-name='MdHeading3'] => h3"]
+  });
+  const html = result.value;
+  
+  // Step 2: Use a DOM parser to split by headings
+  const dom = parseHTML(html);
+  const sections = splitByHeadings(dom); // returns Array<{heading: string, level: number, content: string, tables: any[]}>
+  
+  // Step 3: Map each section to the correct field
+  const policy = {
+    purpose: '',
+    scope: '',
+    definitions: [],
+    policy_statement: '',
+    procedures: [],
+    roles_responsibilities: '',
+    compliance_exceptions: '',
+    references: [],
+    revision_history: []
+  };
+  
+  // MATCHING RULES — strip numbering prefix before matching:
+  const stripNum = (s) => s.replace(/^[\d.\s]+/, '').trim().toLowerCase();
+  
+  for (const section of sections) {
+    const heading = stripNum(section.heading);
+    
+    // PURPOSE/OBJECTIVE
+    if (/^(purpose|objective|aim|goal|introduction)/.test(heading)) {
+      policy.purpose += section.content + '\n\n';
+    }
+    // SCOPE
+    else if (/^(scope|applicability|applies\s+to)/.test(heading)) {
+      policy.scope += section.content + '\n\n';
+    }
+    // DEFINITIONS
+    else if (/^(definitions?|terminology|abbreviations|glossary|kinds\s+of)/.test(heading)) {
+      // Try to parse tables as term→definition pairs
+      if (section.tables.length > 0) {
+        for (const row of section.tables[0].rows) {
+          policy.definitions.push({ term: row[0], definition: row[1] });
+        }
+      }
+      policy.definitions_text = (policy.definitions_text || '') + section.content;
+    }
+    // PROCEDURES — match many synonyms
+    else if (/(procedure|process|workflow|step|application\s*process|how\s*to|leave\s*request|travel\s*request|provisioning|maintenance|request\s+and\s+preparation)/.test(heading)) {
+      const steps = extractSteps(section.content, section.tables);
+      policy.procedures.push({
+        section_title: section.heading,
+        steps: steps,
+        raw_content: section.content
+      });
+    }
+    // ROLES & RESPONSIBILITIES
+    else if (/(roles?|responsibilities|governance|organization|hierarchy|stakeholder|raci|department.*role)/.test(heading)) {
+      if (section.tables.length > 0) {
+        // Parse role table
+        policy.roles_responsibilities += JSON.stringify(section.tables[0].rows);
+      } else {
+        policy.roles_responsibilities += section.content;
+      }
+    }
+    // COMPLIANCE / KPIs
+    else if (/(compliance|kpi|exception|enforcement|audit|penalty|violation|consequence)/.test(heading)) {
+      policy.compliance_exceptions += section.content + '\n\n';
+    }
+    // REFERENCES
+    else if (/(reference|related\s*document|see\s*also|appendix|annex)/.test(heading)) {
+      const refs = section.content.split('\n').filter(line => line.trim().length > 5);
+      policy.references.push(...refs);
+    }
+    // REVISION HISTORY
+    else if (/(revision\s*history|change\s*log|version\s*history|document\s*history|document\s*control)/.test(heading)) {
+      if (section.tables.length > 0) {
+        // Parse table rows as {version, date, description}
+        for (const row of section.tables[0].rows.slice(1)) { // skip header
+          policy.revision_history.push({
+            version: row[0],
+            date: row[1],
+            description: row[2] || row[1]
+          });
+        }
+      }
+    }
+    // POLICY STATEMENT (default for everything else that looks like a policy section)
+    else if (/^(policy|rules?|principle|statement|standard)/.test(heading)) {
+      policy.policy_statement += `## ${section.heading}\n\n${section.content}\n\n`;
+    }
+    // UNKNOWN — needs intelligent routing
+    else {
+      // If section contains "step", "procedure", numbered list → procedures
+      // If contains role names like "HR", "Manager", "Finance" + responsibilities → roles
+      // Otherwise → policy_statement
+      const lower = section.content.toLowerCase();
+      const hasNumberedSteps = /(\b\d+\.\s|\bstep\s*\d|first[,.]|second[,.]|then\s)/i.test(section.content);
+      const hasRoleMentions = /(responsible\s+for|accountable\s+for|owns?\b|shall\s+(approve|review|conduct))/i.test(lower);
+      
+      if (hasNumberedSteps) {
+        policy.procedures.push({ section_title: section.heading, raw_content: section.content });
+      } else if (hasRoleMentions && section.content.length < 1500) {
+        policy.roles_responsibilities += `\n\n${section.heading}\n${section.content}`;
+      } else {
+        policy.policy_statement += `## ${section.heading}\n\n${section.content}\n\n`;
+      }
+    }
+  }
+  
+  return policy;
+}
+```
+
+CRITICAL FIXES NEEDED:
+1. **Use mammoth or docx library to preserve heading STYLES** — not just text. Custom styles like "MdHeading2", "Heading 2" must be detected.
+2. **Strip numbered prefixes** before matching ("5.2 Procedures" → "procedures") — current parser fails on "5.6 Travel Request and Preparation"
+3. **Parse tables** — the docx library's `doc.tables` array MUST be read and routed to the right field (revision history table, roles table, definitions table)
+4. **Use MANY synonyms** in matching — "Application Process" should match procedures, "Kinds of Leaves" should match definitions, "Document Control" should match revision_history
+5. **Fallback intelligence** — if section content has numbered steps (1., 2., 3.) → procedures. If contains "responsible for" / "accountable" → roles.
+
+=== VERIFICATION AFTER FIX ===
+
+Re-import these 3 files and verify with GET /api/policies/{id}:
+
+Business Travel Policy must show:
+- procedures: array with at least 5 entries (5.2, 5.3, 5.4, 5.5, 5.6 sections), totaling 2,000+ chars
+- scope: 100+ chars
+- definitions: 1+ entries
+- roles_responsibilities: 300+ chars (HR, Finance, CFO/CEO mentioned)
+- revision_history: 1+ entry from the table
+
+Vacations & Leaves must show:
+- definitions: array with 8 entries (Annual Leave, Sick Leave, Hajj, Maternity, Paternity, Compassionate, Emergency, Exceptional)
+- procedures: 5,000+ chars covering all leave application processes
+- Total content stored should be close to 12,069 chars (currently only 3,587 = 70% loss)
+
+Office Computing Policy must show:
+- purpose: 150+ chars (Introduction section)
+- procedures: 2,000+ chars (sections 6 Equipment Provisioning, 7 Printer Standards)
+- policy_statement: should be 3,000-4,000 chars max (currently 9,722 = everything dumped)
+
+After re-import, share the API response for /api/policies/42 so I can verify each field length matches the targets.
