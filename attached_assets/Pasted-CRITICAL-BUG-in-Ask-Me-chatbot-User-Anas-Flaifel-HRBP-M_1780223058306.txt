@@ -1,0 +1,171 @@
+CRITICAL BUG in Ask Me chatbot:
+
+User Anas Flaifel (HRBP Manager) asked "how is the onboarding". The chatbot replied:
+"Since onboarding specifics aren't covered in the available HRBP policy documents..."
+
+THIS IS WRONG. I verified the database directly. Policy 51 (HRB Policy) has the onboarding details in its procedures array. Specifically:
+
+procedures[1] = {
+  "step": "3.2 Standard Operating Procedures (SOPs)",
+  "description": "Phase 1: Pre-boarding & Extended Engagement... The Welcome Email: Dispatched exactly two days prior to the start date... The Welcome Call: The Associate HRBP conducts a personalized welcome call... Phase 2: Day 1 - Orientation and Setup... Arrival & The Joining Kit..."
+}
+
+The data is there. The chatbot just isn't reading it.
+
+=== ROOT CAUSE ===
+
+The RAG (Retrieval-Augmented Generation) system is only loading the `policy_statement` text field into Claude's context window. It's NOT loading:
+- procedures (JSON array — where Section 3.2 onboarding lives)
+- definitions (JSON array — where Buttervue/Odoo/Joining Kit terms live)
+- roles_responsibilities (where stakeholder mapping lives)
+- compliance_exceptions (where SLAs live)
+- references
+- revision_history
+
+This means 60-70% of the policy content is invisible to the chatbot.
+
+Additionally, the keyword retrieval matches against section titles. Section "3.2 Standard Operating Procedures" doesn't contain "onboarding" in the title, so a keyword search for "onboarding" misses it — even though the description text mentions "Pre-boarding", "Day 1", "Welcome Email", etc.
+
+=== FIX ===
+
+In the chat backend (routes/openai.ts or chat handler), find the function that builds the policy context for Claude. It probably looks something like this:
+
+```typescript
+// CURRENT (BUGGY) — only loads policy_statement
+const policies = await db.query.policies.findMany({ where: eq(policies.category, dept) });
+const context = policies.map(p => `Policy ${p.id}: ${p.title}\n${p.policy_statement}`).join('\n\n');
+```
+
+REPLACE WITH THIS — loads ALL fields:
+
+```typescript
+async function buildPolicyContext(departmentName: string) {
+  const allPolicies = await db.query.policies.findMany({ 
+    where: eq(policies.category, departmentName) 
+  });
+  
+  return allPolicies.map(p => {
+    // Build a comprehensive text representation of EACH policy
+    const sections = [];
+    
+    sections.push(`=== POLICY ${p.id}: ${p.title} ===`);
+    sections.push(`Category: ${p.category} | Version: ${p.version || 'N/A'}`);
+    
+    if (p.purpose) sections.push(`PURPOSE:\n${p.purpose}`);
+    if (p.scope) sections.push(`SCOPE:\n${p.scope}`);
+    
+    // Definitions — could be array or string
+    if (p.definitions) {
+      if (Array.isArray(p.definitions)) {
+        const defs = p.definitions.map(d => `- ${d.term}: ${d.definition}`).join('\n');
+        sections.push(`DEFINITIONS:\n${defs}`);
+      } else if (typeof p.definitions === 'string' && p.definitions.length > 2) {
+        sections.push(`DEFINITIONS:\n${p.definitions}`);
+      }
+    }
+    
+    if (p.policy_statement) sections.push(`POLICY STATEMENT:\n${p.policy_statement}`);
+    
+    // PROCEDURES — this is the critical fix
+    if (p.procedures) {
+      if (Array.isArray(p.procedures)) {
+        const procs = p.procedures.map(proc => {
+          const title = proc.step || proc.section_title || proc.title || 'Procedure';
+          const desc = proc.description || proc.raw_content || proc.content || '';
+          const steps = Array.isArray(proc.steps) ? proc.steps.map((s,i) => `  ${i+1}. ${s.action || s}`).join('\n') : '';
+          return `### ${title}\n${desc}\n${steps}`;
+        }).join('\n\n');
+        sections.push(`PROCEDURES:\n${procs}`);
+      } else if (typeof p.procedures === 'string') {
+        sections.push(`PROCEDURES:\n${p.procedures}`);
+      }
+    }
+    
+    // ROLES — could be array or string
+    if (p.roles_responsibilities) {
+      if (Array.isArray(p.roles_responsibilities)) {
+        const roles = p.roles_responsibilities.map(r => `- ${r.role}: ${r.responsibilities}`).join('\n');
+        sections.push(`ROLES & RESPONSIBILITIES:\n${roles}`);
+      } else {
+        sections.push(`ROLES & RESPONSIBILITIES:\n${p.roles_responsibilities}`);
+      }
+    }
+    
+    if (p.compliance_exceptions) sections.push(`COMPLIANCE & SLAs:\n${p.compliance_exceptions}`);
+    
+    if (p.references) {
+      const refs = Array.isArray(p.references) ? p.references.join(', ') : p.references;
+      if (refs.length > 5) sections.push(`REFERENCES: ${refs}`);
+    }
+    
+    if (p.revision_history) {
+      const hist = Array.isArray(p.revision_history) 
+        ? p.revision_history.map(h => `v${h.version} (${h.date}): ${h.description}`).join('\n')
+        : p.revision_history;
+      if (hist.length > 5) sections.push(`REVISION HISTORY:\n${hist}`);
+    }
+    
+    return sections.join('\n\n');
+  }).join('\n\n========================================\n\n');
+}
+```
+
+Then in your system prompt:
+```typescript
+const policyContext = await buildPolicyContext(deptName);
+
+const systemPrompt = `You are "Ask Me" — the policy assistant for the ${deptName} department.
+
+=== AVAILABLE POLICIES (FULL CONTENT) ===
+${policyContext}
+
+=== INSTRUCTIONS ===
+1. The user is in the ${deptName} department. ONLY answer based on the policies above.
+2. The policies above are COMPLETE — they include the policy statement AND all procedures, roles, definitions, SLAs.
+3. Before saying "this isn't covered", SEARCH the entire context including PROCEDURES sections. Procedures often contain the step-by-step answers the user needs.
+4. If the user asks about onboarding, training, hiring, escalation — these are typically in the PROCEDURES section of the policy, not policy_statement.
+5. Cite specific sections (e.g., "Policy 51 §3.2 Pre-boarding & Day 1 Onboarding").
+6. NEVER say content is missing without first scanning ALL sections of all available policies.
+...`;
+```
+
+=== TOKEN BUDGET CONCERN ===
+
+Loading ALL fields will be larger. If the total context exceeds Claude's input limit:
+- Use claude-sonnet-4-6 with its 200K context window (easily fits all policies)
+- OR implement smart chunking: for each user question, do a keyword pre-filter over ALL fields, then load only top 5 matching chunks
+
+For embedding-based retrieval (if you have it), make sure to embed:
+- title
+- purpose
+- scope  
+- Each definition (term + definition)
+- Each procedure section (title + description)
+- Each role (role + responsibilities)
+- compliance content
+- references
+
+NOT just policy_statement.
+
+=== ALSO FIX THE CONTACT ROUTING ===
+
+While you're in here, also make sure the system prompt uses DYNAMIC manager contact based on department, not hardcoded "Linda Hdeib". Reference my previous prompt about department isolation.
+
+=== VERIFICATION ===
+
+After fixing, test with Anas (HRBP) asking these questions:
+
+TEST 1: "How does onboarding work?"
+EXPECTED: Cites Policy 51 §3.2, mentions "Pre-boarding & Extended Engagement", "The Welcome Email (2 days prior)", "The Welcome Call", "Day 1 Orientation", "Joining Kit", "Equipment Provisioning"
+
+TEST 2: "What is Buttervue?"  
+EXPECTED: Cites the definition from Policy 51 §1.4 — "The proprietary recruitment and Applicant Tracking System (ATS) utilized by the HRB department to manage the end-to-end hiring lifecycle."
+(Note: this requires the definitions table to also be parsed correctly per my previous prompt)
+
+TEST 3: "What is the SLA for time to source?"
+EXPECTED: Cites Policy 51 §1.5 — "2 Days for Pilot Clients, 2-5 Days for Current Clients"
+
+TEST 4: "Who should I escalate to if there's an SLA breach?"
+EXPECTED: Cites Policy 51 §1.7 — "Level 1: HR Business Manager, Level 2: Account Manager, Level 3: CEO" (NOT Linda Hdeib)
+
+Report back with the screenshots of all 4 answers.

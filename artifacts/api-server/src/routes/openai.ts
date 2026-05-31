@@ -114,14 +114,130 @@ async function embedQuery(text: string): Promise<number[] | null> {
 }
 
 /**
+ * Full policy row type — all structured fields are fetched so the LLM can
+ * see procedures, definitions, roles, SLAs, etc. (not just policy_statement).
+ */
+type FullPolicyRow = {
+  id: number;
+  title: string;
+  dept: string;
+  version: string | null;
+  effective_date: string | null;
+  owner: string | null;
+  purpose: string | null;
+  scope: string | null;
+  policy_statement: string | null;
+  definitions: unknown;
+  procedures: unknown;
+  roles_responsibilities: string | null;
+  compliance_exceptions: string | null;
+  references: unknown;
+  revision_history: unknown;
+};
+
+/**
+ * Format a full policy row into a rich text block for Claude.
+ * Expands every structured field so nothing is hidden behind a short preview.
+ */
+function formatPolicyFull(p: FullPolicyRow): string {
+  const sections: string[] = [];
+
+  const meta = [
+    `Policy ID: ${p.id}`,
+    p.dept && `Dept: ${p.dept}`,
+    p.version && `Version: ${p.version}`,
+    p.effective_date && `Effective: ${p.effective_date}`,
+    p.owner && `Owner: ${p.owner}`,
+  ].filter(Boolean).join(" | ");
+  sections.push(`[${meta}]\n"${p.title}"`);
+
+  if (p.purpose) sections.push(`PURPOSE:\n${p.purpose}`);
+  if (p.scope)   sections.push(`SCOPE:\n${p.scope}`);
+
+  // Definitions — JSONB array [{term, definition}] or plain string
+  if (p.definitions) {
+    try {
+      const defs = (typeof p.definitions === "string"
+        ? JSON.parse(p.definitions)
+        : p.definitions) as Array<{ term: string; definition: string }>;
+      if (Array.isArray(defs) && defs.length > 0) {
+        sections.push(
+          `DEFINITIONS:\n${defs.map(d => `- ${d.term}: ${d.definition}`).join("\n")}`
+        );
+      }
+    } catch {
+      if (typeof p.definitions === "string" && p.definitions.length > 2)
+        sections.push(`DEFINITIONS:\n${p.definitions}`);
+    }
+  }
+
+  if (p.policy_statement) sections.push(`POLICY STATEMENT:\n${p.policy_statement}`);
+
+  // Procedures — JSONB array [{step, description, steps?}] or plain string
+  if (p.procedures) {
+    try {
+      const procs = (typeof p.procedures === "string"
+        ? JSON.parse(p.procedures)
+        : p.procedures) as Array<{
+          step?: string; section_title?: string; title?: string;
+          description?: string; raw_content?: string; content?: string;
+          steps?: Array<{ action?: string } | string>;
+        }>;
+      if (Array.isArray(procs) && procs.length > 0) {
+        const procText = procs.map(proc => {
+          const heading = proc.step ?? proc.section_title ?? proc.title ?? "Procedure";
+          const body    = proc.description ?? proc.raw_content ?? proc.content ?? "";
+          const sub     = Array.isArray(proc.steps)
+            ? "\n" + proc.steps.map((s, i) =>
+                `  ${i + 1}. ${typeof s === "object" ? (s.action ?? JSON.stringify(s)) : String(s)}`
+              ).join("\n")
+            : "";
+          return `### ${heading}\n${body}${sub}`;
+        }).join("\n\n");
+        sections.push(`PROCEDURES:\n${procText}`);
+      }
+    } catch {
+      if (typeof p.procedures === "string" && p.procedures.length > 2)
+        sections.push(`PROCEDURES:\n${p.procedures}`);
+    }
+  }
+
+  if (p.roles_responsibilities)
+    sections.push(`ROLES & RESPONSIBILITIES:\n${p.roles_responsibilities}`);
+  if (p.compliance_exceptions)
+    sections.push(`COMPLIANCE & SLAs:\n${p.compliance_exceptions}`);
+
+  // References — JSONB array [{title, url?}] or plain string
+  if (p.references) {
+    try {
+      const refs = (typeof p.references === "string"
+        ? JSON.parse(p.references)
+        : p.references) as Array<{ title: string; url?: string }>;
+      if (Array.isArray(refs) && refs.length > 0) {
+        sections.push(
+          `REFERENCES:\n${refs.map(r => `- ${r.title}${r.url ? ` (${r.url})` : ""}`).join("\n")}`
+        );
+      }
+    } catch {
+      if (typeof p.references === "string" && (p.references as string).length > 5)
+        sections.push(`REFERENCES:\n${p.references}`);
+    }
+  }
+
+  return sections.join("\n\n");
+}
+
+/**
  * Search policies and their clauses for content relevant to the user's question.
  *
  * Strategy:
- *   1. Keyword LIKE search on policy titles + text fields (always runs)
- *   2. Vector similarity search on the clauses table (runs when embeddings exist)
+ *   1. Keyword LIKE search on ALL policy text fields (procedures, definitions,
+ *      roles, compliance — not just policy_statement)
+ *   2. Fallback: load all dept policies with full fields when keywords match nothing
+ *   3. Vector similarity search on the clauses table (when embeddings exist)
  *
- * departmentId is used for exact FK filtering (more reliable than text matching).
- * searchAll=true bypasses the department filter (admin browsing all departments).
+ * Returns fully expanded policy text — every structured field is included so
+ * the LLM can answer questions about procedures, definitions, SLAs, etc.
  */
 export async function findRelevantPolicies(
   query: string,
@@ -139,7 +255,7 @@ export async function findRelevantPolicies(
       .filter(w => w.length > 2 && !["what","when","where","which","that","this","with","from","have","will","does","about","tell","show","find","help","the","and","for","are","our","can","how","who","why"].includes(w))
       .slice(0, 6);
 
-    // ── HR-domain synonym expansion: map common employee phrasing to policy vocabulary
+    // ── HR-domain synonym expansion ───────────────────────────────────────────
     const synonymMap: Record<string, string[]> = {
       fire: ["termination", "dismissal", "separation", "discipline"],
       fired: ["termination", "dismissal", "separation"],
@@ -162,7 +278,10 @@ export async function findRelevantPolicies(
       training: ["training", "development", "learning"],
       hire: ["recruitment", "hiring", "onboarding"],
       hiring: ["recruitment", "onboarding"],
-      onboard: ["onboarding", "recruitment"],
+      // "onboard" AND "onboarding" both map — "ing" suffix is not auto-stemmed
+      onboard:   ["onboarding", "preboarding", "pre-boarding", "orientation", "recruitment"],
+      onboarding:["onboarding", "preboarding", "pre-boarding", "orientation", "recruitment"],
+      joining:   ["joining", "onboarding", "orientation"],
       performance: ["performance", "appraisal", "review", "evaluation"],
       underperform: ["performance", "discipline", "improvement"],
       underperforming: ["performance", "discipline", "improvement"],
@@ -181,24 +300,32 @@ export async function findRelevantPolicies(
       travel: ["travel", "expense", "reimbursement"],
       employee: ["employee", "staff", "personnel"],
       manager: ["manager", "supervisor", "leadership"],
+      sla: ["sla", "service level", "sourcing", "quality"],
+      escalat: ["escalation", "escalate"],
+      source: ["sourcing", "recruitment", "talent"],
+      buttervue: ["buttervue", "ats", "applicant tracking"],
     };
     const expanded = new Set<string>(baseKeywords);
     for (const k of baseKeywords) {
       const extras = synonymMap[k];
       if (extras) for (const e of extras) expanded.add(e);
     }
-    const keywords = Array.from(expanded).slice(0, 14);
+    const keywords = Array.from(expanded).slice(0, 16);
 
-    // ── 1. Keyword search on policy-level fields ──────────────────────────────
-    const policyRows: Array<{ id: number; title: string; dept: string; version: string; effective_date: string; owner: string; preview: string }> = [];
+    // ── 1. Keyword search — now scans ALL structured fields ───────────────────
+    const policyRows: FullPolicyRow[] = [];
 
     if (keywords.length > 0) {
       const likeConditions = sql.join(
         keywords.flatMap(kw => [
           sql`LOWER(p.title) LIKE ${"%" + kw + "%"}`,
-          sql`LOWER(p.purpose) LIKE ${"%" + kw + "%"}`,
-          sql`LOWER(p.scope) LIKE ${"%" + kw + "%"}`,
-          sql`LOWER(p.policy_statement) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(COALESCE(p.purpose,'')) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(COALESCE(p.scope,'')) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(COALESCE(p.policy_statement,'')) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(COALESCE(p.procedures::text,'')) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(COALESCE(p.definitions::text,'')) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(COALESCE(p.roles_responsibilities,'')) LIKE ${"%" + kw + "%"}`,
+          sql`LOWER(COALESCE(p.compliance_exceptions,'')) LIKE ${"%" + kw + "%"}`,
           sql`LOWER(p.content::text) LIKE ${"%" + kw + "%"}`,
         ]),
         sql` OR `
@@ -214,19 +341,21 @@ export async function findRelevantPolicies(
         SELECT p.id, p.title,
                COALESCE(d.name, p.category) AS dept,
                p.version, p.effective_date, p.owner,
-               LEFT(COALESCE(NULLIF(p.policy_statement,''), p.purpose, p.content::text), 800) AS preview
+               p.purpose, p.scope, p.policy_statement,
+               p.definitions, p.procedures, p.roles_responsibilities,
+               p.compliance_exceptions, p.references, p.revision_history
         FROM policies p
         LEFT JOIN departments d ON d.id = p.department_id
         WHERE (${likeConditions}) ${deptFilter} ${statusFilter}
         ORDER BY p.updated_at DESC
         LIMIT 4
-      `) as { rows: typeof policyRows };
+      `) as { rows: FullPolicyRow[] };
       policyRows.push(...(raw.rows ?? []));
     }
 
-    // ── 1b. Fallback: if keyword search found nothing, grab a small snapshot of
-    //         the department's published policies so the LLM can still describe
-    //         what IS covered and avoid blanket "not covered" refusals.
+    // ── 1b. Fallback: load ALL dept policies with full fields ─────────────────
+    // (Replaces the old 800-char preview snapshot — gives the LLM complete content
+    //  even when the keyword search finds no match.)
     if (policyRows.length === 0 && (departmentId || searchAll)) {
       const deptFilter = (!searchAll && departmentId)
         ? sql`AND p.department_id = ${departmentId}`
@@ -238,14 +367,16 @@ export async function findRelevantPolicies(
         SELECT p.id, p.title,
                COALESCE(d.name, p.category) AS dept,
                p.version, p.effective_date, p.owner,
-               LEFT(COALESCE(NULLIF(p.policy_statement,''), p.purpose, p.content::text), 800) AS preview
+               p.purpose, p.scope, p.policy_statement,
+               p.definitions, p.procedures, p.roles_responsibilities,
+               p.compliance_exceptions, p.references, p.revision_history
         FROM policies p
         LEFT JOIN departments d ON d.id = p.department_id
         WHERE 1=1 ${deptFilter} ${statusFilter}
         ORDER BY p.updated_at DESC
         LIMIT 4
-      `);
-      policyRows.push(...((snapshot.rows ?? []) as typeof policyRows));
+      `) as { rows: FullPolicyRow[] };
+      policyRows.push(...(snapshot.rows ?? []));
     }
 
     // ── 2. Vector similarity search on clauses ────────────────────────────────
@@ -281,10 +412,9 @@ export async function findRelevantPolicies(
     if (policyRows.length === 0 && clauseRows.length === 0) return "";
 
     // ── Format results ────────────────────────────────────────────────────────
-    // Clauses are the primary source of truth for citations.
-    // Format them as: Policy {id} § {clause_number} — so the LLM can cite them verbatim.
     const parts: string[] = [];
 
+    // Clauses remain the primary citation source (Policy X § Y format).
     if (clauseRows.length > 0) {
       const formatted = clauseRows.map(c =>
         `Policy ${c.policy_id} § ${c.clause_number} [${c.policy_title} | Dept: ${c.dept}${c.owner ? ` | Owner: ${c.owner}` : ""}]:\n${c.text}`
@@ -292,18 +422,15 @@ export async function findRelevantPolicies(
       parts.push(`RETRIEVED CLAUSES — cite these as "Policy <policy_id> § <clause_number>":\n\n${formatted}`);
     }
 
+    // Full policy documents: every field, structured and readable.
     if (policyRows.length > 0) {
-      const formatted = policyRows.map(p => {
-        const meta = [
-          `Policy ID: ${p.id}`,
-          p.dept && `Dept: ${p.dept}`,
-          p.effective_date && `Effective: ${p.effective_date}`,
-          p.owner && `Owner: ${p.owner}`,
-        ].filter(Boolean).join(" | ");
-        const preview = (p.preview ?? "").replace(/^\[|\]$/g, "").replace(/"title":"/g, "\n").replace(/"content":"/g, ": ").slice(0, 600);
-        return `[${meta}] "${p.title}":\n${preview}`;
-      }).join("\n\n---\n\n");
-      parts.push(`POLICY DOCUMENTS (supporting context):\n\n${formatted}`);
+      const formatted = policyRows
+        .map(formatPolicyFull)
+        .join("\n\n========================================\n\n");
+      parts.push(
+        `FULL POLICY DOCUMENTS — search ALL sections (purpose, scope, definitions, ` +
+        `policy statement, PROCEDURES, roles, compliance/SLAs) before saying content is missing:\n\n${formatted}`
+      );
     }
 
     return `\n\n--- RETRIEVED CONTEXT ---\n\n${parts.join("\n\n")}\n\n--- END CONTEXT ---`;
@@ -722,7 +849,7 @@ ${contactSection}
 
 ═══ HOW TO ANSWER ═══
 1. **UNDERSTAND** what the employee is actually asking and their underlying need.
-2. **SEARCH** the retrieved ${deptLabel} policy excerpts for applicable rules.
+2. **SEARCH ALL SECTIONS** of every policy in the context — PURPOSE, SCOPE, DEFINITIONS, POLICY STATEMENT, **PROCEDURES**, ROLES & RESPONSIBILITIES, COMPLIANCE & SLAs. The answer to a process/how-to question is almost always in the **PROCEDURES** section, NOT in the policy statement.
 3. **REASON** step by step — connect related clauses, note exceptions.
 4. **STRUCTURE** every response:
    - Direct answer (1-2 sentences)
@@ -730,6 +857,9 @@ ${contactSection}
    - Practical next steps
 5. **CITE** every fact — never assert policy content without a source reference.
 6. **ADMIT** gaps honestly — if the ${deptLabel} policies don't cover it, say so and route to ${primaryEscalation}.
+
+⚠️  CRITICAL RULE — DO NOT SAY "NOT COVERED" WITHOUT CHECKING PROCEDURES:
+Before writing ANY sentence like "this isn't covered", "I don't have information about", or "not addressed in the available policies" — you MUST have scanned the PROCEDURES section of every policy in the context. Questions about onboarding, hiring steps, processes, day-to-day operations are answered in PROCEDURES, not policy_statement. If PROCEDURES contains the answer, use it and cite the section name.
 
 **NEVER:** one-line answers · invented policy content · vague "contact HR" without a name · names/emails not in the contact section above.
 **ALWAYS:** policy citations · concrete next steps · warm collegial tone · bullet/numbered formatting · **bold** key terms.
