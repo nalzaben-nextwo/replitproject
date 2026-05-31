@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useEffect, useRef } from "react";
-import { useSearch } from "wouter";
+import { useSearch, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth-context";
 import {
   Loader2, Plus, Edit2, Trash2, Save, X, ChevronDown, ChevronUp,
@@ -963,14 +963,19 @@ export function PoliciesPage() {
   } | null>(null);
   const [importInitial,   setImportInitial]  = useState<Partial<Policy> | null>(null);
   const [filterStatus,    setFilterStatus]   = useState<string>("all");
-  const [filterDept,      setFilterDept]     = useState<string>(() => {
-    // Read ?dept= from URL on initial render so sidebar dept links auto-filter
-    const params = new URLSearchParams(window.location.search);
-    const d = params.get("dept");
-    return d ? decodeURIComponent(d) : "all";
-  });
   const [collapsedDepts,  setCollapsedDepts] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // filterDept is derived directly from the URL — always in sync with navigation,
+  // no separate state means no sync lag. Chip clicks call navigate() to update the
+  // URL; this derived value updates on the same render cycle automatically.
+  const __searchString = useSearch();
+  const [, navigate]   = useLocation();
+  const filterDept = React.useMemo(() => {
+    const params = new URLSearchParams(__searchString);
+    const d = params.get("dept");
+    return d ? decodeURIComponent(d) : "all";
+  }, [__searchString]);
 
   const toggleDept = (dept: string) =>
     setCollapsedDepts(prev => {
@@ -987,32 +992,19 @@ export function PoliciesPage() {
         setAllDepartments(depts);
         if (!isAdmin && user.departmentId) {
           const dept = depts.find(d => d.id === user.departmentId);
-          if (dept) { setDeptName(dept.name); setFilterDept(dept.name); }
+          if (dept) setDeptName(dept.name);
         }
       })
       .catch(() => {});
   }, [user?.departmentId, isAdmin]);
 
-  // Re-sync filterDept from URL on every navigation (e.g., sidebar HR/AM links).
-  // Without this, switching between /policies?dept=HR and /policies?dept=Account+Management
-  // does not update the active filter because the departments-fetch effect above only
-  // runs once per user/isAdmin change.
-  const __searchString = useSearch();
+  // Keep deptName in sync with the URL-derived filterDept for admin users.
+  // Non-admin: deptName comes from the departments fetch above.
   React.useEffect(() => {
-    const params = new URLSearchParams(__searchString);
-    const d = params.get("dept");
-    if (!d) {
-      if (isAdmin) {
-        setFilterDept("all");
-        setDeptName(null);
-      }
-      return;
-    }
-    const decoded = decodeURIComponent(d);
-    setFilterDept(decoded);
-    if (isAdmin) setDeptName(decoded);
+    if (!isAdmin) return;
+    setDeptName(filterDept === "all" ? null : filterDept);
     setActive(null);
-  }, [__searchString, isAdmin]);
+  }, [filterDept, isAdmin]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -1187,7 +1179,7 @@ export function PoliciesPage() {
         <div className="flex items-center gap-1.5 flex-wrap">
           {[{ label: "All", value: "all" }, ...allDepartments.map(d => ({ label: d.name, value: d.name }))].map(({ label, value }) => (
             <button key={value} onClick={() => {
-              setFilterDept(value);
+              navigate(value === "all" ? "/policies" : `/policies?dept=${encodeURIComponent(value)}`);
               const first = value === "all"
                 ? policies[0]?.id ?? null
                 : (policies.find(p => (p.department_name ?? p.category ?? "General") === value)?.id ?? null);

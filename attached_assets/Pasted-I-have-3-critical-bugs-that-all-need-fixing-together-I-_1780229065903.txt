@@ -1,0 +1,283 @@
+I have 3 critical bugs that all need fixing together. I verified each one LIVE in the production app.
+
+=============================================
+BUG 1 — POLICIES PAGE SHOWS ALL DEPARTMENTS MIXED
+=============================================
+
+When I click on the "HR" tab in /policies (URL becomes /policies?dept=HR), the page still displays BOTH groups:
+- "ACCOUNT MANAGEMENT POLICIES & PROCEDURES (1)"  
+- "HR POLICIES & PROCEDURES (15)"
+
+The dept query parameter is being ignored. The frontend renders ALL category groups regardless of which tab is clicked.
+
+FIX in portal/src/pages/policies/PoliciesPage.tsx (or wherever the policies list is):
+
+```typescript
+// Read dept from URL
+const [searchParams] = useSearchParams();
+const activeDept = searchParams.get('dept') || 'All';
+
+// Filter the policies list
+const filteredPolicies = activeDept === 'All' 
+  ? allPolicies 
+  : allPolicies.filter(p => p.category === activeDept);
+
+// Group only the filtered list
+const grouped = groupBy(filteredPolicies, 'category');
+```
+
+When user clicks the "HR" tab, navigate to /policies?dept=HR AND the displayed list must show ONLY HR policies, not mixed with AM/HRBP/Sales.
+
+When user clicks "All", show all departments grouped together.
+
+Also apply this filtering to the sidebar policy counts — HR KPIs > Policies should show count of HR policies only, AM KPIs > Policies should show AM only, etc.
+
+=============================================
+BUG 2 — ASK ME RAG IS SHALLOW (misses procedures/roles/definitions)
+=============================================
+
+User asks: "what is the employee termination procedure?"
+Chatbot reply: "I don't have a specific policy on employee termination procedures loaded in the retrieved context"
+
+But I verified the database:
+- Policy 29 "Nextwo Disciplinary Actions Policy" (HR) has 7 procedure steps directly about termination process: Initial Meeting → Official Notification → Investigation Committee Formation → Investigation Process → Disciplinary Enquiry → Documentation → Notification of Disciplinary Action
+- Policy 30 "Nextwo End of Service Policy" (HR) covers end-of-service procedures
+- Both have the keyword "termination" in their content
+
+The chatbot can't see these because the RAG only loads the `policy_statement` field. The actual termination steps are in the `procedures` JSON array which is invisible to retrieval.
+
+FIX — make RAG load and search ALL policy fields:
+
+```typescript
+async function buildDeepPolicyContext(departmentName: string, userQuestion: string) {
+  // Get ALL policies for this department
+  const policies = await db.query.policies.findMany({ 
+    where: eq(policies.category, departmentName) 
+  });
+  
+  // Build comprehensive text representation of each policy with ALL fields
+  return policies.map(p => {
+    const sections = [`=== POLICY ${p.id}: ${p.title} (${p.category}) ===`];
+    
+    // 1. PURPOSE
+    if (p.purpose) sections.push(`PURPOSE:\n${p.purpose}`);
+    
+    // 2. SCOPE
+    if (p.scope) sections.push(`SCOPE:\n${p.scope}`);
+    
+    // 3. DEFINITIONS (array OR string)
+    if (p.definitions) {
+      if (Array.isArray(p.definitions) && p.definitions.length > 0) {
+        const defs = p.definitions.map(d => `- ${d.term}: ${d.definition}`).join('\n');
+        sections.push(`DEFINITIONS:\n${defs}`);
+      } else if (typeof p.definitions === 'string' && p.definitions.length > 2) {
+        sections.push(`DEFINITIONS:\n${p.definitions}`);
+      }
+    }
+    
+    // 4. POLICY STATEMENT
+    if (p.policy_statement) {
+      const ps = typeof p.policy_statement === 'string' ? p.policy_statement : JSON.stringify(p.policy_statement);
+      if (ps.length > 5) sections.push(`POLICY STATEMENT:\n${ps}`);
+    }
+    
+    // 5. PROCEDURES (this is the BIG MISS — most content lives here)
+    if (p.procedures) {
+      if (Array.isArray(p.procedures) && p.procedures.length > 0) {
+        const procs = p.procedures.map(proc => {
+          const title = proc.step || proc.section_title || proc.title || 'Procedure';
+          const desc = proc.description || proc.raw_content || proc.content || proc.action || '';
+          const owner = proc.owner ? ` (Owner: ${proc.owner})` : '';
+          const freq = proc.frequency ? ` (Frequency: ${proc.frequency})` : '';
+          return `### ${title}${owner}${freq}\n${desc}`;
+        }).join('\n\n');
+        sections.push(`PROCEDURES:\n${procs}`);
+      } else if (typeof p.procedures === 'string' && p.procedures.length > 5) {
+        sections.push(`PROCEDURES:\n${p.procedures}`);
+      }
+    }
+    
+    // 6. ROLES & RESPONSIBILITIES
+    if (p.roles_responsibilities) {
+      if (Array.isArray(p.roles_responsibilities)) {
+        const roles = p.roles_responsibilities.map(r => `- ${r.role || r.name}: ${r.responsibilities || r.description}`).join('\n');
+        sections.push(`ROLES & RESPONSIBILITIES:\n${roles}`);
+      } else {
+        const r = typeof p.roles_responsibilities === 'string' ? p.roles_responsibilities : JSON.stringify(p.roles_responsibilities);
+        if (r.length > 5) sections.push(`ROLES & RESPONSIBILITIES:\n${r}`);
+      }
+    }
+    
+    // 7. COMPLIANCE & EXCEPTIONS (includes KPIs, SLAs)
+    if (p.compliance_exceptions) {
+      const c = typeof p.compliance_exceptions === 'string' ? p.compliance_exceptions : JSON.stringify(p.compliance_exceptions);
+      if (c.length > 5) sections.push(`COMPLIANCE / KPIs / SLAs:\n${c}`);
+    }
+    
+    // 8. REFERENCES
+    if (p.references) {
+      const refs = Array.isArray(p.references) ? p.references.join('\n- ') : p.references;
+      const r = typeof refs === 'string' ? refs : JSON.stringify(refs);
+      if (r.length > 5) sections.push(`REFERENCES:\n- ${r}`);
+    }
+    
+    // 9. REVISION HISTORY
+    if (p.revision_history) {
+      if (Array.isArray(p.revision_history) && p.revision_history.length > 0) {
+        const hist = p.revision_history.map(h => `- v${h.version} (${h.date}): ${h.description}`).join('\n');
+        sections.push(`REVISION HISTORY:\n${hist}`);
+      }
+    }
+    
+    return sections.join('\n\n');
+  }).join('\n\n========================================\n\n');
+}
+```
+
+=============================================
+BUG 3 — DEPARTMENT ISOLATION IN ASK ME
+=============================================
+
+Each department's chatbot must ONLY see its own department's policies. No cross-department leakage.
+
+The chatbot UI already has a department selector (badge in top-right). When user is on HRBP department:
+- Only HRBP policies should be retrieved
+- Only HRBP manager/contacts should be recommended  
+- Chatbot should NEVER mention policies/people from other departments
+
+FIX — in the chat backend (routes/openai.ts or chat handler):
+
+```typescript
+// When a chat message comes in, determine the department scope
+async function handleChatMessage(req, res) {
+  const userId = req.user.id;
+  const { conversationId, message } = req.body;
+  
+  // Get the conversation's dept context
+  const conversation = await db.query.conversations.findFirst({ 
+    where: eq(conversations.id, conversationId) 
+  });
+  
+  // Department scope from conversation, fallback to user's own department
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  const deptName = conversation.dept_name || user.department?.name;
+  
+  if (!deptName || deptName === 'All Departments') {
+    // For "All Departments" mode, show all but mark cross-dept clearly
+    // For SUPER_ADMIN only
+    if (user.role !== 'SUPER_ADMIN') {
+      return res.status(400).json({ error: 'You must select a department' });
+    }
+  }
+  
+  // Build DEPARTMENT-ISOLATED context
+  const policyContext = await buildDeepPolicyContext(deptName, message);
+  
+  // Get THIS department's manager (not Linda Hdeib hardcoded)
+  const deptRow = await db.query.departments.findFirst({ where: eq(departments.name, deptName) });
+  const deptManager = await db.query.users.findFirst({
+    where: and(eq(users.departmentId, deptRow.id), eq(users.role, 'MANAGER'))
+  });
+  
+  const managerLine = deptManager 
+    ? `${deptManager.username} (${deptManager.email})`
+    : `the ${deptName} department head`;
+  
+  const systemPrompt = `You are "Ask Me" — the policy assistant for the ${deptName} department at Nextwo.
+
+=== STRICT ISOLATION ===
+You ONLY answer based on ${deptName} department policies (provided below). 
+You do NOT reference policies from HR, AM, HRBP, or Sales unless they are this user's department.
+You do NOT recommend contacts from other departments.
+
+=== CONTACT INFORMATION ===
+- ${deptName} Department Manager: ${managerLine}
+- User asking the question: ${user.username} (${user.role})
+
+When the user needs to follow up:
+1. First, suggest the relevant policy section (cite "Policy X §Y")
+2. If still needs human contact, recommend ${managerLine}
+3. NEVER mention Linda Hdeib unless this is the HR department
+4. NEVER mention Khaled Ishaq unless this is the Account Management department
+5. NEVER mention names not in the contact list above
+
+=== DEEP POLICY SEARCH RULES ===
+The policies below contain MULTIPLE sections per policy:
+- PURPOSE — what the policy aims to achieve
+- SCOPE — who/what it applies to
+- DEFINITIONS — key terms and acronyms (search here for "what is X?")
+- POLICY STATEMENT — the rules
+- PROCEDURES — step-by-step processes (search here for "how do I X?", "what's the process for X?")
+- ROLES & RESPONSIBILITIES — who does what (search here for "who handles X?")
+- COMPLIANCE / KPIs / SLAs — targets and consequences (search here for "what's the SLA?", "what happens if X?")
+- REFERENCES — related policies
+- REVISION HISTORY — version changes
+
+BEFORE saying "this isn't covered", you MUST scan ALL nine section types across ALL provided policies.
+
+For example:
+- Termination → check PROCEDURES (likely a Disciplinary Actions or End of Service policy)
+- Onboarding → check PROCEDURES (Section 3 of HRB Policy has Pre-boarding & Day 1 Orientation)
+- SLAs / KPIs → check COMPLIANCE
+- Stakeholder definitions → check ROLES & RESPONSIBILITIES or DEFINITIONS
+- What is "Buttervue"/"Cost Sheet"/etc → check DEFINITIONS
+
+=== POLICIES AVAILABLE (${deptName} department only) ===
+${policyContext}
+
+=== USER QUESTION ===
+${message}
+
+=== ANSWER FORMAT ===
+1. Direct answer to the question (1-2 sentences)
+2. Supporting details from policies with citation chips (e.g., "Policy 29 §3.2")
+3. Practical next steps the user can take today
+4. If escalation needed: recommend the ${deptName} contact above
+
+If you genuinely can't find the answer after scanning ALL sections of ALL ${deptName} policies, say so clearly AND list which policies you searched.`;
+
+  // Call Claude API
+  const response = await anthropic.messages.create({
+    model: 'claude-sonnet-4-6',
+    max_tokens: 2000,
+    system: systemPrompt,
+    messages: conversationHistory
+  });
+  
+  return res.json(response);
+}
+```
+
+=============================================
+=== VERIFICATION TESTS ===
+=============================================
+
+After all 3 fixes deployed, run these:
+
+TEST 1 — Policies page filter
+- Navigate to /policies?dept=HR → should show ONLY 15 HR policies (no AM/HRBP/Sales)
+- Navigate to /policies?dept=HRBP → should show ONLY 1 HRBP policy
+- Navigate to /policies?dept=All → should show all 18
+
+TEST 2 — Termination question (was failing)
+Login as Sahar (HR Employee). Ask: "what is the employee termination procedure?"
+EXPECTED: Cites Policy 29 (Disciplinary Actions) §3 with the 7 steps: Initial Meeting → Official Notification → Investigation Committee → Investigation Process → Disciplinary Enquiry → Documentation → Notification.
+EXPECTED: Also mentions Policy 30 (End of Service) for the offboarding side.
+EXPECTED: Recommends Linda Hdeib (HR Manager).
+
+TEST 3 — Onboarding question (was failing)
+Login as Anas (HRBP Manager). Ask: "how does onboarding work?"
+EXPECTED: Cites Policy 51 §3.2 with Phase 1 (Pre-boarding & Welcome Email/Call) and Phase 2 (Day 1 Orientation, Joining Kit, Equipment Provisioning).
+EXPECTED: Does NOT recommend Linda Hdeib. Recommends Anas himself or HR Business Manager (per Policy 51 §1.7 escalation matrix).
+
+TEST 4 — Definition lookup
+Anas asks: "what is Buttervue?"
+EXPECTED: Cites Policy 51 §1.4 Definitions table with the full definition: "The proprietary recruitment and Applicant Tracking System (ATS) utilized by the HRB department to manage the end-to-end hiring lifecycle."
+(Note: this requires the Definitions table parsing fix from my previous message)
+
+TEST 5 — Cross-department leakage check
+Anas (HRBP) asks: "what is the leave policy?"
+EXPECTED: Says "Leave policy is part of HR department policies, not HRBP. You should contact Linda Hdeib (HR Manager) or check the HR policies section."
+EXPECTED: Does NOT pull HR policy content into the HRBP chatbot.
+
+Send screenshots of all 5 tests confirmed.
