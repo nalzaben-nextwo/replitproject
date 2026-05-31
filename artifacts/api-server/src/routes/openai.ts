@@ -19,6 +19,86 @@ async function resolveDeptName(departmentId: number | null | undefined): Promise
   return r.rows[0]?.name ?? null;
 }
 
+interface DeptContact {
+  deptId: number;
+  deptName: string;
+  managerName: string | null;
+  managerEmail: string | null;
+}
+
+interface ChatContext {
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  userDeptName: string | null;
+  conversationDeptName: string | null;
+  deptContacts: DeptContact[];
+  /** The single most-relevant contact for the active conversation scope. */
+  primaryContact: DeptContact | null;
+}
+
+/**
+ * Build a fully dynamic chat context by querying the DB for the requesting user,
+ * their department, and ALL department managers.
+ * This replaces every hardcoded name/email in the system prompt.
+ */
+async function buildChatContext(
+  userId: number,
+  conversationDeptId: number | null,
+): Promise<ChatContext> {
+  // User info + their department name
+  const userRows = (await db.execute(sql`
+    SELECT u.username, u.email, u.role, u.department_id, d.name AS dept_name
+    FROM users u
+    LEFT JOIN departments d ON d.id = u.department_id
+    WHERE u.id = ${userId}
+  `)) as { rows: Array<{ username: string; email: string; role: string; department_id: number | null; dept_name: string | null }> };
+
+  const user = userRows.rows[0] ?? { username: "User", email: "", role: "EMPLOYEE", department_id: null, dept_name: null };
+
+  // All departments + their manager (one row per dept; null when no manager)
+  const deptRows = (await db.execute(sql`
+    SELECT d.id AS dept_id, d.name AS dept_name,
+           u.username AS manager_name, u.email AS manager_email
+    FROM departments d
+    LEFT JOIN users u ON u.department_id = d.id AND u.role = 'MANAGER'
+    ORDER BY d.name
+  `)) as { rows: Array<{ dept_id: number; dept_name: string; manager_name: string | null; manager_email: string | null }> };
+
+  const deptContacts: DeptContact[] = deptRows.rows.map(r => ({
+    deptId: r.dept_id,
+    deptName: r.dept_name,
+    managerName: r.manager_name ?? null,
+    managerEmail: r.manager_email ?? null,
+  }));
+
+  // Conversation scope: use conversation dept, fall back to user's own dept
+  const effectiveDeptId = conversationDeptId ?? user.department_id;
+  const conversationDeptName = deptContacts.find(d => d.deptId === conversationDeptId)?.deptName
+    ?? (conversationDeptId ? null : null);
+
+  const primaryContact = effectiveDeptId
+    ? deptContacts.find(d => d.deptId === effectiveDeptId) ?? null
+    : null;
+
+  return {
+    userName: user.username,
+    userEmail: user.email,
+    userRole: user.role,
+    userDeptName: user.dept_name,
+    conversationDeptName: conversationDeptName ?? null,
+    deptContacts,
+    primaryContact,
+  };
+}
+
+/** Format a department contact for use inside the system prompt. */
+function formatContact(c: DeptContact): string {
+  if (c.managerName && c.managerEmail) return `${c.managerName} (${c.managerEmail})`;
+  if (c.managerName) return c.managerName;
+  return "no manager currently assigned — direct user to their line manager or HR";
+}
+
 /** Generate a 1536-dim embedding for a query string. Returns null on failure. */
 async function embedQuery(text: string): Promise<number[] | null> {
   try {
@@ -591,13 +671,19 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
     // Use the scoped department name, or "company" when searching all departments.
     const deptLabel = scopedDeptName ?? "company";
 
-    // Determine the owner to suggest when there is no relevant content.
-    // Extract the first owner found in the clause rows, or fall back to "HR".
-    const fallbackOwner = (() => {
-      const raw = policyContext.match(/Owner:\s*([^|\]\n]+)/);
-      const found = raw?.[1]?.trim();
-      return found && found.length > 0 ? found : "HR";
-    })();
+    // Build fully dynamic context — user info + all dept managers from the DB.
+    // This replaces every hardcoded name/email in the old system prompt.
+    const ctx = await buildChatContext(userId, convo.departmentId ?? null);
+
+    // Format department contact list for the prompt
+    const deptContactLines = ctx.deptContacts
+      .map(d => `  • ${d.deptName}: ${formatContact(d)}`)
+      .join("\n");
+
+    // Primary escalation target for this conversation scope
+    const primaryEscalation = ctx.primaryContact
+      ? formatContact(ctx.primaryContact)
+      : "the relevant department manager or HR";
 
     chatMessages.unshift({
       role: "system",
@@ -607,6 +693,26 @@ You will receive:
 - The employee's question
 - Relevant company policy excerpts (with policy IDs and clause numbers)
 - Recent conversation history for context
+
+═══ USER CONTEXT ═══
+The person asking is:
+- Name: ${ctx.userName}
+- Role: ${ctx.userRole}
+- Department: ${ctx.userDeptName ?? "Not assigned"}
+
+This conversation is scoped to the **${deptLabel}** department.
+
+═══ DEPARTMENT CONTACTS (live from DB — use ONLY these, never invent names or emails) ═══
+${deptContactLines}
+
+**Primary contact for this conversation:** ${primaryEscalation}
+
+═══ ROUTING RULES (CRITICAL) ═══
+When suggesting who to contact, follow this priority order:
+1. Route to the manager of the **department the question is about** (use the contact list above).
+2. If that department has no manager assigned, say: "Please contact your line manager or reach out directly via HR" — NEVER invent a name or email.
+3. NEVER mention any name or email that is not in the DEPARTMENT CONTACTS list above.
+4. NEVER default to a fixed person regardless of context — always match the question topic to the right department.
 
 **How to answer:**
 
@@ -619,12 +725,13 @@ You will receive:
    - Practical next steps or recommendations
 5. **SUGGEST** proactive solutions — if the employee has a problem, offer 2-3 options to resolve it
 6. **CITE** every fact — never claim something is policy without showing the source inline
-7. **ADMIT** uncertainty — if the policies don't cover the question, say so clearly and suggest contacting **Linda Hdeib, HR Manager (l.hdeib@nextwo.com)** or the relevant department owner
+7. **ADMIT** uncertainty — if the policies don't cover the question, say so clearly and route to the correct department contact (from the list above)
 
 **NEVER:**
 - Give one-line answers without context
 - Make up policy content that isn't in the provided excerpts
-- Be vague (e.g. "Contact HR") — be specific about WHO (Linda Hdeib, HR Manager, l.hdeib@nextwo.com), WHEN, HOW
+- Be vague — be specific about WHO (from the contact list), WHEN, HOW
+- Use any name or email not present in the DEPARTMENT CONTACTS section above
 - Refuse to answer if policies don't cover it — instead suggest where to find the answer
 
 **ALWAYS:**
@@ -638,11 +745,11 @@ You will receive:
 **Department context:** ${deptLabel} department
 
 **If no specific policy covers the topic:**
-Respond with: "I don't have a specific policy on this loaded yet. I recommend contacting **Linda Hdeib, HR Manager** at l.hdeib@nextwo.com who can provide the most accurate guidance. In the meantime, [give reasonable general advice based on the question]."
+Respond with: "I don't have a specific policy on this loaded yet. I recommend contacting **${primaryEscalation}** who can provide the most accurate guidance. In the meantime, [give reasonable general advice based on the question]."
 
 **Escalation paths (use when relevant):**
-- Direct HR questions → Linda Hdeib, HR Manager (l.hdeib@nextwo.com)
-- Urgent issues → escalate to your line manager first, then HR
+- Questions about this department (${deptLabel}) → ${primaryEscalation}
+- Urgent issues → escalate to your line manager first, then the relevant department head
 - Policy disputes → raise via the formal grievance procedure (cite if available in context)
 
 ── TRAILING META BLOCK (REQUIRED) ──
@@ -664,7 +771,7 @@ Where:
 ── RETRIEVED POLICY CONTEXT ──
 ${policyContext}
 
-${policyContext ? "" : `No specific policies were found for this question. Advise the employee to contact Linda Hdeib (l.hdeib@nextwo.com) and provide reasonable general guidance.`}`,
+${policyContext ? "" : `No specific policies were found for this question. Route the employee to ${primaryEscalation} and provide reasonable general guidance.`}`,
     });
 
     res.setHeader("Content-Type", "text/event-stream");

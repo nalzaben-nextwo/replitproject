@@ -1,0 +1,155 @@
+BUG: Ask Me chatbot is hardcoding "Linda Hdeib, HR Manager, l.hdeib@nextwo.com" in EVERY answer regardless of which department the user belongs to or asks about.
+
+I verified this live:
+- Logged in as Anas Flaifel (MANAGER, HRBP department, id 151)
+- Selected HRBP department badge in chat
+- Asked: "i want to know how the onboarding"
+- Reply included: "Contact HR directly: Reach out to Linda Hdeib, HR Manager at l.hdeib@nextwo.com"
+
+This is wrong because:
+1. Anas is HRBP, not HR — he should be routed to his own department's contact
+2. Linda's name/email is HARDCODED in the system prompt — it's not pulled from the database
+
+=== THE FIX ===
+
+In the chat backend (likely routes/openai.ts or routes/chat.ts), find where the Claude API is called for the conversation. The system prompt currently contains something like:
+
+"...if you don't know, suggest contacting Linda Hdeib (HR Manager) at l.hdeib@nextwo.com..."
+
+REMOVE all hardcoded names/emails. Replace with DYNAMIC context injection.
+
+=== STEP 1: BUILD A DEPT CONTEXT OBJECT BEFORE EVERY CHAT REQUEST ===
+
+```typescript
+async function buildChatContext(userId: number, conversationDeptId?: number) {
+  // Get current user
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  
+  // Get user's own department + manager
+  const userDept = user.departmentId
+    ? await db.query.departments.findFirst({ where: eq(departments.id, user.departmentId) })
+    : null;
+  
+  const userDeptManager = userDept
+    ? await db.query.users.findFirst({
+        where: and(eq(users.departmentId, userDept.id), eq(users.role, 'MANAGER'))
+      })
+    : null;
+  
+  // Get all departments with their managers (for cross-department questions)
+  const allDepts = await db.query.departments.findMany();
+  const deptContacts = await Promise.all(allDepts.map(async d => {
+    const mgr = await db.query.users.findFirst({
+      where: and(eq(users.departmentId, d.id), eq(users.role, 'MANAGER'))
+    });
+    return {
+      name: d.name,
+      manager_name: mgr?.username || null,
+      manager_email: mgr?.email || null
+    };
+  }));
+  
+  // Determine the most relevant manager for this conversation
+  const conversationDept = conversationDeptId 
+    ? allDepts.find(d => d.id === conversationDeptId)
+    : userDept;
+  
+  const relevantManager = conversationDept
+    ? deptContacts.find(c => c.name === conversationDept.name)
+    : userDeptManager;
+  
+  return { user, userDept, userDeptManager, allDepts, deptContacts, conversationDept, relevantManager };
+}
+```
+
+=== STEP 2: PASS DYNAMIC CONTEXT TO CLAUDE'S SYSTEM PROMPT ===
+
+Replace the hardcoded system prompt with one that uses the dynamic context:
+
+```typescript
+const ctx = await buildChatContext(userId, conversationDeptId);
+
+const systemPrompt = `You are "Ask Me", the Nextwo HR & policies assistant.
+
+=== USER CONTEXT ===
+The user asking this question is:
+- Name: ${ctx.user.username}
+- Role: ${ctx.user.role}
+- Department: ${ctx.userDept?.name || 'Not assigned'}
+
+=== CURRENT CONVERSATION CONTEXT ===
+The user has selected the "${ctx.conversationDept?.name || 'All Departments'}" department filter for this conversation.
+
+=== DEPARTMENT CONTACTS (use these — do NOT make up names or emails) ===
+${ctx.deptContacts.map(d => 
+  `- ${d.name}: ${d.manager_name ? `${d.manager_name} (${d.manager_email})` : 'No manager assigned yet — direct user to their line manager'}`
+).join('\n')}
+
+=== ROUTING RULES (CRITICAL) ===
+When suggesting who to contact:
+1. FIRST priority: the manager of the department the question is about
+   - If user asks about HRBP topics → route to ${ctx.deptContacts.find(d => d.name === 'HRBP')?.manager_name || 'HRBP department head'}
+   - If user asks about Account Management → route to ${ctx.deptContacts.find(d => d.name === 'Account Management')?.manager_name || 'AM department head'}
+   - If user asks about HR topics (leave, payroll, benefits) → route to ${ctx.deptContacts.find(d => d.name === 'HR')?.manager_name || 'HR department head'}
+   - If user asks about Sales → route to ${ctx.deptContacts.find(d => d.name === 'Sales')?.manager_name || 'Sales department head'}
+   
+2. SECOND priority: the user's OWN department manager (${ctx.userDeptManager?.username || 'their line manager'} at ${ctx.userDeptManager?.email || 'unknown'})
+
+3. NEVER mention Linda Hdeib, Anas Flaifel, or any other name unless you see it in the DEPARTMENT CONTACTS list above. NEVER hardcode any email — use only what's in the context.
+
+4. If the relevant department has NO manager assigned, say "Please contact your line manager or HR directly" — do NOT make up a name.
+
+=== AVAILABLE POLICIES ===
+${policiesContext}
+
+=== USER'S QUESTION ===
+${userQuestion}
+`;
+```
+
+=== STEP 3: PASS deptId TO CONVERSATION + MESSAGE ===
+
+When the user selects a department badge in the chat UI (e.g. "HRBP"), the frontend must pass deptId in BOTH:
+- POST /api/openai/conversations (when starting a new chat)
+- POST /api/openai/conversations/:id/messages (when sending each message)
+
+Make sure conversation.dept_id is stored in DB and read on every message.
+
+=== STEP 4: FIX MISSING DEPARTMENT MANAGERS ===
+
+Currently 3 of 4 departments have NO MANAGER assigned:
+- HR: needs Linda Hdeib (id varies, l.hdeib@nextwo.com) as manager
+- Account Management: needs Khaled Ishaq (k.ishaq@nextwo.com) as manager  
+- Sales: empty (0 members) — can be ignored or add a placeholder
+
+The users exist with role=MANAGER but department_id linkage may be wrong. Run:
+
+```sql
+-- Diagnose
+SELECT u.id, u.username, u.email, u.role, u.department_id, d.name AS dept_name
+FROM users u
+LEFT JOIN departments d ON u.department_id = d.id
+WHERE u.role = 'MANAGER';
+
+-- Fix if missing (replace IDs with actual ones from above query)
+UPDATE users SET department_id = 1 WHERE email = 'l.hdeib@nextwo.com';
+UPDATE users SET department_id = 3 WHERE email = 'k.ishaq@nextwo.com';
+```
+
+=== VERIFICATION TESTS ===
+
+After fixing, test these 4 scenarios:
+
+TEST 1 — Anas (HRBP Manager) asks about HRBP onboarding:
+Expected: "For more details, contact me directly — Anas Flaifel (a.flaifel@nextwo.com)" OR redirect to his own line manager (CCO/CEO), NEVER Linda.
+
+TEST 2 — Sahar (HR Employee) asks about leave policy:
+Expected: "Contact Linda Hdeib (HR Manager) at l.hdeib@nextwo.com"
+
+TEST 3 — Khaled (AM Manager) asks about client handoff:
+Expected: Routes to him OR to CCO — never to Linda.
+
+TEST 4 — Anas asks an HR-related question with "HRBP" badge selected:
+Expected: Should note this is outside HRBP scope AND route to Linda Hdeib (HR) — not Anas himself.
+
+Confirm by sharing screenshots of the 4 test answers.
