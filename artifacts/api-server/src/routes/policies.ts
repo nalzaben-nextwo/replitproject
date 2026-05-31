@@ -635,20 +635,25 @@ const MAMMOTH_STYLE_MAP = [
  *  2. <p>N. / N.M  Short Title</p> — numbered section heading (tight length/format guard)
  */
 function promoteBoldHeadings(html: string): string {
-  // Pattern 1: fully-bold paragraph (entire content wrapped in <strong>)
+  // Pattern 1: paragraph where ALL visible text is inside <strong> tags.
+  // Handles three common Word-to-HTML output shapes:
+  //   a) <p><strong>Text</strong></p>
+  //   b) <p><strong>Part1</strong><strong> Part2</strong></p>  (adjacent strongs)
+  //   c) <p><strong>Text</strong><br /></p>                    (trailing <br>)
+  // The text is re-assembled by stripping all inner tags.
   html = html.replace(
-    /<p><strong>([^<]{2,120})<\/strong><\/p>/gi,
-    (match, content) => {
-      const text = content.trim();
+    /<p>((?:<strong>[^<]*<\/strong>\s*)+)(?:<br\s*\/?>)?\s*<\/p>/gi,
+    (match, strongContent) => {
+      const text = strongContent.replace(/<[^>]+>/g, "").trim();
       if (
         text.length >= 3 &&
         text.length <= 120 &&
         /[a-zA-Z]/.test(text) &&
-        !/[,?!]\s*$/.test(text) &&     // no sentence-ending punctuation
+        !/[.,?!]\s*$/.test(text) &&    // no sentence-ending punctuation (incl. period)
         !text.startsWith("•") &&
         !text.startsWith("-")
       ) {
-        return `<h2>${content}</h2>`;
+        return `<h2>${text}</h2>`;
       }
       return match;
     }
@@ -676,6 +681,22 @@ function promoteBoldHeadings(html: string): string {
         !/\b(must|shall|should|will|may|can|is|are|was|were)\b/i.test(titlePart)
       ) {
         return `<h2>${content}</h2>`;
+      }
+      return match;
+    }
+  );
+
+  // Pattern 3: plain <p> whose ENTIRE text (no inner tags) exactly matches a
+  // well-known section heading phrase. Last-resort for documents that use plain,
+  // unformatted, un-numbered paragraphs as section headings.
+  // The regex anchors (^ and $) ensure the WHOLE paragraph text matches, so
+  // body sentences like "See all employees for details." don't trigger this.
+  html = html.replace(
+    /<p>([^<]{3,90})<\/p>/gi,
+    (match, content) => {
+      const text = content.trim();
+      if (/^(purpose|objectives?|scope|applicability|definitions?|terminology|glossary|procedures?|processes?|workflow|roles?\s*(?:and|&|\/)\s*responsibilit\w*|roles?\s*(?:and|&|\/)\s*accountabilit\w*|responsibilities|roles?|governance|references?|related\s*documents?|related\s*polic(?:y|ies)|see\s*also|appendix|annex|revision\s*history|version\s*history|document\s*(?:control|history|information)|change\s*log|compliance|enforcement|kpi[s]?|general\s*provisions?)$/i.test(text)) {
+        return `<h2>${text}</h2>`;
       }
       return match;
     }
@@ -723,9 +744,13 @@ const FIELD_MATCHERS: Array<{ field: PolicyField; re: RegExp }> = [
   // "arrangements?" and "reimburs\w*" are written with explicit suffix/greedy-\w*
   // so the trailing \b lands at the true end of the word (not mid-stem).
   { field: "procedures", re: /\b(procedures?|processes?|workflow|steps?|how\s*(to)?|application\s*(process|procedure)|request\s*(process|procedure|and\s+preparation)?|arrangements?|advance[sd]?|reimburs\w*|provisioning|activation|handoff|checklist|preparation|maintenance|equipment\s+(issue|provision|standards?)|operation|allocation|distribution)\b/i },
-  { field: "roles_responsibilities", re: /\b(roles?\s*(and|&)?\s*responsibilit|governance|organization|raci|stakeholder|accountability)/i },
+  // roles: "roles?\b" standalone catches a heading of just "Roles"; the compound
+  // pattern catches "Roles and Responsibilities", "Roles & Accountabilities", etc.
+  { field: "roles_responsibilities", re: /\b(roles?\s*(and|&|\/)\s*(?:responsibilit|accountabilit)\w*|roles?\b|governance|organization|raci|stakeholder|accountability)/i },
   { field: "compliance_exceptions",  re: /\b(compliance|kpis?|exceptions?|enforcement|audit|penalt|violation|consequence|non.?compliance)/i },
-  { field: "references", re: /\b(references?|related\s*doc|see\s*also|appendix|annex|supporting\s*doc)\b/i },
+  // references: "doc\w*" and "polic\w*" consume the full word so \b lands at the true
+  // word end — fixes "related\s*doc\b" failing on "Related Documents".
+  { field: "references", re: /\b(references?|related\s*doc\w*|related\s*polic\w*|see\s*also|appendix|annex|supporting\s*doc\w*)\b/i },
   { field: "revision_history", re: /\b(revision\s*history|change\s*log|version\s*history|document\s*(history|control|information)|amendment\s*record)/i },
   { field: "policy_statement", re: /\b(policy(\s*statement)?|rules?|principles?|standards?|requirements?)\b/i },
 ];

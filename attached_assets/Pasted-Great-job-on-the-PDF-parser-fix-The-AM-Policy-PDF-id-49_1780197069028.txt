@@ -1,0 +1,59 @@
+Great job on the PDF parser fix! The AM Policy PDF (id 49) now parses beautifully — all 9 fields populated with 6,000+ chars total. The Ask Me chatbot is working brilliantly and the JSON streaming error is fixed.
+
+However, the DOCX parser still has gaps. I verified live by querying the database for the 3 HR docs that were re-uploaded:
+
+Policy 45 (Vacations & Leaves): purpose=388, procs=1620 ✓ but scope=0, roles=0, refs=0, revision_history=0
+Policy 46 (Office Computing): purpose=350, procs=1440 ✓ but scope=0, roles=0, refs=0, revision_history=0
+Policy 47 (Business Travel): purpose=179, scope=304, procs=5689 ✓ but roles=0, refs=0, revision_history=0
+
+VS Policy 49 (AM PDF — works perfectly):
+- purpose=360, scope=311, definitions=1321, procs=3906 (8 entries), roles=350, compliance=356, refs=120, revision_history=102
+
+The PDF parser detects ALL fields. The DOCX parser still misses:
+- Roles & Responsibilities (despite docs having clear "Roles" headings + role tables)
+- References / Related Documents (despite docs listing them at the end)
+- Revision History / Document Control (despite docs having these tables)
+- Scope (for some docs where it's not the first heading)
+
+PLEASE APPLY THE SAME PARSING LOGIC TO DOCX FILES:
+
+1. For DOCX, use mammoth to convert to HTML with heading style preservation:
+```javascript
+const result = await mammoth.convertToHtml({ buffer }, {
+  styleMap: [
+    "p[style-name='Heading 1'] => h1",
+    "p[style-name='Heading 2'] => h2",
+    "p[style-name='Heading 3'] => h3",
+    "p[style-name='MdHeading1'] => h1",
+    "p[style-name='MdHeading2'] => h2",
+    "p[style-name='MdHeading3'] => h3"
+  ]
+});
+```
+
+2. After converting to HTML, use the same section-splitting logic that works for PDFs. Strip numbered prefixes ("5.2 Roles" → "roles") before matching:
+
+```javascript
+const stripNum = s => s.replace(/^[\d.\s]+/, '').trim().toLowerCase();
+```
+
+3. Match these synonyms for each field:
+- ROLES: "roles", "responsibilities", "governance", "raci", "organization", "hierarchy"
+- REFERENCES: "references", "related documents", "see also", "appendix", "annex", "related policy"
+- REVISION HISTORY: "revision history", "version history", "document control", "change log", "document history"
+
+4. Parse DOCX tables (doc.tables array) and route them:
+- Table after "Document Control" heading → revision_history
+- Table after "Roles & Responsibilities" → roles_responsibilities
+- Table after "Definitions" → definitions
+- Table inside "Procedures" → procedures with {step, action, owner, frequency}
+
+5. After fixing, re-import the 3 HR docs and verify with GET /api/policies/{id}:
+
+Business Travel (id 47): roles should be 200+ chars, revision_history 50+ chars
+Vacations & Leaves (id 45): scope 100+ chars, roles 300+ chars (it has clear sections)
+Office Computing (id 46): scope 150+ chars, roles 400+ chars (mentions IT, HR responsibilities)
+
+The goal is for all HR DOCX policies to match the quality of the AM PDF — all 9 fields filled.
+
+Share the API response for /api/policies/45 after the fix to verify.
