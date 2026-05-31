@@ -1179,12 +1179,14 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
       return void res.status(400).json({ message: "Legacy .xls format is not supported. Please save as .xlsx." });
 
     } else if (ext === "pdf" || mime === "application/pdf") {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const pdfMod = await import("pdf-parse") as any;
-      const pdfParse = pdfMod.default ?? pdfMod;
-      const data = await pdfParse(file.buffer, { max: 100 });
-      if (data.text.length > 500_000) return void res.status(422).json({ message: "File content is too large to process." });
-      text = data.text;
+      // pdf-parse v2 uses a class-based API: new PDFParse({ data: buffer }).getText()
+      // The old v1 pattern (pdfMod.default ?? pdfMod)(buffer) no longer works.
+      const { PDFParse } = await import("pdf-parse") as any;
+      const parser = new PDFParse({ data: file.buffer });
+      const result = await parser.getText();
+      const rawText: string = result.text ?? "";
+      if (rawText.length > 500_000) return void res.status(422).json({ message: "File content is too large to process." });
+      text = rawText;
 
     } else {
       return void res.status(400).json({ message: `Unsupported file type: .${ext}` });
@@ -1194,9 +1196,21 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
 
     const parsed = await parseWithAI(text.trim(), file.originalname);
     res.json({ filename: file.originalname, parsed });
-  } catch (err) {
-    console.error("Policy import error:", err);
-    res.status(500).json({ message: "Failed to extract content from file" });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    const stack   = err instanceof Error ? err.stack : undefined;
+    console.error("[PDF Import Error]", {
+      filename: (req.file?.originalname ?? "unknown"),
+      size:     req.file?.size,
+      mimetype: req.file?.mimetype,
+      error:    message,
+      stack,
+    });
+    res.status(500).json({
+      message: "Failed to extract content from file",
+      detail:  message,
+      hint:    "PDF may be encrypted, image-only (scanned), or use unsupported features. Try re-saving from Word as 'PDF' or upload as DOCX instead.",
+    });
   }
 });
 

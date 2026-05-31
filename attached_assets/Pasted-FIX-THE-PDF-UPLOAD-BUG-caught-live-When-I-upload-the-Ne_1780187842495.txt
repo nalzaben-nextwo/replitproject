@@ -1,0 +1,147 @@
+FIX THE PDF UPLOAD BUG — caught live:
+
+When I upload the NexTwo_AM_Policy___Procedures_v1.pdf to the Account Management section, the request fails:
+
+Endpoint: POST /api/policies/import
+Status: 500 Internal Server Error
+Response body: {"message":"Failed to extract content from file"}
+
+Account Management section in /policies shows 0 policies.
+
+The Sales Policy PDF (id 39) was uploaded successfully on 2026-05-11, so the PDF parser DID work before. Something broke since then.
+
+=== STEP 1: SURFACE THE REAL ERROR ===
+
+In routes/policies.ts (or wherever POST /policies/import is defined), find the try/catch block around the PDF extraction. It probably looks like:
+
+```typescript
+try {
+  const text = await extractPdfText(buffer);
+  ...
+} catch (err) {
+  return res.status(500).json({ message: 'Failed to extract content from file' });
+}
+```
+
+Change it to log AND return the actual error:
+
+```typescript
+try {
+  const text = await extractPdfText(buffer);
+  ...
+} catch (err) {
+  console.error('[PDF Import Error]', {
+    filename: file.originalname,
+    size: file.size,
+    mimetype: file.mimetype,
+    error: err.message,
+    stack: err.stack
+  });
+  return res.status(500).json({ 
+    message: 'Failed to extract content from PDF',
+    error: err.message,
+    hint: 'PDF may contain unsupported features (scanned images, encrypted, complex tables). Try converting to a simpler PDF or upload as DOCX.'
+  });
+}
+```
+
+=== STEP 2: VERIFY PDF LIBRARY IS INSTALLED ===
+
+Check package.json for these libraries — one of them is likely missing or broken:
+- pdf-parse (most common)
+- pdfjs-dist (Mozilla's library)
+- pdf-lib
+
+If pdf-parse is used, ensure it's installed:
+```bash
+npm install pdf-parse
+```
+
+Test in isolation by running this in the Replit shell:
+```javascript
+const pdfParse = require('pdf-parse');
+const fs = require('fs');
+const buf = fs.readFileSync('./uploads/test.pdf');
+pdfParse(buf).then(data => console.log('PAGES:', data.numpages, 'TEXT:', data.text.length));
+```
+
+=== STEP 3: USE A MORE ROBUST EXTRACTION ===
+
+Replace the current PDF extractor with this resilient version that tries multiple approaches:
+
+```typescript
+async function extractPdfText(buffer: Buffer): Promise {
+  // Try 1: pdf-parse (fastest, works for most PDFs)
+  try {
+    const pdfParse = require('pdf-parse');
+    const data = await pdfParse(buffer, {
+      max: 0,  // parse all pages
+      version: 'v2.0.550'
+    });
+    if (data.text && data.text.trim().length > 50) {
+      return data.text;
+    }
+    // Text was empty or too short — likely scanned PDF, try OCR fallback
+  } catch (err) {
+    console.warn('[PDF] pdf-parse failed, trying fallback:', err.message);
+  }
+  
+  // Try 2: pdfjs-dist (more compatible with complex PDFs)
+  try {
+    const pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+    const doc = await pdfjs.getDocument({ data: buffer }).promise;
+    let fullText = '';
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      const content = await page.getTextContent();
+      fullText += content.items.map((it: any) => it.str).join(' ') + '\n\n';
+    }
+    if (fullText.trim().length > 50) return fullText;
+  } catch (err) {
+    console.warn('[PDF] pdfjs-dist failed:', err.message);
+  }
+  
+  throw new Error('Could not extract text from PDF. The file may be image-based (scanned), encrypted, or use unsupported features. Please try saving the PDF from Word as "PDF (Text)" instead of "PDF (Image)".');
+}
+```
+
+=== STEP 4: ADD FILE-SIZE AND PAGE-COUNT GUARDS ===
+
+```typescript
+const MAX_PDF_SIZE_MB = 50;
+const MAX_PDF_PAGES = 500;
+
+if (file.size > MAX_PDF_SIZE_MB * 1024 * 1024) {
+  return res.status(413).json({ 
+    message: `PDF too large (${(file.size / 1024 / 1024).toFixed(1)}MB). Maximum allowed: ${MAX_PDF_SIZE_MB}MB.` 
+  });
+}
+```
+
+=== STEP 5: SHOW BETTER ERROR IN THE UI ===
+
+In the frontend Policies page, change the alert popup to show the actual error message from the server (not just "Failed to extract content from file"):
+
+```typescript
+const response = await fetch('/api/policies/import', { method: 'POST', body: formData });
+if (!response.ok) {
+  const errorData = await response.json().catch(() => ({ message: 'Upload failed' }));
+  alert(`Upload failed: ${errorData.message}\n\n${errorData.hint || ''}`);
+  return;
+}
+```
+
+=== STEP 6: VERIFY FIX ===
+
+After implementing, try uploading NexTwo_AM_Policy___Procedures_v1.pdf again. 
+
+Expected outcomes:
+1. SUCCESS: PDF uploads, Account Management section shows 1 policy with all fields populated (purpose, scope, definitions, procedures with 6 pillars, roles, compliance, KPIs)
+2. CLEAR FAILURE: If still fails, the error message now tells us EXACTLY why (e.g. "PDF is encrypted", "Contains only images", "Invalid PDF structure") — share that error so we can fix the right thing
+
+Also test with Sales_Policy_and_Procedures_V1_Official.pdf to confirm it still works for Sales department.
+
+Report back with:
+- The console.error log output from the import attempt
+- Whether the AM PDF now uploads successfully
+- A GET /api/policies API response showing the AM Policy id and field lengths
