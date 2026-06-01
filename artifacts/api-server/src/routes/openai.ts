@@ -441,6 +441,63 @@ export async function findRelevantPolicies(
 }
 
 /**
+ * Load ALL published policies for a department (or all depts for SUPER_ADMIN)
+ * and return them fully formatted for Claude.
+ *
+ * With only ~18 policies total and Claude's 200 K context window, a full-load
+ * approach is simpler and more reliable than keyword/vector search:
+ *  - No false negatives (keyword miss)
+ *  - No false positives (cross-dept termination clauses outranking the actual policy)
+ *  - Claude reads every PROCEDURES section, guaranteed
+ */
+async function loadAllDeptPolicies(
+  departmentId: number | null,
+  searchAll: boolean,
+): Promise<string> {
+  try {
+    const deptFilter = (!searchAll && departmentId)
+      ? sql`AND p.department_id = ${departmentId}`
+      : sql``;
+
+    const raw = await db.execute(sql`
+      SELECT p.id, p.title,
+             COALESCE(d.name, p.category) AS dept,
+             p.version, p.effective_date, p.owner,
+             p.purpose, p.scope, p.policy_statement,
+             p.definitions, p.procedures, p.roles_responsibilities,
+             p.compliance_exceptions, p.references, p.revision_history
+      FROM policies p
+      LEFT JOIN departments d ON d.id = p.department_id
+      WHERE p.status = 'published'
+      ${deptFilter}
+      ORDER BY p.id ASC
+    `) as { rows: FullPolicyRow[] };
+
+    const rows = raw.rows ?? [];
+
+    console.log(
+      `[Ask Me] Loaded ${rows.length} policies for dept_id=${departmentId ?? "ALL"}:`,
+      rows.map(p => `${p.id}:${p.title}`).join(", "),
+    );
+
+    if (rows.length === 0) return "";
+
+    const formatted = rows
+      .map(formatPolicyFull)
+      .join("\n\n════════════════════════════════════════\n\n");
+
+    return (
+      `\n\n=== FULL POLICY LIBRARY (${rows.length} policies — read ALL before answering) ===\n\n` +
+      formatted +
+      `\n\n=== END POLICY LIBRARY ===`
+    );
+  } catch (err) {
+    console.error("[Ask Me] loadAllDeptPolicies error:", err);
+    return "";
+  }
+}
+
+/**
  * Checks whether the requesting user is allowed to access a conversation.
  *
  * - SUPER_ADMINs may access any of their own conversations regardless of the
@@ -792,7 +849,7 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
     const searchQuery = recentUserContext
       ? `${recentUserContext} • ${body.content}`
       : body.content;
-    const policyContext = await findRelevantPolicies(searchQuery, scopedDeptName, effectiveDeptId, searchAll, !isSuperAdmin);
+    const policyContext = await loadAllDeptPolicies(effectiveDeptId, searchAll);
 
     // Build the fallback phrase the LLM must use when nothing is covered.
     // Use the scoped department name, or "company" when searching all departments.
@@ -881,10 +938,10 @@ After your answer body, emit exactly one META block:
 • "suggestions": 2–3 follow-up questions the employee might ask. Use [] if not applicable.
 • Must be valid JSON. No comments inside.
 
-── RETRIEVED POLICY CONTEXT (${deptLabel} only) ──
+── ${deptLabel.toUpperCase()} POLICY LIBRARY (complete — read every policy before answering) ──
 ${policyContext}
 
-${policyContext ? "" : `No ${deptLabel} policies matched this question. Route the employee to ${primaryEscalation} and provide reasonable general guidance.`}`,
+${policyContext ? "" : `No published ${deptLabel} policies exist yet. Route the employee to ${primaryEscalation} and provide reasonable general guidance.`}`,
     });
 
     res.setHeader("Content-Type", "text/event-stream");

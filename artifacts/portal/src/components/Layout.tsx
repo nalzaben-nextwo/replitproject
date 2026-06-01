@@ -160,9 +160,10 @@ function FlatNavLink({
   if (item.role === "admin" && !isAdmin) return null;
   if (item.role === "manage" && !canManage) return null;
 
+  const hrefPath = item.href.split("?")[0];
   const isActive =
-    location === item.href ||
-    (item.href !== "/" && location.startsWith(item.href));
+    location === hrefPath ||
+    (hrefPath !== "/" && location.startsWith(hrefPath));
   return (
     <Link href={item.href}>
       <div

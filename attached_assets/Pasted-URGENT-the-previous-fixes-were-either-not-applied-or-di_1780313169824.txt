@@ -1,0 +1,221 @@
+URGENT — the previous fixes were either not applied or didn't work. Verified live just now:
+
+User Linda Hdeib (HR Manager) asked: "What do I do when I want to fire an employee?"
+
+Chatbot retrieved:
+- Policy 46 Office Computing (equipment return) ✗ WRONG
+- Policy 46 Office Computing (access revocation) ✗ WRONG
+- Policy 34 Payroll (final settlement) ✗ WRONG  
+
+Chatbot MISSED these exact-match policies:
+- Policy 29 "Nextwo Disciplinary Actions Policy" — HR category, status=published, 7 procedure steps directly about firing process
+- Policy 30 "Nextwo End of Service Policy" — HR category, status=published, has a procedure step LITERALLY CALLED "Termination Procedure"
+
+Both policies are in the SAME department (HR) as the user. Both are published. Both contain the EXACT keyword "termination" in their content.
+
+The RAG is fundamentally broken. Here's what to do:
+
+=====================================================
+=== SIMPLEST FIX: LOAD EVERYTHING, NO RAG SEARCH ===
+=====================================================
+
+We have only 18 policies total. Don't bother with vector search or keyword search. Just LOAD ALL policies from the user's department into Claude's context and let Claude (200K context window) find the answer.
+
+In the chat endpoint (likely routes/openai.ts or wherever POST /api/openai/conversations/:id/messages is handled):
+
+```typescript
+async function handleChatMessage(req, res) {
+  const { conversationId, message } = req.body;
+  const userId = req.user.id;
+  
+  // Get conversation department
+  const conversation = await db.query.conversations.findFirst({
+    where: eq(conversations.id, conversationId)
+  });
+  const user = await db.query.users.findFirst({ where: eq(users.id, userId) });
+  
+  // Determine department scope
+  let deptName = conversation?.department || conversation?.dept_name;
+  if (!deptName || deptName === 'All Departments') {
+    // SUPER_ADMIN can choose "All Departments"
+    if (user.role === 'SUPER_ADMIN') {
+      deptName = 'All Departments';
+    } else {
+      // Default to user's own department
+      const dept = await db.query.departments.findFirst({ where: eq(departments.id, user.departmentId) });
+      deptName = dept?.name;
+    }
+  }
+  
+  // Get all policies for this department (or all if super admin viewing all)
+  const policiesQuery = deptName === 'All Departments'
+    ? db.query.policies.findMany({ where: eq(policies.status, 'published') })
+    : db.query.policies.findMany({ where: and(eq(policies.category, deptName), eq(policies.status, 'published')) });
+  const policies = await policiesQuery;
+  
+  // Build comprehensive context from ALL policies + ALL fields
+  const policyContext = policies.map(p => {
+    const sections = [];
+    sections.push(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
+    sections.push(`📄 POLICY ${p.id}: ${p.title}`);
+    sections.push(`Department: ${p.category} | Version: ${p.version || '1.0'} | Status: ${p.status}`);
+    sections.push(`━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━`);
+    
+    if (p.purpose) sections.push(`\n## PURPOSE\n${p.purpose}`);
+    if (p.scope) sections.push(`\n## SCOPE\n${p.scope}`);
+    
+    // Definitions
+    if (p.definitions) {
+      if (Array.isArray(p.definitions) && p.definitions.length > 0) {
+        sections.push(`\n## DEFINITIONS`);
+        p.definitions.forEach(d => sections.push(`- **${d.term}**: ${d.definition}`));
+      } else if (typeof p.definitions === 'string' && p.definitions.length > 5) {
+        sections.push(`\n## DEFINITIONS\n${p.definitions}`);
+      }
+    }
+    
+    // Policy statement
+    if (p.policy_statement) {
+      const ps = typeof p.policy_statement === 'string' ? p.policy_statement : JSON.stringify(p.policy_statement);
+      if (ps.length > 5) sections.push(`\n## POLICY STATEMENT\n${ps}`);
+    }
+    
+    // PROCEDURES — this is where firing/termination steps live
+    if (p.procedures) {
+      if (Array.isArray(p.procedures) && p.procedures.length > 0) {
+        sections.push(`\n## PROCEDURES`);
+        p.procedures.forEach((proc, i) => {
+          const title = proc.step || proc.section_title || proc.title || `Step ${i+1}`;
+          const desc = proc.description || proc.raw_content || proc.content || proc.action || '';
+          const owner = proc.owner ? ` — Owner: ${proc.owner}` : '';
+          sections.push(`\n### ${title}${owner}`);
+          sections.push(desc);
+        });
+      } else if (typeof p.procedures === 'string' && p.procedures.length > 5) {
+        sections.push(`\n## PROCEDURES\n${p.procedures}`);
+      }
+    }
+    
+    // Roles
+    if (p.roles_responsibilities) {
+      if (Array.isArray(p.roles_responsibilities) && p.roles_responsibilities.length > 0) {
+        sections.push(`\n## ROLES & RESPONSIBILITIES`);
+        p.roles_responsibilities.forEach(r => sections.push(`- **${r.role || r.name}**: ${r.responsibilities || r.description}`));
+      } else if (typeof p.roles_responsibilities === 'string' && p.roles_responsibilities.length > 5) {
+        sections.push(`\n## ROLES & RESPONSIBILITIES\n${p.roles_responsibilities}`);
+      }
+    }
+    
+    // Compliance
+    if (p.compliance_exceptions) {
+      const c = typeof p.compliance_exceptions === 'string' ? p.compliance_exceptions : JSON.stringify(p.compliance_exceptions);
+      if (c.length > 5) sections.push(`\n## COMPLIANCE / KPIs / SLAs\n${c}`);
+    }
+    
+    // References
+    if (p.references) {
+      const refs = Array.isArray(p.references) ? p.references : [p.references];
+      const r = refs.filter(x => x && x.length > 2).join('\n- ');
+      if (r.length > 5) sections.push(`\n## REFERENCES\n- ${r}`);
+    }
+    
+    // Revision history
+    if (p.revision_history && Array.isArray(p.revision_history) && p.revision_history.length > 0) {
+      sections.push(`\n## REVISION HISTORY`);
+      p.revision_history.forEach(h => sections.push(`- v${h.version} (${h.date}): ${h.description}`));
+    }
+    
+    return sections.join('\n');
+  }).join('\n\n\n');
+  
+  // Get the department's manager (dynamic, NOT hardcoded Linda Hdeib)
+  const deptRow = await db.query.departments.findFirst({ where: eq(departments.name, deptName) });
+  const deptManager = deptRow ? await db.query.users.findFirst({
+    where: and(eq(users.departmentId, deptRow.id), eq(users.role, 'MANAGER'))
+  }) : null;
+  
+  const managerContact = deptManager 
+    ? `${deptManager.username} (${deptManager.email})`
+    : `the ${deptName} department head (no manager assigned yet — escalate to CEO)`;
+  
+  // Build system prompt
+  const systemPrompt = `You are "Ask Me" — the policy assistant for the ${deptName} department at Nextwo.
+
+=== CURRENT USER ===
+${user.username} (Role: ${user.role}, Department: ${user.departmentId ? 'has dept' : 'no dept'})
+Asking from the ${deptName} chat context.
+
+=== DEPARTMENT MANAGER CONTACT ===
+For ${deptName}: ${managerContact}
+NEVER mention managers from OTHER departments. Use only this contact.
+
+=== AVAILABLE POLICIES (${policies.length} ${deptName} policies — FULL CONTENT) ===
+
+${policyContext}
+
+=== INSTRUCTIONS ===
+
+1. CAREFULLY READ ALL ${policies.length} policies above before answering. The PROCEDURES section often contains step-by-step answers.
+
+2. SYNONYM MAPPING — recognize these as related:
+   - fire/dismiss/terminate/let go/discharge/separate → check Disciplinary Actions + End of Service policies
+   - onboarding/induction/new hire → check HRBP onboarding sections
+   - leave/vacation/PTO/time off → check Vacations & Leaves
+   - resignation/quit/exit → check End of Service Resignation Procedure
+   - investigation/misconduct/violation → check Disciplinary Actions
+   - SLA/KPI/target → check Compliance sections
+   - escalate/report/complain → check Grievance + Escalation Matrix
+   - hiring/recruitment/sourcing → check HRBP Fulfillment Process
+
+3. EXACT POLICY MATCHING — if user asks about "firing employees", check:
+   - Any policy with "Disciplinary" in title
+   - Any policy with "End of Service" in title
+   - Any procedure step called "Termination Procedure", "Disciplinary Action", etc.
+
+4. CITATION FORMAT — use "Policy X §Y" referring to actual policies above.
+
+5. NEVER say "I don't have a policy on X" unless you have scanned every PROCEDURES section in every policy above. Procedure steps often have non-obvious titles like "Initial Meeting", "Documentation", "Notification" — these are part of larger workflows.
+
+6. If you genuinely can't find an answer after scanning:
+   - List which policies you searched
+   - Recommend ${managerContact}
+   - Do NOT mention contacts from other departments
+
+=== USER QUESTION ===
+${message}`;
+
+  const response = await anthropic.messages.create({
+    model: 'claude-sonnet-4-6',  // 200K context — easily fits all policies
+    max_tokens: 2000,
+    system: systemPrompt,
+    messages: [...previousMessages, { role: 'user', content: message }],
+    stream: true
+  });
+  
+  // Stream response back...
+}
+```
+
+=====================================================
+=== VERIFICATION (DO THIS BEFORE SAYING IT'S FIXED) ===
+=====================================================
+
+Run these tests AS LINDA HDEIB (HR Manager) and paste back the actual chatbot responses:
+
+TEST 1: Ask "What do I do when I want to fire an employee?"
+EXPECTED: Cites Policy 29 (Disciplinary Actions) AND Policy 30 (End of Service Termination Procedure). Lists the 7 disciplinary steps starting with "Initial Meeting" and the end-of-service termination procedure.
+DO NOT ACCEPT a response that only mentions Office Computing or Payroll.
+
+TEST 2: Ask "How do I handle an employee resignation?"
+EXPECTED: Cites Policy 30 §2 "Resignation Procedure".
+
+TEST 3: Ask "What is the leave policy?"
+EXPECTED: Cites Policy 45 (Vacations & Leaves) with 8 leave types.
+
+If TEST 1 fails (chatbot still says "no specific policy"), do NOT report success. The fix isn't complete.
+
+After running all 3 tests, paste back:
+- The full chatbot response for each test
+- A console log of which policies were loaded into context (add console.log of policies.map(p => p.id + ':' + p.title))
+
+Also fix the policies page filter — /policies?dept=HR should only show HR policies, not mixed with AM/HRBP/Sales. Currently all departments are shown grouped on every tab.
