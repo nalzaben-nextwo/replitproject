@@ -1263,4 +1263,142 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
   }
 });
 
+// ─── POST /policies/:id/reparse — re-upload source file, re-parse in place ───
+router.post("/policies/:id/reparse", requireAuth, requireRole("MANAGER", "SUPER_ADMIN"), upload.single("file"), async (req, res) => {
+  try {
+    const user = req.user!;
+    const id   = Number(req.params.id);
+
+    // Check policy exists
+    const existing = rows<Record<string, unknown>>(
+      await db.execute(sql`SELECT id, department_id FROM policies WHERE id = ${id}`)
+    )[0];
+    if (!existing) return void res.status(404).json({ message: "Policy not found" });
+
+    // Authorization — non-admin managers can only reparse their own dept's policies
+    if (user.role !== "SUPER_ADMIN") {
+      const owns = await managerOwnsDept(id, user.departmentId ?? null);
+      if (!owns) return void res.status(403).json({ message: "Not authorized to reparse this policy" });
+    }
+
+    const file = req.file;
+    if (!file) return void res.status(400).json({ message: "No file uploaded" });
+
+    const ext  = (file.originalname.split(".").pop() ?? "").toLowerCase();
+    const mime = file.mimetype.toLowerCase();
+
+    let parsed: ParsedPolicy;
+
+    if (ext === "docx" || mime.includes("wordprocessingml") || mime.includes("word")) {
+      const zipErr = inspectZipBomb(file.buffer);
+      if (zipErr) return void res.status(422).json({ message: `File rejected: ${zipErr}` });
+      const html = await docxToSectionedHtml(file.buffer);
+      if (!html.trim()) return void res.status(422).json({ message: "No readable content found in the file." });
+      if (html.length > 2_000_000) return void res.status(422).json({ message: "File content is too large to process." });
+      parsed = parseDocxHtml(html, file.originalname);
+    } else {
+      let text = "";
+      if (ext === "txt" || mime === "text/plain") {
+        text = file.buffer.toString("utf-8");
+      } else if (ext === "pdf" || mime === "application/pdf") {
+        const { PDFParse } = await import("pdf-parse") as any;
+        const parser = new PDFParse({ data: file.buffer });
+        const result = await parser.getText();
+        text = result.text ?? "";
+        if (text.length > 500_000) return void res.status(422).json({ message: "File content is too large to process." });
+      } else if (ext === "xls") {
+        return void res.status(400).json({ message: "Legacy .xls format is not supported. Please save as .xlsx." });
+      } else if (ext === "xlsx" || mime.includes("spreadsheet") || mime.includes("excel")) {
+        const zipErr = inspectZipBomb(file.buffer);
+        if (zipErr) return void res.status(422).json({ message: `File rejected: ${zipErr}` });
+        const ExcelJS = await import("exceljs");
+        const wb = new ExcelJS.Workbook();
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-expect-error exceljs Buffer type predates Node generic Buffer
+        await wb.xlsx.load(file.buffer);
+        const lines: string[] = [];
+        let sheetCount = 0, totalChars = 0, bombed = false;
+        wb.eachSheet((ws) => {
+          if (bombed || sheetCount >= 10) return;
+          sheetCount++;
+          const csvRows: string[] = [];
+          let rowCount = 0;
+          ws.eachRow((row) => {
+            if (rowCount >= 2000) return;
+            rowCount++;
+            const vals = (row.values as unknown[]).slice(1).map((v) => {
+              if (v === null || v === undefined) return "";
+              if (typeof v === "object" && "text" in (v as object)) return String((v as { text: string }).text);
+              return String(v);
+            });
+            csvRows.push(vals.join(","));
+          });
+          if (csvRows.length) {
+            const chunk = `=== ${ws.name} ===\n${csvRows.join("\n")}`;
+            totalChars += chunk.length;
+            if (totalChars > 500_000) { bombed = true; return; }
+            lines.push(chunk);
+          }
+        });
+        if (bombed) return void res.status(422).json({ message: "File content is too large to process." });
+        text = lines.join("\n\n");
+      } else {
+        return void res.status(400).json({ message: `Unsupported file type: .${ext}` });
+      }
+      if (!text.trim()) return void res.status(422).json({ message: "No readable text found in the file." });
+      parsed = await parseWithAI(text.trim(), file.originalname);
+    }
+
+    // Build update fields from parsed result
+    const contentStr = JSON.stringify([]);
+    const defsStr    = JSON.stringify(parsed.definitions  ?? []);
+    const procsStr   = JSON.stringify(parsed.procedures   ?? []);
+    const refsStr    = JSON.stringify(parsed.references   ?? []);
+    const revHistStr = JSON.stringify(parsed.revision_history ?? []);
+    const tagsArr    = Array.isArray(parsed.tags) ? parsed.tags as string[] : [];
+    const tagsLiteral = `{${tagsArr.map(t => escapePgArrayElement(String(t))).join(",")}}`;
+
+    const r = await db.execute(sql`
+      UPDATE policies SET
+        purpose                = ${String(parsed.purpose                ?? "")},
+        scope                  = ${String(parsed.scope                  ?? "")},
+        definitions            = ${defsStr}::jsonb,
+        policy_statement       = ${String(parsed.policy_statement       ?? "")},
+        procedures             = ${procsStr}::jsonb,
+        roles_responsibilities = ${String(parsed.roles_responsibilities ?? "")},
+        compliance_exceptions  = ${String(parsed.compliance_exceptions  ?? "")},
+        "references"           = ${refsStr}::jsonb,
+        revision_history       = ${revHistStr}::jsonb,
+        tags                   = ${tagsLiteral}::text[],
+        original_file          = ${file.buffer},
+        original_filename      = ${file.originalname},
+        original_mimetype      = ${file.mimetype},
+        updated_at             = NOW()
+      WHERE id = ${id}
+      RETURNING id, title, doc_id, category, department_id, version,
+                effective_date, review_date, owner, status,
+                purpose, scope, definitions, policy_statement, procedures,
+                roles_responsibilities, compliance_exceptions,
+                "references", revision_history, tags,
+                original_filename, original_mimetype,
+                created_at, updated_at
+    `);
+
+    const saved = rows(r)[0];
+    if (!saved) return void res.status(404).json({ message: "Policy not found after update" });
+
+    // Regenerate clauses from updated policy_statement
+    const newStmt = String(parsed.policy_statement ?? "");
+    if (newStmt.trim()) {
+      syncClauses(id, newStmt).catch(e => console.error("syncClauses error:", e));
+    }
+
+    res.json(saved);
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("[Reparse Error]", { id: req.params.id, error: message });
+    res.status(500).json({ message: "Failed to reparse policy", detail: message });
+  }
+});
+
 export default router;

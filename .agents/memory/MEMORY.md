@@ -1,0 +1,1 @@
+- [API route prefix](api-route-prefix.md) — routes in routes/*.ts must NOT include /api/ prefix; router mounts at /api in app.ts

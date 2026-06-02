@@ -376,7 +376,18 @@ export function EmployeeKpiImportModal({ period, year, periodNum, defaultUserId,
                 period_number: periodNum,
               }),
             });
-            if (res.ok) ok++; else fail++;
+            if (res.ok) {
+              ok++;
+            } else {
+              const ct = res.headers.get("content-type") ?? "";
+              if (ct.includes("application/json")) {
+                try {
+                  const err = await res.json() as { message?: string };
+                  console.warn("KPI import row failed:", err.message ?? res.status);
+                } catch { /* ignore parse errors */ }
+              }
+              fail++;
+            }
           } catch { fail++; }
         })
       );

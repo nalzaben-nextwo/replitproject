@@ -13,7 +13,7 @@ export type MessageWithMeta = Message & { meta?: AskMeMeta };
 
 const API = import.meta.env.VITE_API_BASE_URL ?? "";
 
-export function useChatStream(conversationId: number) {
+export function useChatStream(conversationId: number, deptId?: number | null) {
   const [messages, setMessages]   = useState<MessageWithMeta[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError]         = useState<string | null>(null);
@@ -52,7 +52,7 @@ export function useChatStream(conversationId: number) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ content }),
+        body: JSON.stringify({ content, ...(deptId != null ? { deptId } : {}) }),
       });
 
       if (!response.ok) {

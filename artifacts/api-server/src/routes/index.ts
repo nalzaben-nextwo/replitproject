@@ -19,6 +19,7 @@ import policiesRouter from "./policies";
 import employeeKpisRouter from "./employee-kpis";
 import amOpsRouter from "./am-ops";
 import hrbpOpsRouter from "./hrbp-ops";
+import salesOpsRouter from "./sales-ops";
 
 const router: IRouter = Router();
 
@@ -42,5 +43,6 @@ router.use(policiesRouter);
 router.use(employeeKpisRouter);
 router.use(amOpsRouter);
 router.use(hrbpOpsRouter);
+router.use(salesOpsRouter);
 
 export default router;

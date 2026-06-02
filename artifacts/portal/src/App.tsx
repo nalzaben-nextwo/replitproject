@@ -19,9 +19,11 @@ import { SpinPage } from "@/pages/spin/SpinPage";
 import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
 import { HRKpiDashboardPage } from "@/pages/hr-kpis/HRKpiDashboardPage";
 import { PoliciesPage } from "@/pages/policies/PoliciesPage";
-import { MyHRKpisPage, MyAMKpisPage } from "@/pages/my-kpis/MyPersonalKpisPage";
+import { MyHRKpisPage, MyAMKpisPage, MySalesKpisPage } from "@/pages/my-kpis/MyPersonalKpisPage";
 import { AMDashboardHome } from "@/pages/am-kpis/AMDashboardHome";
 import { HRBPDashboardPage } from "@/pages/hrbp/HRBPDashboardPage";
+import { SalesKpiDashboardPage } from "@/pages/sales-kpis/SalesKpiDashboardPage";
+import { SalesKpiDataPage } from "@/pages/sales-kpis/SalesKpiDataPage";
 import { useEffect } from "react";
 
 const queryClient = new QueryClient();
@@ -39,6 +41,8 @@ function SmartRedirect() {
       setLocation("/hr-kpis");
     } else if (words.includes("hrbp")) {
       setLocation("/hrbp-kpis");
+    } else if (words.includes("sales")) {
+      setLocation("/my-sales-kpis");
     } else if (words.some((w) => ["am", "account"].includes(w))) {
       setLocation("/my-am-kpis");
     } else {
@@ -128,6 +132,15 @@ function Router() {
       </Route>
       <Route path="/hrbp-kpis">
         <Layout><ProtectedRoute component={HRBPDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["hrbp"]} /></Layout>
+      </Route>
+      <Route path="/sales-kpis">
+        <Layout><ProtectedRoute component={SalesKpiDashboardPage} allowedRoles={["SUPER_ADMIN", "MANAGER", "EMPLOYEE"]} allowedDeptKeywords={["sales"]} /></Layout>
+      </Route>
+      <Route path="/sales-kpis/data">
+        <Layout><ProtectedRoute component={SalesKpiDataPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["sales"]} /></Layout>
+      </Route>
+      <Route path="/my-sales-kpis">
+        <Layout><ProtectedRoute component={MySalesKpisPage} allowedDeptKeywords={["sales"]} /></Layout>
       </Route>
       <Route path="/dashboard">
         <SmartRedirect />

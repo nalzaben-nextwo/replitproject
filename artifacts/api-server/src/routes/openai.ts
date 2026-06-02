@@ -787,6 +787,9 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
     const userRole = req.user!.role;
     const userDepartmentId = req.user!.departmentId ?? null;
     const body = SendMessageBody.parse(req.body);
+    const bodyDeptId = typeof (req.body as Record<string, unknown>).deptId === "number"
+      ? (req.body as Record<string, unknown>).deptId as number
+      : null;
 
     const [convo] = await db.select().from(conversations)
       .where(and(eq(conversations.id, id), eq(conversations.userId, userId)))
@@ -837,6 +840,14 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
       ? (convo.departmentId ?? null)
       : userDepartmentId;
     const searchAll = isSuperAdmin && convo.departmentId === null;
+
+    // Defense-in-depth: if the client sent a deptId, verify it matches the
+    // conversation's resolved dept. Mismatches are logged but not blocked —
+    // the server-resolved effectiveDeptId always wins.
+    if (bodyDeptId !== null && bodyDeptId !== effectiveDeptId) {
+      console.warn("[chat] deptId mismatch: body=%d resolved=%d convoId=%d userId=%d",
+        bodyDeptId, effectiveDeptId, id, userId);
+    }
 
     const scopedDeptName = await resolveDeptName(effectiveDeptId);
     // Build a context-aware search query. The bare current message often lacks context

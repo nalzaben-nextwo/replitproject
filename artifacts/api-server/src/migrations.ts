@@ -750,5 +750,75 @@ export async function runMigrations(): Promise<void> {
     ) ON CONFLICT (year, quarter) DO NOTHING
   `);
 
+  // ── Policies: original source file storage ───────────────────────────────
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS original_file     BYTEA`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS original_filename TEXT`);
+  await db.execute(sql`ALTER TABLE policies ADD COLUMN IF NOT EXISTS original_mimetype TEXT`);
+
+  // ── Sales Ops Scorecard ───────────────────────────────────────────────────
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS sales_ops_setup (
+      id                 SERIAL PRIMARY KEY,
+      year               INTEGER NOT NULL UNIQUE DEFAULT 2026,
+      annual_target      NUMERIC(15,2) NOT NULL DEFAULT 0,
+      q1_target          NUMERIC(15,2) NOT NULL DEFAULT 0,
+      q2_target          NUMERIC(15,2) NOT NULL DEFAULT 0,
+      q3_target          NUMERIC(15,2) NOT NULL DEFAULT 0,
+      q4_target          NUMERIC(15,2) NOT NULL DEFAULT 0,
+      active_sales_reps  INTEGER       NOT NULL DEFAULT 0,
+      baseline_deal_size NUMERIC(15,2) NOT NULL DEFAULT 0,
+      updated_at         TIMESTAMP     NOT NULL DEFAULT NOW()
+    )
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS sales_ops_monthly (
+      id                      SERIAL PRIMARY KEY,
+      year                    INTEGER       NOT NULL,
+      month                   INTEGER       NOT NULL CHECK (month BETWEEN 1 AND 12),
+      new_leads               INTEGER       NOT NULL DEFAULT 0,
+      qualified_opportunities INTEGER       NOT NULL DEFAULT 0,
+      pipeline_value          NUMERIC(15,2) NOT NULL DEFAULT 0,
+      opportunities_won       INTEGER       NOT NULL DEFAULT 0,
+      opportunities_lost      INTEGER       NOT NULL DEFAULT 0,
+      closed_won_revenue      NUMERIC(15,2) NOT NULL DEFAULT 0,
+      new_logos               INTEGER       NOT NULL DEFAULT 0,
+      forecast_revenue        NUMERIC(15,2) NOT NULL DEFAULT 0,
+      avg_sales_cycle_days    NUMERIC(8,2)  NOT NULL DEFAULT 0,
+      updated_at              TIMESTAMP     NOT NULL DEFAULT NOW(),
+      UNIQUE(year, month)
+    )
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS sales_ops_quarterly (
+      id         SERIAL PRIMARY KEY,
+      year       INTEGER   NOT NULL,
+      quarter    INTEGER   NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+      kpi_id     INTEGER   NOT NULL,
+      data       JSONB     NOT NULL DEFAULT '{}',
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      UNIQUE(year, quarter, kpi_id)
+    )
+  `);
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS sales_ops_pipeline (
+      id                  SERIAL PRIMARY KEY,
+      year                INTEGER       NOT NULL,
+      quarter             INTEGER       NOT NULL CHECK (quarter BETWEEN 1 AND 4),
+      client_name         TEXT          NOT NULL DEFAULT '',
+      stage               TEXT          NOT NULL DEFAULT 'Lead',
+      deal_value          NUMERIC(15,2) NOT NULL DEFAULT 0,
+      expected_close_date TEXT          NOT NULL DEFAULT '',
+      owner               TEXT          NOT NULL DEFAULT '',
+      updated_at          TIMESTAMP     NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  // Stamp Sales department code
+  await db.execute(sql`
+    UPDATE departments SET code = 'SALES'
+    WHERE LOWER(name) = 'sales'
+      AND (code IS NULL OR code = '')
+  `);
+
   console.log("Migrations applied.");
 }

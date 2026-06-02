@@ -1,0 +1,92 @@
+Thanks for verifying the schema before acting — exactly the right approach. Here are my decisions:
+
+=== TASK 1: REPARSE PATH — DO THE FALLBACK ===
+
+Confirmed: original file blobs aren't stored. Take the pragmatic two-part approach:
+
+A) FOR EXISTING POLICIES: add a "Reupload" button on each policy detail page. When clicked, it opens a file picker, accepts a new DOCX/PDF for that policy, re-runs the parser, and updates the policy IN PLACE (same id, same slug, same department — only the parsed fields and updated_at change). This way the user can re-process the 19 underparsed policies one at a time without losing IDs or breaking citations.
+
+B) FOR FUTURE UPLOADS: add a column to the policies table to store the original file bytes so future reparsing is automatic. Use bytea for the blob plus a small text column for the original filename and mimetype:
+
+```typescript
+// In lib/db/src/schema/policies.ts
+originalFile: customType<{ data: Buffer }>({ dataType() { return 'bytea' } })('original_file'),
+originalFilename: text('original_filename'),
+originalMimetype: text('original_mimetype'),
+```
+
+Then wire the upload handler to save buf + filename + mimetype on every new upload. Once you add this, a future POST /api/policies/:id/reparse can just read the stored blob and re-run the parser without needing a fresh upload. (Don't backfill old records — they'll continue to use the Reupload button until manually updated.)
+
+Run db:push for the schema change. Show me the migration output.
+
+=== TASK 2: SALES — BUILD IT (Option A) ===
+
+I want the Sales module built, not removed. The Sales department and Sales policy were intentionally added by me earlier — don't run any DELETE on either.
+
+Implement the full module mirroring HR architecture. Specifically:
+
+DATABASE (in lib/db/src/schema/):
+- sales_setup: year, annual_target, q1_target..q4_target, active_sales_reps, baseline_deal_size
+- sales_monthly: year, month, new_leads, qualified_opportunities, pipeline_value, opportunities_won, opportunities_lost, closed_won_revenue, new_logos, forecast_revenue, avg_sales_cycle_days
+- sales_quarterly: year, quarter, kpi_id, data (jsonb)
+- sales_pipeline: year, quarter, client_name, stage, deal_value, expected_close_date, owner
+- sales_personal_kpis: same shape as employee_kpis but separate table OR (alternative) reuse employee_kpis with a category='sales' tag — your choice based on what's cleaner in the existing code
+
+BACKEND (routes/sales.ts):
+GET /api/sales/setup, /api/sales/monthly, /api/sales/quarterly, /api/sales/pipeline, /api/sales/scorecard — all requireAuth
+PUT /api/sales/setup, POST /api/sales/import (Excel), POST /api/sales/monthly — requireDepartmentManagerOrAdmin('Sales')
+
+The scorecard endpoint should calculate 8 KPIs with these weights and targets:
+- S1 Pipeline Coverage Ratio (15%) — ≥3x quarterly target
+- S2 Lead-to-Opportunity Conversion (10%) — ≥25%
+- S3 Opportunity-to-Win Conversion (15%) — ≥30%
+- S4 Avg Deal Size (10%) — ≥ baseline +5%
+- S5 Sales Cycle Length (10%) — ≤45 days (lower is better)
+- S6 Quota Attainment (20%) — 100%
+- S7 New Logo Acquisition (10%) — ≥3 per quarter
+- S8 Forecast Accuracy (10%) — ±10% variance
+
+Same scoring pattern as HR/AM/HRBP: cap each KPI at 100%, weighted total = sum(score_i × weight_i), status badge Healthy/At Risk/Critical at 85/70 thresholds.
+
+FRONTEND:
+- portal/src/pages/SalesKpiDashboard.tsx — mirror HrKpiDashboard
+- portal/src/pages/SalesKpiDataPage.tsx — mirror HrKpiDataPage with tabs (Dashboard/Monthly/Setup/Pipeline)
+- portal/src/pages/MySalesKpisPage.tsx — mirror MyKpisPage
+
+ROUTING (App.tsx):
+- /sales-kpis
+- /sales-kpis/data
+- /my-sales-kpis
+
+SIDEBAR (Layout.tsx):
+Add a 4th department section "Sales KPIs" with the same conditional show logic as HR/AM/HRBP (visible to SUPER_ADMIN and to any user whose department_name === 'Sales'). Include sub-links: Sales Dashboard, My Sales KPIs, Policies (linking to /policies?dept=Sales).
+
+Register routes/sales.ts in lib/server/src/routes/index.ts BEFORE the SPA catch-all.
+
+=== TASK 3: PROCEED ===
+
+Yes — do the Content-Type=application/json check in EmployeeKpiImportModal.tsx. Verify the line numbers first; if the file has changed, find the actual import handler by searching for the fetch call and add the check there. Show me the diff.
+
+=== TASK 4: PROCEED ===
+
+A) /api/health vs /health — add an /api/health alias so external monitors don't break. Don't remove the existing /health.
+
+B) /api/am-ops naming — grep portal/src for "am-ops" calls and reconcile. If the frontend calls /scorecard but backend has /kpi-snapshot, prefer keeping the more descriptive backend name (kpi-snapshot) and updating the frontend call. Or alias both. Your call but log which you chose.
+
+C) Chat deptId in message body — add it for defense-in-depth. The server should still primarily trust conversation.dept_id but accept the body deptId as a sanity check.
+
+=== TASK 5: DEFER ===
+
+Don't insert any Sales user row yet. After the module is built, I'll tell you who to make the Sales Manager (likely an existing user reassigned, not a new account). For now, the module should render gracefully with the empty state when there's no Sales manager — same as AM showed when Khaled hadn't been assigned.
+
+=== REPORTING ===
+
+After everything is done, share:
+1. The migration output for the new sales_* tables + the new policies.originalFile column
+2. A list of every new file created (routes/sales.ts, page components, etc.) with line counts
+3. Live curl verification: /api/sales/setup?year=2026 should return JSON (not HTML), /api/sales/scorecard?year=2026 should return the scorecard structure
+4. A screenshot of /sales-kpis showing the empty-state dashboard
+5. SQL counts: SELECT COUNT(*) FROM sales_setup, sales_monthly, sales_quarterly, sales_pipeline — should all be 0 initially
+6. Confirmation that the Reupload button appears on the policy detail page
+
+Don't summarize — show actual diffs, command outputs, and screenshots. Treat this as a real merge request, not a status update.

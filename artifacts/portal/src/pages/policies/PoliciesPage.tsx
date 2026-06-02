@@ -948,6 +948,7 @@ export function PoliciesPage() {
   const [deptName,        setDeptName]       = useState<string | null>(null);
   const [allDepartments,  setAllDepartments] = useState<Array<{ id: number; name: string }>>([]);
   const [importing,       setImporting]      = useState(false);
+  const [reparseLoading,  setReparseLoading] = useState(false);
   const [importPreview,   setImportPreview]  = useState<{
     filename: string;
     parsed: {
@@ -964,7 +965,8 @@ export function PoliciesPage() {
   const [importInitial,   setImportInitial]  = useState<Partial<Policy> | null>(null);
   const [filterStatus,    setFilterStatus]   = useState<string>("all");
   const [collapsedDepts,  setCollapsedDepts] = useState<Set<string>>(new Set());
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef    = useRef<HTMLInputElement>(null);
+  const reparseInputRef = useRef<HTMLInputElement>(null);
 
   // filterDept is derived directly from the URL — always in sync with navigation,
   // no separate state means no sync lag. Chip clicks call navigate() to update the
@@ -1081,6 +1083,32 @@ export function PoliciesPage() {
     finally {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleReparse(policyId: number, file: File) {
+    setReparseLoading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`${API}/api/policies/${policyId}/reparse`, {
+        method: "POST", credentials: "include", body: fd,
+      });
+      if (!res.ok) {
+        const ct = res.headers.get("content-type") ?? "";
+        let msg = `Reparse failed (HTTP ${res.status})`;
+        try {
+          if (ct.includes("json")) { const d = await res.json(); msg = d.message ?? msg; }
+          else { const t = await res.text(); if (t && t.length < 200) msg = t; }
+        } catch {}
+        alert(msg);
+        return;
+      }
+      await load();
+    } catch { alert("Failed to reparse. Please try again."); }
+    finally {
+      setReparseLoading(false);
+      if (reparseInputRef.current) reparseInputRef.current.value = "";
     }
   }
 
@@ -1329,7 +1357,20 @@ export function PoliciesPage() {
             {activePolicy ? (
               <div className="space-y-3">
                 {canManage && (
-                  <div className="flex gap-2 justify-end">
+                  <div className="flex gap-2 justify-end flex-wrap">
+                    <input ref={reparseInputRef} type="file" accept=".txt,.pdf,.docx,.xlsx" className="hidden"
+                      onChange={e => {
+                        const f = e.target.files?.[0];
+                        if (f && activePolicy) handleReparse(activePolicy.id, f);
+                      }} />
+                    <button onClick={() => reparseInputRef.current?.click()} disabled={reparseLoading}
+                      className="roblox-btn roblox-btn-ghost text-xs flex items-center gap-1.5"
+                      title="Re-upload source file to re-parse this policy">
+                      {reparseLoading
+                        ? <Loader2 size={12} className="animate-spin" />
+                        : <Upload size={12} />}
+                      Reupload
+                    </button>
                     <button onClick={() => setEditing(activePolicy)}
                       className="roblox-btn roblox-btn-ghost text-xs flex items-center gap-1.5">
                       <Edit2 size={12} /> Edit

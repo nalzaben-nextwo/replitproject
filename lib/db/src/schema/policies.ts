@@ -7,8 +7,11 @@ import {
   jsonb,
   uniqueIndex,
   index,
+  customType,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+
+const bytea = customType<{ data: Buffer }>({ dataType() { return "bytea"; } });
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { departmentsTable } from "./departments";
@@ -56,6 +59,9 @@ export const policiesTable = pgTable(
     updatedBy: integer("updated_by").references(() => usersTable.id, {
       onDelete: "set null",
     }),
+    originalFile:     bytea("original_file"),
+    originalFilename: text("original_filename"),
+    originalMimetype: text("original_mimetype"),
   },
   (t) => ({
     // The runtime migration creates this as a *partial* unique index

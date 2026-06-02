@@ -395,12 +395,12 @@ function KpiCard({ kpi, color, onEdit, onDelete, isEmployee }: {
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
-export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
+export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
   const { user } = useAuth();
   const { toast } = useToast();
   const isEmployee = user?.role === "EMPLOYEE";
-  const color      = dept === "hr" ? "#818cf8" : "#34d399";
-  const label      = dept === "hr" ? "HR" : "AM";
+  const color      = dept === "hr" ? "#818cf8" : dept === "am" ? "#34d399" : "#f59e0b";
+  const label      = dept === "hr" ? "HR" : dept === "am" ? "AM" : "Sales";
 
   const now      = new Date();
   const currentQ = Math.ceil((now.getMonth() + 1) / 3);
@@ -635,5 +635,6 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
 }
 
 // ─── Dept-specific exports ────────────────────────────────────────────────────
-export function MyHRKpisPage()  { return <MyPersonalKpisPage dept="hr" />; }
-export function MyAMKpisPage()  { return <MyPersonalKpisPage dept="am" />; }
+export function MyHRKpisPage()    { return <MyPersonalKpisPage dept="hr" />; }
+export function MyAMKpisPage()    { return <MyPersonalKpisPage dept="am" />; }
+export function MySalesKpisPage() { return <MyPersonalKpisPage dept="sales" />; }

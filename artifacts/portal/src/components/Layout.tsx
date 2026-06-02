@@ -111,6 +111,19 @@ const KPI_SECTIONS: KpiSection[] = [
       { label: "Policies", emoji: "📋", href: "/policies?dept=HRBP", role: null },
     ],
   },
+  {
+    label: "Sales KPIs",
+    icon: "💰",
+    accentColor: "#f59e0b",
+    role: null,
+    href: "/sales-kpis",
+    deptKeywords: ["sales"],
+    items: [
+      { label: "My Sales KPIs", emoji: "🎯", href: "/my-sales-kpis", role: null },
+      { label: "Data Entry",    emoji: "📊", href: "/sales-kpis/data", role: "manage" },
+      { label: "Policies",      emoji: "📋", href: "/policies?dept=Sales", role: null },
+    ],
+  },
 ];
 
 // ─── Resources ────────────────────────────────────────────────────────────────
