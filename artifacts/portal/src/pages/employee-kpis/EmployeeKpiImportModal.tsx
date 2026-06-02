@@ -260,11 +260,12 @@ interface Props {
   period: string;
   year: number;
   periodNum: number;
+  defaultUserId?: number;
   onClose: () => void;
   onApplied: (result: { ok: number; fail: number }) => void;
 }
 
-export function EmployeeKpiImportModal({ period, year, periodNum, onClose, onApplied }: Props) {
+export function EmployeeKpiImportModal({ period, year, periodNum, defaultUserId, onClose, onApplied }: Props) {
   const [dragging,        setDragging]        = useState(false);
   const [analysing,       setAnalysing]       = useState(false);
   const [result,          setResult]          = useState<AnalysisResult | null>(null);
@@ -275,17 +276,28 @@ export function EmployeeKpiImportModal({ period, year, periodNum, onClose, onApp
   const [applyLog,        setApplyLog]        = useState<{ ok: number; fail: number; total: number } | null>(null);
   const [users,           setUsers]           = useState<UserEntry[]>([]);
   const [loadingUsers,    setLoadingUsers]    = useState(true);
-  const [selectedUserIds, setSelectedUserIds] = useState<Set<number>>(new Set());
+  const [selectedUserIds, setSelectedUserIds] = useState<Set<number>>(
+    defaultUserId ? new Set([defaultUserId]) : new Set()
+  );
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Fetch department users
+  // Fetch department users; if defaultUserId is provided keep it selected
   useEffect(() => {
     fetch(`${API}/api/users`, { credentials: "include" })
       .then(r => r.ok ? r.json() : [])
-      .then((us: UserEntry[]) => { setUsers(Array.isArray(us) ? us : []); })
+      .then((us: UserEntry[]) => {
+        setUsers(Array.isArray(us) ? us : []);
+        if (defaultUserId) {
+          setSelectedUserIds(prev => {
+            const next = new Set(prev);
+            next.add(defaultUserId);
+            return next;
+          });
+        }
+      })
       .catch(() => {})
       .finally(() => setLoadingUsers(false));
-  }, []);
+  }, [defaultUserId]);
 
   // Auto-select matched user when Excel detects a name
   useEffect(() => {

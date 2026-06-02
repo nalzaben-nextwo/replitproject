@@ -78,13 +78,15 @@ interface DeptUser { id: number; username: string; email: string; avatarEmoji: s
 
 interface SavedPeriod { period: string; year: number; period_number: number; }
 
-function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, onClose, onSaved }: {
+function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, selfOnly, onClose, onSaved }: {
   kpi?: EmployeeKpi; defaultPeriod: string; defaultYear: number; defaultPNum: number;
+  selfOnly?: boolean;
   onClose: () => void; onSaved: (created: SavedPeriod) => void;
 }) {
   const { user }  = useAuth();
   const isNew     = !kpi;
-  const canAssign = isNew && (user?.role === "SUPER_ADMIN" || user?.role === "MANAGER");
+  // selfOnly=true means "add for yourself" — skip the employee picker even for managers
+  const canAssign = !selfOnly && isNew && (user?.role === "SUPER_ADMIN" || user?.role === "MANAGER");
 
   const [form, setForm] = useState<KpiFormData>({
     title:         kpi?.title ?? "",
@@ -593,6 +595,7 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
         <KpiModal
           kpi={editing === "new" ? undefined : editing}
           defaultPeriod={period} defaultYear={year} defaultPNum={periodNum}
+          selfOnly
           onClose={() => setEditing(null)}
           onSaved={(created) => {
             setEditing(null);
@@ -614,6 +617,7 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" }) {
       {showImport && (
         <EmployeeKpiImportModal
           period={period} year={year} periodNum={periodNum}
+          defaultUserId={user?.id}
           onClose={() => setShowImport(false)}
           onApplied={(result) => {
             setShowImport(false);
