@@ -197,8 +197,9 @@ router.delete("/employee-kpis/bulk", requireAuth, async (req, res) => {
 
     // Managers can only bulk-delete for members of their own department
     if (me.role !== "SUPER_ADMIN") {
-      const dept = await getUserDept(Number(user_id));
-      if (dept === null || dept !== me.departmentId) {
+      const dept   = await getUserDept(Number(user_id));
+      const myDept = await getUserDept(me.id);
+      if (dept === null || myDept === null || dept !== myDept) {
         return void res.status(403).json({ message: "Insufficient permissions" });
       }
     }

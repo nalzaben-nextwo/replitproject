@@ -15,6 +15,10 @@ function rows<T = unknown>(r: unknown): T[] {
   return (r as { rows?: T[] }).rows ?? [];
 }
 
+function escapePgArrayElement(s: string): string {
+  return '"' + s.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"';
+}
+
 /** Resolve the department name for a user (null if not assigned). */
 async function getUserDeptName(departmentId: number | null | undefined): Promise<string | null> {
   if (!departmentId) return null;
@@ -255,7 +259,7 @@ router.post("/policies", requireAuth, async (req, res) => {
     const refsStr      = JSON.stringify(refs ?? []);
     const revHistStr   = JSON.stringify(revision_history ?? []);
     const tagsArr      = Array.isArray(tags) ? tags as string[] : [];
-    const tagsLiteral  = `{${tagsArr.map(t => `"${String(t).replace(/"/g, '\\"')}"`).join(",")}}`;
+    const tagsLiteral  = `{${tagsArr.map(t => escapePgArrayElement(String(t))).join(",")}}`;
 
     const r = await db.execute(sql`
       INSERT INTO policies (
@@ -363,7 +367,7 @@ router.patch("/policies/:id", requireAuth, async (req, res) => {
     let tagsLiteral: string | null = null;
     if (tags !== undefined) {
       const tagsArr = Array.isArray(tags) ? tags as string[] : [];
-      tagsLiteral = `{${tagsArr.map(t => `"${String(t).replace(/"/g, '\\"')}"`).join(",")}}`;
+      tagsLiteral = `{${tagsArr.map(t => escapePgArrayElement(String(t))).join(",")}}`;
     }
 
     const r = await db.execute(sql`

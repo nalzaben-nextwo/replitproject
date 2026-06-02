@@ -1,0 +1,117 @@
+Fix these 3 bugs you found in the code review. The other findings (rate limiter, percent formatters, stale closure, dead code, active-state prefix) can wait — these 3 are the ones that affect data integrity or user trust.
+
+=======================================================
+BUG 1 — employee-kpis.ts bulk delete uses wrong source of truth
+=======================================================
+
+In server/routes/employee-kpis.ts around line 201, the bulk DELETE handler compares against `me.departmentId` from the session. Every other handler in this file (single PATCH line 148, single DELETE line 233, GET handler) resolves the department via `getUserDept(me.id)` from the database. This means if session.departmentId is stale (e.g. user was moved between departments without re-login), a manager's bulk delete could affect records they shouldn't have access to, or fail to affect records they should.
+
+FIX: Replace the session lookup with the same DB call used elsewhere in the file.
+
+Find this in the bulk DELETE handler:
+```typescript
+const myDept = me.departmentId;
+```
+
+Replace with:
+```typescript
+const myDept = await getUserDept(me.id);
+```
+
+Also add a quick test: log in as manager X (dept A), have admin update their department_id in DB to dept B without logging them out, then try a bulk delete on a dept-A record. With the fix, the operation should be denied (because their CURRENT dept per DB is B). Without the fix, they'd succeed using the stale session value.
+
+=======================================================
+BUG 2 — policies.ts text[] array literal hand-built with unsafe regex
+=======================================================
+
+In server/routes/policies.ts around line 258, the tags array is being serialized to a Postgres text[] literal by hand:
+```typescript
+const tagsLiteral = `{${tags.map(t => `"${t.replace(/"/g, '\\"')}"`).join(',')}}`;
+```
+
+This regex only escapes double quotes. It will produce a corrupt array literal if a tag contains:
+- A backslash (`\`) — produces `"foo\bar"` which Postgres reads as escaped byte sequence
+- A comma (`,`) inside the value — splits into multiple array elements
+- Curly braces (`{` or `}`)
+- A newline
+
+FIX: Stop building the literal as a string. Use Drizzle's native array support OR parameterize properly. Drizzle has built-in array handling — pass the JS array directly and Drizzle will handle escaping:
+
+```typescript
+// If using db.update().set():
+await db.update(policies)
+  .set({ tags: tags })  // Drizzle handles the array conversion
+  .where(eq(policies.id, id));
+
+// If using raw SQL via sql template:
+import { sql } from 'drizzle-orm';
+await db.execute(sql`UPDATE policies SET tags = ${tags}::text[] WHERE id = ${id}`);
+```
+
+If for some reason you need to keep the manual literal construction (don't recommend it), escape ALL the special chars:
+```typescript
+function escapePgArrayElement(s: string): string {
+  // Postgres text array element: wrap in double quotes, escape backslash and double-quote
+  return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+}
+const tagsLiteral = `{${tags.map(escapePgArrayElement).join(',')}}`;
+```
+
+Test: try saving a policy with tags ["hello, world", "back\\slash", 'quote"test'] — all three should round-trip correctly.
+
+=======================================================
+BUG 3 — PoliciesPage.tsx doDelete silently succeeds on server errors
+=======================================================
+
+In portal/src/pages/policies/PoliciesPage.tsx around line 1051, the `doDelete` handler fires the DELETE request and immediately updates the UI state without checking `res.ok`. If the server returns 403 (forbidden) or 500 (server error), the user sees "deleted!" but nothing was deleted server-side. On next page load, the policy reappears, eroding trust.
+
+FIX: Add the standard res.ok check pattern used elsewhere in the file (e.g. `submit` at line 657, `import` at 1066). Also add a defensive guard around `await res.json()` on the error path in case the server returns a non-JSON error body.
+
+```typescript
+async function doDelete(id: number) {
+  const res = await fetch(`/api/policies/${id}`, { 
+    method: 'DELETE', 
+    credentials: 'include' 
+  });
+  
+  if (!res.ok) {
+    let errorMsg = `Delete failed: HTTP ${res.status}`;
+    try {
+      // Try to parse JSON error, but don't crash if it's not JSON
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('json')) {
+        const err = await res.json();
+        errorMsg = err.error || err.message || errorMsg;
+      } else {
+        const text = await res.text();
+        if (text && text.length < 200) errorMsg = text;
+      }
+    } catch (parseErr) {
+      // Body was unparseable, keep the HTTP status message
+    }
+    toast.error(errorMsg);
+    return;
+  }
+  
+  // Only update UI after confirmed server success
+  setPolicies(prev => prev.filter(p => p.id !== id));
+  if (active?.id === id) setActive(null);
+  toast.success('Policy deleted');
+}
+```
+
+Apply the same pattern to any other handler in this file that does fetch + UI update without an ok check.
+
+=======================================================
+VERIFICATION
+=======================================================
+
+After all 3 fixes:
+
+TEST 1 (Bug 1): Move a manager between departments in DB without logging them out → their bulk delete should respect the NEW dept, not the cached session.
+
+TEST 2 (Bug 2): Save a policy with tags `["normal", "has, comma", "back\\slash", "quote\"test"]` → reload the page → all 4 tags should appear intact.
+
+TEST 3 (Bug 3): Open DevTools Network tab → intentionally make the server return 500 for DELETE (e.g. temporarily break the route) → click delete → should see error toast, policy should still be in the list. Then restore the route and verify normal delete still works + shows success toast + removes the row.
+
+Confirm with screenshots / console output for all 3 tests.

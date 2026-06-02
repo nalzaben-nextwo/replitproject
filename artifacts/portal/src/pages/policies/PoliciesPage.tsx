@@ -1049,7 +1049,18 @@ export function PoliciesPage() {
   }, [policies]);
 
   async function doDelete(p: Policy) {
-    await fetch(`${API}/api/policies/${p.id}`, { method: "DELETE", credentials: "include" });
+    const res = await fetch(`${API}/api/policies/${p.id}`, { method: "DELETE", credentials: "include" });
+    if (!res.ok) {
+      let msg = `Delete failed (HTTP ${res.status})`;
+      try {
+        const ct = res.headers.get("content-type") ?? "";
+        if (ct.includes("json")) { const e = await res.json(); msg = e.error ?? e.message ?? msg; }
+        else { const t = await res.text(); if (t && t.length < 200) msg = t; }
+      } catch { /* unparseable body — keep HTTP status message */ }
+      toast({ title: "Error", description: msg, variant: "destructive" });
+      setDeleting(null);
+      return;
+    }
     setDeleting(null);
     if (active === p.id) setActive(null);
     await load();
