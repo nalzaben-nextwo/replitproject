@@ -82,7 +82,7 @@ function ScoreGauge({ value, size = 80 }: { value: number | null; size?: number 
 }
 
 function KpiCard({ kpi, quarter }: { kpi: KpiScore; quarter: number }) {
-  const val = (kpi as Record<string, unknown>)[`q${quarter}`] as number | null;
+  const val = (kpi as unknown as Record<string, unknown>)[`q${quarter}`] as number | null;
   return (
     <div className={`roblox-card p-4 border ${scoreBg(val)}`}>
       <div className="flex items-center justify-between mb-3">
@@ -102,7 +102,7 @@ function KpiCard({ kpi, quarter }: { kpi: KpiScore; quarter: number }) {
       </div>
       <div className="flex gap-1 mt-2">
         {[1, 2, 3, 4].map(q => {
-          const qv = (kpi as Record<string, unknown>)[`q${q}`] as number | null;
+          const qv = (kpi as unknown as Record<string, unknown>)[`q${q}`] as number | null;
           return (
             <div key={q}
               className={`flex-1 h-1.5 rounded-full ${qv !== null
@@ -152,7 +152,7 @@ function WeightedScoreBanner({ scorecard, quarter }: { scorecard: Scorecard; qua
           <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-2">Quarter Summary</p>
           <div className="space-y-1 text-xs">
             {scorecard.kpiScores.map(k => {
-              const qv = (k as Record<string, unknown>)[`q${quarter}`] as number | null;
+              const qv = (k as unknown as Record<string, unknown>)[`q${quarter}`] as number | null;
               return (
                 <div key={k.id} className="flex items-center gap-2 justify-end">
                   <span className="text-muted-foreground truncate max-w-[120px]">{k.name}</span>
@@ -313,7 +313,7 @@ export function SalesKpiDashboardPage() {
                     </td>
                     <td className="text-right px-3 py-2 text-muted-foreground">{Math.round(k.weight * 100)}%</td>
                     {[1,2,3,4].map(q => {
-                      const v = (k as Record<string, unknown>)[`q${q}`] as number | null;
+                      const v = (k as unknown as Record<string, unknown>)[`q${q}`] as number | null;
                       return (
                         <td key={q} className={`text-right px-3 py-2 font-bold ${scoreColor(v)} ${q === quarter ? "bg-amber-500/5" : ""}`}>
                           {pct(v)}
