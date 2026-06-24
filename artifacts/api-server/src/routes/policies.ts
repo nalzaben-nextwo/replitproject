@@ -1350,7 +1350,6 @@ router.post("/policies/:id/reparse", requireAuth, requireRole("MANAGER", "SUPER_
     }
 
     // Build update fields from parsed result
-    const contentStr = JSON.stringify([]);
     const defsStr    = JSON.stringify(parsed.definitions  ?? []);
     const procsStr   = JSON.stringify(parsed.procedures   ?? []);
     const refsStr    = JSON.stringify(parsed.references   ?? []);

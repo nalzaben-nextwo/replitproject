@@ -3,6 +3,7 @@ import type { Request, Response, NextFunction } from "express";
 import { db, departmentsTable } from "@workspace/db";
 import { sql, eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import { odooConfigured, getHrKpiData } from "../lib/odoo";
 import "../types";
 
 const router: IRouter = Router();
@@ -212,11 +213,32 @@ async function buildScorecardForDepartment(departmentId: number, year: number, v
   const timesheet = rows(timesheetRows) as Array<{ month: number; timesheets_due: number; submitted_by_3rd: number; submitted_without_errors: number }>;
   const uploadedMonths = (rows(monthlyRows) as Array<{ month: number }>).map(r => Number(r.month));
 
-  // A quarter "has data" when at least one monthly report is uploaded for its months,
-  // or at least one KPI row has been explicitly saved in hr_ops_quarterly for it.
+  // Odoo overlay: when an Odoo integration is configured, HR1/HR2/HR4 reflect live
+  // Odoo cohort retention instead of manual values. Other KPIs stay manual. Odoo returns
+  // percentages (e.g. 94.4); convert to the 0..1 rate scale calculateKpiScore uses.
+  let odooOverlay: Record<number, Record<number, number | null>> | null = null;
+  try {
+    if (await odooConfigured()) {
+      const res = await getHrKpiData(year);
+      const ov: Record<number, Record<number, number | null>> = { 1: {}, 2: {}, 4: {} };
+      for (const oq of res.quarters) {
+        if (oq.existingEmployeeRetentionPct != null) ov[1][oq.quarter] = oq.existingEmployeeRetentionPct / 100;
+        if (oq.newEmployeePostProbationRetentionPct != null) ov[2][oq.quarter] = oq.newEmployeePostProbationRetentionPct / 100;
+        if (oq.leadershipRetentionPct != null) ov[4][oq.quarter] = oq.leadershipRetentionPct / 100;
+      }
+      odooOverlay = ov;
+    }
+  } catch (err) {
+    console.error("Odoo HR KPI overlay failed; using manual values", err);
+    odooOverlay = null;
+  }
+
+  // A quarter "has data" when a monthly report is uploaded, a KPI row is saved, or Odoo supplied a value.
   const quarterHasData = (q: number): boolean => {
     const qMonths = [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3];
-    return qMonths.some(m => uploadedMonths.includes(m)) || quarterly.some(d => d.quarter === q);
+    if (qMonths.some(m => uploadedMonths.includes(m)) || quarterly.some(d => d.quarter === q)) return true;
+    if (odooOverlay && [1, 2, 4].some(id => odooOverlay![id]?.[q] != null)) return true;
+    return false;
   };
 
   const kpiScores = KPI_DEFS.map(kpi => {
@@ -225,7 +247,10 @@ async function buildScorecardForDepartment(departmentId: number, year: number, v
       const entry    = quarterly.find(d => d.kpi_id === kpi.id && d.quarter === q);
       const hasEntry = entry !== undefined;
       const data     = (entry?.data as Record<string, unknown>) ?? {};
-      quarterScores[q] = calculateKpiScore(kpi.id, q, data, setup, timesheet, hasEntry);
+      let score = calculateKpiScore(kpi.id, q, data, setup, timesheet, hasEntry);
+      const ov = odooOverlay?.[kpi.id]?.[q];
+      if (ov !== undefined && ov !== null) score = ov;
+      quarterScores[q] = score;
     }
 
     // Per-quarter cumulative YTD: average of Q1..Qn with scores explicitly capped at 1.0.

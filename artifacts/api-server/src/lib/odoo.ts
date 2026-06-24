@@ -169,6 +169,7 @@ interface OdooEmpRow {
   active: boolean;
   is_manager: boolean;
   branch_id: [number, string] | false;
+  write_date: string | false;
 }
 
 function _d(s: string | false): Date | null {
@@ -193,19 +194,24 @@ export async function getHrKpiData(year: number, branchIds: number[] = []): Prom
   const domain: unknown[] = [["include_payroll", "=", "yes"]];
   if (branchIds.length) domain.push(["branch_id", "in", branchIds]);
   else domain.push(["branch_id.client_code", "!=", false]); // default: all client branches
+  domain.push(["branch_id.active", "=", true]); // exclude archived/closed client branches
 
   const rows = await odooSearchRead<OdooEmpRow>(
     "hr.employee", domain,
-    ["joining_date", "resign_date", "active", "is_manager", "branch_id"],
+    ["joining_date", "resign_date", "active", "is_manager", "branch_id", "write_date"],
     { context: { active_test: false }, limit: 20000 },
   );
 
-  const emps = rows.map((r) => ({
-    join: _d(r.joining_date),
-    resign: _d(r.resign_date),
-    active: !!r.active,
-    isManager: !!r.is_manager,
-  }));
+  const emps = rows.map((r) => {
+    let resign = _d(r.resign_date);
+    if (!resign && !r.active && r.write_date) resign = _d(String(r.write_date).slice(0, 10));
+    return {
+      join: _d(r.joining_date),
+      resign,
+      active: !!r.active,
+      isManager: !!r.is_manager,
+    };
+  });
 
   const today = new Date();
   const quarters: HrKpiQuarter[] = [];
@@ -220,19 +226,30 @@ export async function getHrKpiData(year: number, branchIds: number[] = []): Prom
     const employedOn = (dt: Date) => emps.filter((e) => e.join && e.join <= dt && (e.active || (e.resign && e.resign >= dt)));
     const leftInQ = (e: { resign: Date | null }) => !!(e.resign && e.resign >= start && e.resign <= end);
 
-    const opening = employedOn(start);
-    const existing = opening.filter((e) => e.join && e.join < start);
+    const existing = employedOn(start).filter((e) => e.join && e.join < start);
     const hr1 = _pct(existing.length, existing.filter((e) => !leftInQ(e)).length);
-    const lead = opening.filter((e) => e.isManager);
-    const hr4 = _pct(lead.length, lead.filter((e) => !leftInQ(e)).length);
-    const passed = emps.filter((e) => {
-      if (!e.join) return false;
-      const probEnd = new Date(Date.UTC(e.join.getUTCFullYear(), e.join.getUTCMonth() + 3, e.join.getUTCDate()));
-      return probEnd >= start && probEnd <= end;
-    });
-    const hr2 = _pct(passed.length, passed.filter((e) => !(e.resign && e.resign <= end)).length);
 
-    quarters.push({ quarter: q, cohortSize: opening.length, existingEmployeeRetentionPct: hr1, newEmployeePostProbationRetentionPct: hr2, leadershipRetentionPct: hr4 });
+    const lead = employedOn(start).filter((e) => e.isManager);
+    const hr4 = _pct(lead.length, lead.filter((e) => !leftInQ(e)).length);
+
+    let hr2: number | null = null;
+    if (q !== 1) {
+      const passed = emps.filter((e) => {
+        if (!e.join) return false;
+        const probEnd = new Date(Date.UTC(e.join.getUTCFullYear(), e.join.getUTCMonth() + 3, e.join.getUTCDate()));
+        if (!(probEnd >= start && probEnd <= end)) return false;
+        return !(e.resign && e.resign < probEnd);
+      });
+      hr2 = _pct(passed.length, passed.filter((e) => !(e.resign && e.resign <= end)).length);
+    }
+
+    quarters.push({
+      quarter: q,
+      cohortSize: existing.length,
+      existingEmployeeRetentionPct: hr1,
+      newEmployeePostProbationRetentionPct: hr2,
+      leadershipRetentionPct: hr4,
+    });
   }
   return { year, branchIds, asOf: today.toISOString(), quarters };
 }
