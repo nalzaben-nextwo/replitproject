@@ -3,10 +3,11 @@ import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/use-auth-context";
 import {
   Loader2, TrendingUp, Users, CheckCircle, Clock,
-  AlertTriangle, PenLine, BarChart3,
+  AlertTriangle, PenLine, BarChart3, RefreshCw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLocation } from "wouter";
+import { toast } from "@/hooks/use-toast";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
 const HR_COLOR = "#818cf8";
@@ -216,6 +217,24 @@ export function HRKpiDashboardPage() {
   const canEdit = user?.role === "SUPER_ADMIN" || user?.role === "MANAGER";
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
+  const [syncing, setSyncing] = useState(false);
+
+  const syncFromOdoo = async () => {
+    setSyncing(true);
+    try {
+      const res = await fetch(`${API}/api/odoo/sync?year=${year}`, { method: "POST", credentials: "include" });
+      const data = (await res.json().catch(() => ({}))) as { message?: string; metrics?: { headcount?: number; attendanceRecords?: number; leaveDays?: number } };
+      if (!res.ok) throw new Error(data.message ?? `HTTP ${res.status}`);
+      toast({
+        title: "Odoo sync complete",
+        description: `Headcount ${data.metrics?.headcount ?? "?"} | ${data.metrics?.attendanceRecords ?? 0} attendance records | ${data.metrics?.leaveDays ?? 0} leave days`,
+      });
+    } catch (e) {
+      toast({ title: "Odoo sync failed", description: e instanceof Error ? e.message : "Unknown error", variant: "destructive" });
+    } finally {
+      setSyncing(false);
+    }
+  };
   const [quarter, setQuarter] = useState<1 | 2 | 3 | 4>(
     Math.ceil((now.getMonth() + 1) / 3) as 1 | 2 | 3 | 4
   );
@@ -263,7 +282,16 @@ export function HRKpiDashboardPage() {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <select value={year} onChange={e => { setYear(Number(e.target.value)); autoSwitched.current = null; }}
+          <button
+              onClick={syncFromOdoo}
+              disabled={syncing}
+              className="rpg-input text-sm py-1.5 px-3 flex items-center gap-2 disabled:opacity-50"
+              title="Pull HR data from Odoo (headcount, attendance, leaves, payroll)"
+            >
+              <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
+              {syncing ? "Syncing..." : "Sync from Odoo"}
+            </button>
+            <select value={year} onChange={e => { setYear(Number(e.target.value)); autoSwitched.current = null; }}
             className="rpg-input text-sm py-1.5 px-3 pr-8">
             {[2025, 2026, 2027].map(y => <option key={y} value={y}>{y}</option>)}
           </select>

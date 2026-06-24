@@ -138,6 +138,7 @@ const PLATFORM_NAV: FlatNavItem[] = [
   { label: "Users", emoji: "👥", href: "/users", role: "manage" },
   { label: "Departments", emoji: "🏢", href: "/departments", role: "admin" },
   { label: "Activity Log", emoji: "📝", href: "/activity-log", role: "admin" },
+  { label: "Integrations", emoji: "🔌", href: "/integrations", role: "admin" },
 ];
 
 // ─── Components ───────────────────────────────────────────────────────────────

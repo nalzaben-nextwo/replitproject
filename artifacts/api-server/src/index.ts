@@ -2,6 +2,7 @@ import app from "./app";
 import { seedIfEmpty } from "./seed";
 import { seedKpiTemplatesIfEmpty } from "./seedKpiTemplates";
 import { runMigrations } from "./migrations";
+import { odooConfigured, runOdooHrSync } from "./lib/odoo";
 
 const rawPort = process.env["PORT"];
 
@@ -35,12 +36,29 @@ if (seedingEnabled) {
   );
 }
 
+
+function scheduleOdooHrSync() {
+  const run = async () => {
+    if (!(await odooConfigured())) return;
+    try {
+      const now = new Date();
+      await runOdooHrSync(now.getFullYear(), now.getMonth() + 1);
+      console.log("Odoo HR sync completed");
+    } catch (err) {
+      console.error("Odoo HR sync failed:", err);
+    }
+  };
+  setTimeout(run, 60_000);
+  setInterval(run, 24 * 60 * 60 * 1000);
+}
+
 runMigrations()
   .then(() => seedingEnabled ? seedIfEmpty() : Promise.resolve())
   .then(() => seedKpiTemplatesIfEmpty())
   .then(() => {
     app.listen(port, () => {
       console.log(`Server listening on port ${port}`);
+      scheduleOdooHrSync();
     });
   })
   .catch((err) => {

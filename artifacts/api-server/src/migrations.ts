@@ -820,5 +820,28 @@ export async function runMigrations(): Promise<void> {
       AND (code IS NULL OR code = '')
   `);
 
+  // Odoo HR sync snapshots
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS odoo_hr_snapshots (
+      id SERIAL PRIMARY KEY,
+      year INTEGER NOT NULL,
+      month INTEGER NOT NULL,
+      metrics JSONB NOT NULL DEFAULT '{}'::jsonb,
+      synced_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      UNIQUE (year, month)
+    )
+  `);
+
+  // Integration settings (Odoo + SecureLogin connection; passwords encrypted at rest)
+  await db.execute(sql`
+    CREATE TABLE IF NOT EXISTS integration_settings (
+      id INTEGER PRIMARY KEY DEFAULT 1,
+      odoo_url TEXT, odoo_db TEXT, odoo_user TEXT, odoo_password_enc TEXT,
+      securelogin_url TEXT, securelogin_user TEXT, securelogin_password_enc TEXT,
+      updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+      CONSTRAINT integration_settings_singleton CHECK (id = 1)
+    )
+  `);
+
   console.log("Migrations applied.");
 }

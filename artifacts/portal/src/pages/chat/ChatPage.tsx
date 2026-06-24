@@ -51,8 +51,18 @@ export function ChatPage() {
   const [selectedDeptId, setSelectedDeptId] = useState<number | null>(null);
   const [suggestedQs,    setSuggestedQs]    = useState<string[]>([]);
 
+  // Default the department picker to the employee's own department.
+  const deptInitRef = useRef(false);
   useEffect(() => {
-    if (!isAdmin) return;
+    if (deptInitRef.current) return;
+    if (user?.departmentId != null) {
+      setSelectedDeptId(user.departmentId);
+      deptInitRef.current = true;
+    }
+  }, [user?.departmentId]);
+
+  useEffect(() => {
+    // departments loaded for all employees (company-wide policy access)
     fetch(`${API}/api/departments`, { credentials: "include" })
       .then(r => r.json()).then((rows: Department[]) => setDepartments(rows)).catch(() => {});
   }, [isAdmin]);
@@ -65,8 +75,7 @@ export function ChatPage() {
   }, []);
 
   useEffect(() => {
-    if (isAdmin) fetchSuggested(selectedDeptId);
-    else         fetchSuggested(null);
+    fetchSuggested(selectedDeptId);
   }, [isAdmin, selectedDeptId, fetchSuggested]);
 
   const [activeId, setActiveId] = useState<number | null>(() => {
@@ -90,7 +99,7 @@ export function ChatPage() {
     const data: { title: string; departmentId?: number | null } = {
       title: prefill ? (prefill.slice(0, 40) + (prefill.length > 40 ? "…" : "")) : "New Chat",
     };
-    if (isAdmin) data.departmentId = selectedDeptId ?? null;
+    data.departmentId = selectedDeptId ?? null;
     const res = await createMutation.mutateAsync({ data });
     await refetchConvos();
     setActiveId(res.id);
@@ -126,11 +135,11 @@ export function ChatPage() {
 
   // Non-admin: fetch their own dept name
   useEffect(() => {
-    if (isAdmin || !user?.departmentId) return;
+    return; // superseded: departments loaded for all users above
     fetch(`${API}/api/departments`, { credentials: "include" })
       .then(r => r.json()).then((rows: Department[]) => {
         setDepartments(rows);
-        fetchSuggested(user.departmentId ?? null);
+        fetchSuggested(user?.departmentId ?? null);
       }).catch(() => {});
   }, [isAdmin, user?.departmentId]);
 
@@ -165,7 +174,7 @@ export function ChatPage() {
             <p className="text-xs text-muted-foreground text-center p-4">No conversations yet.</p>
           )}
           {convos?.map(c => {
-            const scopeName = isAdmin ? deptName((c as { departmentId?: number | null }).departmentId ?? null) : null;
+            const scopeName = deptName((c as { departmentId?: number | null }).departmentId ?? null);
             return (
               <div key={c.id}
                 className={cn(
@@ -177,7 +186,7 @@ export function ChatPage() {
                 onClick={() => setActiveId(c.id)}>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[13px] font-medium">{c.title}</p>
-                  {isAdmin && scopeName && (
+                  {scopeName && (
                     <p className="text-[9px] mt-0.5 text-muted-foreground/60 truncate">{scopeName}</p>
                   )}
                 </div>
@@ -206,19 +215,20 @@ export function ChatPage() {
             </div>
           </div>
 
-          {isAdmin ? (
+          {true ? (
             <div className="relative flex items-center">
               <Building2 size={11} className="absolute left-3 text-primary/50 pointer-events-none" />
               <select
                 value={selectedDeptId ?? ""}
+              style={{ colorScheme: "dark" }}
                 onChange={e => {
                   const v = e.target.value === "" ? null : Number(e.target.value);
                   setSelectedDeptId(v);
                   fetchSuggested(v);
                 }}
                 className="text-[11px] font-black pl-8 pr-7 py-1.5 rounded-full border bg-white/[0.05] border-white/[0.12] text-foreground appearance-none cursor-pointer hover:bg-white/[0.10] transition-colors focus:outline-none focus:border-primary/40">
-                <option value="">All Departments</option>
-                {departments.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                <option value="" style={{ backgroundColor: "#111827", color: "#f9fafb" }}>All Departments</option>
+                {departments.filter(d => ["HR", "HRBP", "Account Management", "Sales"].includes(d.name)).map(d => <option key={d.id} value={d.id} style={{ backgroundColor: "#111827", color: "#f9fafb" }}>{d.name}</option>)}
               </select>
               <ChevronDown size={10} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
             </div>
@@ -273,9 +283,7 @@ function EmptyState({ isAdmin, selectedDeptId, deptName, userDeptLabel, suggeste
   userDeptLabel: string | null; suggestedQs: string[];
   onCreate: () => void; onSuggest: (q: string) => void;
 }) {
-  const scopeLabel = isAdmin
-    ? (selectedDeptId === null ? "all departments" : `${deptName(selectedDeptId)} dept`)
-    : (userDeptLabel ? `${userDeptLabel} dept` : null);
+  const scopeLabel = selectedDeptId === null ? "all departments" : `${deptName(selectedDeptId)} dept`;
 
   return (
     <div className="flex-1 flex flex-col items-center justify-center relative z-10 px-4 py-10">

@@ -1,0 +1,238 @@
+import { db } from "@workspace/db";
+import { sql } from "drizzle-orm";
+import { getIntegrationConfig, type IntegrationConfig } from "./integrationSettings";
+import { buildAuthedJar, type CookieJar } from "./authentik";
+
+let _cfg: IntegrationConfig | null = null;
+let _jar: CookieJar | null = null;
+
+async function ensureCfg(): Promise<IntegrationConfig> {
+  _cfg = await getIntegrationConfig();
+  return _cfg;
+}
+async function ensureJar(cfg: IntegrationConfig): Promise<CookieJar> {
+  if (!_jar) _jar = await buildAuthedJar(cfg);
+  return _jar;
+}
+export function resetOdooConnection(): void { _cfg = null; _jar = null; cachedUid = null; }
+
+const dbName = () => _cfg?.odooDb ?? process.env.ODOO_DB ?? "";
+const user = () => _cfg?.odooUser ?? process.env.ODOO_USER ?? "";
+const password = () => _cfg?.odooPassword ?? process.env.ODOO_PASSWORD ?? "";
+
+export async function odooConfigured(): Promise<boolean> {
+  const cfg = await ensureCfg();
+  return Boolean(cfg.odooUrl && cfg.odooDb && cfg.odooUser && cfg.odooPassword);
+}
+
+interface OdooRpcError {
+  message?: string;
+  data?: { message?: string };
+}
+
+async function rpc(service: string, method: string, args: unknown[]): Promise<unknown> {
+  const cfg = await ensureCfg();
+  const jar = await ensureJar(cfg);
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  try {
+    const cookie = jar.header(new URL(cfg.odooUrl).host);
+    if (cookie) headers["cookie"] = cookie;
+  } catch { /* ignore */ }
+  const res = await fetch(`${cfg.odooUrl}/jsonrpc`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", method: "call", params: { service, method, args }, id: Date.now() }),
+  });
+  if (!res.ok) throw new Error(`Odoo HTTP ${res.status}`);
+  const data = (await res.json()) as { result?: unknown; error?: OdooRpcError };
+  if (data.error) throw new Error(data.error.data?.message ?? data.error.message ?? "Odoo RPC error");
+  return data.result;
+}
+
+let cachedUid: number | null = null;
+
+export async function odooAuth(): Promise<number> {
+  if (cachedUid) return cachedUid;
+  await ensureCfg();
+  const uid = (await rpc("common", "authenticate", [dbName(), user(), password(), {}])) as number | false;
+  if (!uid) throw new Error("Odoo authentication failed - check ODOO_DB / ODOO_USER / ODOO_PASSWORD");
+  cachedUid = uid;
+  return uid;
+}
+
+export async function odooSearchRead<T = Record<string, unknown>>(
+  model: string,
+  domain: unknown[],
+  fields: string[],
+  extra: Record<string, unknown> = {},
+): Promise<T[]> {
+  const uid = await odooAuth();
+  return (await rpc("object", "execute_kw", [
+    dbName(), uid, password(), model, "search_read", [domain], { fields, ...extra },
+  ])) as T[];
+}
+
+export async function odooCount(model: string, domain: unknown[]): Promise<number> {
+  const uid = await odooAuth();
+  return (await rpc("object", "execute_kw", [dbName(), uid, password(), model, "search_count", [domain]])) as number;
+}
+
+export interface OdooHrMetrics {
+  headcount: number;
+  newHires: number;
+  departures: number;
+  turnoverRatePct: number;
+  attendanceRecords: number;
+  workedHours: number;
+  leaveCount: number;
+  leaveDays: number;
+  payslipCount: number;
+  payslipDoneCount: number;
+  payrollAvailable: boolean;
+}
+
+export async function runOdooHrSync(year: number, month: number): Promise<OdooHrMetrics> {
+  const start = `${year}-${String(month).padStart(2, "0")}-01`;
+  const end = month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, "0")}-01`;
+
+  const headcount = await odooCount("hr.employee", [["active", "=", true]]);
+  const newHires = await odooCount("hr.employee", [["create_date", ">=", start], ["create_date", "<", end]]);
+  const departures = await odooCount("hr.employee", [
+    ["active", "=", false], ["write_date", ">=", start], ["write_date", "<", end],
+  ]);
+
+  const attendances = await odooSearchRead("hr.attendance",
+    [["check_in", ">=", start], ["check_in", "<", end]], ["worked_hours"], { limit: 10000 });
+  const workedHours = attendances.reduce((s, a) => s + (Number(a.worked_hours) || 0), 0);
+
+  const leaves = await odooSearchRead("hr.leave",
+    [["state", "=", "validate"], ["date_from", "<", end], ["date_to", ">=", start]],
+    ["number_of_days"], { limit: 10000 });
+  const leaveDays = leaves.reduce((s, l) => s + (Number(l.number_of_days) || 0), 0);
+
+  let payslipCount = 0;
+  let payslipDoneCount = 0;
+  let payrollAvailable = true;
+  try {
+    const payslips = await odooSearchRead("hr.payslip",
+      [["date_from", ">=", start], ["date_from", "<", end]], ["state"], { limit: 5000 });
+    payslipCount = payslips.length;
+    payslipDoneCount = payslips.filter((p) => p.state === "done").length;
+  } catch {
+    payrollAvailable = false;
+  }
+
+  const turnoverRatePct = headcount > 0 ? Math.round((departures / headcount) * 10000) / 100 : 0;
+
+  const metrics: OdooHrMetrics = {
+    headcount, newHires, departures, turnoverRatePct,
+    attendanceRecords: attendances.length,
+    workedHours: Math.round(workedHours * 100) / 100,
+    leaveCount: leaves.length, leaveDays,
+    payslipCount, payslipDoneCount, payrollAvailable,
+  };
+
+  await db.execute(sql`
+    INSERT INTO odoo_hr_snapshots (year, month, metrics, synced_at)
+    VALUES (${year}, ${month}, ${JSON.stringify(metrics)}::jsonb, NOW())
+    ON CONFLICT (year, month)
+    DO UPDATE SET metrics = EXCLUDED.metrics, synced_at = NOW()
+  `);
+
+  return metrics;
+}
+
+// ─── HR KPI retrieval (computed on this side from standard Odoo reads) ───
+const HR_KPI_QUARTERS: Record<number, [number, number]> = { 1: [1, 3], 2: [4, 6], 3: [7, 9], 4: [10, 12] };
+
+export interface HrKpiQuarter {
+  quarter: number;
+  cohortSize: number;
+  existingEmployeeRetentionPct: number | null;
+  newEmployeePostProbationRetentionPct: number | null;
+  leadershipRetentionPct: number | null;
+}
+
+export interface HrKpiResult {
+  year: number;
+  branchIds: number[];
+  asOf: string;
+  quarters: HrKpiQuarter[];
+}
+
+export interface OdooBranch { id: number; name: string; clientCode: string | null; }
+
+interface OdooEmpRow {
+  id: number;
+  joining_date: string | false;
+  resign_date: string | false;
+  active: boolean;
+  is_manager: boolean;
+  branch_id: [number, string] | false;
+}
+
+function _d(s: string | false): Date | null {
+  if (!s) return null;
+  const d = new Date(s + "T00:00:00Z");
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function _pct(denom: number, retained: number): number | null {
+  if (!denom) return null;
+  return Math.round((retained / denom) * 1000) / 10;
+}
+
+export async function getClientBranches(): Promise<OdooBranch[]> {
+  const rows = await odooSearchRead<{ id: number; name: string; client_code: string | false }>(
+    "hr.branch", [["client_code", "!=", false]], ["name", "client_code"], { limit: 300 },
+  );
+  return rows.map((r) => ({ id: r.id, name: r.name, clientCode: r.client_code || null }));
+}
+
+export async function getHrKpiData(year: number, branchIds: number[] = []): Promise<HrKpiResult> {
+  const domain: unknown[] = [["include_payroll", "=", "yes"]];
+  if (branchIds.length) domain.push(["branch_id", "in", branchIds]);
+  else domain.push(["branch_id.client_code", "!=", false]); // default: all client branches
+
+  const rows = await odooSearchRead<OdooEmpRow>(
+    "hr.employee", domain,
+    ["joining_date", "resign_date", "active", "is_manager", "branch_id"],
+    { context: { active_test: false }, limit: 20000 },
+  );
+
+  const emps = rows.map((r) => ({
+    join: _d(r.joining_date),
+    resign: _d(r.resign_date),
+    active: !!r.active,
+    isManager: !!r.is_manager,
+  }));
+
+  const today = new Date();
+  const quarters: HrKpiQuarter[] = [];
+  for (const q of [1, 2, 3, 4]) {
+    const [m1, m2] = HR_KPI_QUARTERS[q];
+    const start = new Date(Date.UTC(year, m1 - 1, 1));
+    const end = new Date(Date.UTC(year, m2, 0)); // last day of m2
+    if (start > today) {
+      quarters.push({ quarter: q, cohortSize: 0, existingEmployeeRetentionPct: null, newEmployeePostProbationRetentionPct: null, leadershipRetentionPct: null });
+      continue;
+    }
+    const employedOn = (dt: Date) => emps.filter((e) => e.join && e.join <= dt && (e.active || (e.resign && e.resign >= dt)));
+    const leftInQ = (e: { resign: Date | null }) => !!(e.resign && e.resign >= start && e.resign <= end);
+
+    const opening = employedOn(start);
+    const existing = opening.filter((e) => e.join && e.join < start);
+    const hr1 = _pct(existing.length, existing.filter((e) => !leftInQ(e)).length);
+    const lead = opening.filter((e) => e.isManager);
+    const hr4 = _pct(lead.length, lead.filter((e) => !leftInQ(e)).length);
+    const passed = emps.filter((e) => {
+      if (!e.join) return false;
+      const probEnd = new Date(Date.UTC(e.join.getUTCFullYear(), e.join.getUTCMonth() + 3, e.join.getUTCDate()));
+      return probEnd >= start && probEnd <= end;
+    });
+    const hr2 = _pct(passed.length, passed.filter((e) => !(e.resign && e.resign <= end)).length);
+
+    quarters.push({ quarter: q, cohortSize: opening.length, existingEmployeeRetentionPct: hr1, newEmployeePostProbationRetentionPct: hr2, leadershipRetentionPct: hr4 });
+  }
+  return { year, branchIds, asOf: today.toISOString(), quarters };
+}

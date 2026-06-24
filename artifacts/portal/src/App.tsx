@@ -12,6 +12,7 @@ import { Register } from "@/pages/auth/Register";
 import { Verify } from "@/pages/auth/Verify";
 import { ChatPage } from "@/pages/chat/ChatPage";
 import { ActivityLogPage } from "@/pages/admin/ActivityLogPage";
+import IntegrationSettingsPage from "@/pages/IntegrationSettingsPage";
 import { UsersPage } from "@/pages/users/UsersPage";
 import { DepartmentsPage } from "@/pages/departments/DepartmentsPage";
 import { ShopPage } from "@/pages/shop/ShopPage";
@@ -121,6 +122,9 @@ function Router() {
       <Route path="/activity-log">
         <Layout><ProtectedRoute component={ActivityLogPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
       </Route>
+        <Route path="/integrations">
+          <Layout><ProtectedRoute component={IntegrationSettingsPage} allowedRoles={["SUPER_ADMIN"]} /></Layout>
+        </Route>
       <Route path="/shop">
         <Layout><ProtectedRoute component={ShopPage} /></Layout>
       </Route>

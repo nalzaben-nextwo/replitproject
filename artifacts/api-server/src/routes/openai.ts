@@ -515,12 +515,10 @@ function canAccessConversation(
   userDepartmentId: number | null | undefined,
 ): boolean {
   if (userRole === "SUPER_ADMIN") return true;
-  const convoDept = convo.departmentId;
-  const userDept = userDepartmentId ?? null;
-  // Conversations created without a department (SUPER_ADMIN context) are never
-  // accessible to non-SUPER_ADMIN users, regardless of the user's current dept.
-  if (convoDept === null) return false;
-  return convoDept === userDept;
+  // Policies & procedures are company-wide readable, and the conversation query
+  // already enforces per-user ownership (userId filter), so any owner may open
+  // their own conversation regardless of its stored department scope.
+  return true;
 }
 
 // ─── Rate-limit: 30 messages per user per hour ───────────────────────────────
@@ -636,20 +634,9 @@ router.post("/openai/conversations", requireAuth, async (req, res) => {
     const userId = req.user!.id;
     const isSuperAdmin = req.user!.role === "SUPER_ADMIN";
 
-    // Non-super users without a department assignment cannot access policy context
-    // and would immediately lose access to any conversation they create (because
-    // canAccessConversation denies null-dept conversations to non-super users).
-    // Reject early to avoid creating unreachable conversations.
-    if (!isSuperAdmin && !req.user!.departmentId) {
-      res.status(403).json({ message: "You must be assigned to a department to use AI chat." });
-      return;
-    }
-
-    // For SUPER_ADMINs: use the department they explicitly selected (null = search all).
-    // For non-admins: always use their own assigned department.
-    const departmentId = isSuperAdmin
-      ? (body.departmentId ?? null)
-      : (req.user!.departmentId ?? null);
+    // Policies & procedures are company-wide: any employee may scope a chat to any
+    // department, or to All (null). The Ask Me picker defaults to their own dept.
+    const departmentId = body.departmentId ?? null;
 
     const [convo] = await db.insert(conversations).values({
       title: body.title,
@@ -833,13 +820,10 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
 
     const isSuperAdmin = userRole === "SUPER_ADMIN";
 
-    // For admins: if the conversation was created with a department scope, use it.
-    // null means "search all departments" (admin chose All).
-    // For regular users: always their own assigned department.
-    const effectiveDeptId = isSuperAdmin
-      ? (convo.departmentId ?? null)
-      : userDepartmentId;
-    const searchAll = isSuperAdmin && convo.departmentId === null;
+    // Policies & procedures are company-wide: every user honours the department
+  // scope stored on the conversation (chosen in the Ask Me picker). null = All.
+  const effectiveDeptId = convo.departmentId ?? null;
+  const searchAll = convo.departmentId === null;
 
     // Defense-in-depth: if the client sent a deptId, verify it matches the
     // conversation's resolved dept. Mismatches are logged but not blocked —

@@ -20,6 +20,8 @@ import employeeKpisRouter from "./employee-kpis";
 import amOpsRouter from "./am-ops";
 import hrbpOpsRouter from "./hrbp-ops";
 import salesOpsRouter from "./sales-ops";
+import odooRouter from "./odoo";
+import integrationRouter from "./integration";
 
 const router: IRouter = Router();
 
@@ -44,5 +46,7 @@ router.use(employeeKpisRouter);
 router.use(amOpsRouter);
 router.use(hrbpOpsRouter);
 router.use(salesOpsRouter);
+router.use(odooRouter);
+router.use(integrationRouter);
 
 export default router;
