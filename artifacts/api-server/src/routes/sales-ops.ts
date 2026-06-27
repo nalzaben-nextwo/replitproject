@@ -7,224 +7,120 @@ import "../types";
 
 const router: IRouter = Router();
 
-function rows(r: unknown): unknown[] {
-  return (r as { rows?: unknown[] }).rows ?? [];
-}
+function rows(r: unknown): unknown[] { return (r as { rows?: unknown[] }).rows ?? []; }
 
 async function resolveSalesDeptId(): Promise<number | null> {
-  const [byCode] = await db
-    .select({ id: departmentsTable.id })
-    .from(departmentsTable)
-    .where(eq(departmentsTable.code, "SALES"))
-    .limit(1);
+  const [byCode] = await db.select({ id: departmentsTable.id }).from(departmentsTable).where(eq(departmentsTable.code, "SALES")).limit(1);
   if (byCode) return byCode.id;
-
-  const fallback = await db.execute(sql`
-    SELECT id FROM departments
-    WHERE LOWER(name) = 'sales'
-    LIMIT 1
-  `);
-  const row = (fallback as unknown as { rows?: Array<{ id: number }> }).rows?.[0];
-  return row?.id ?? null;
+  const fallback = await db.execute(sql`SELECT id FROM departments WHERE LOWER(name) = 'sales' LIMIT 1`);
+  return (fallback as unknown as { rows?: Array<{ id: number }> }).rows?.[0]?.id ?? null;
 }
 
 async function requireSalesAccess(req: Request, res: Response, next: NextFunction) {
   if (!req.user) return void res.status(401).json({ error: "Unauthorized" });
   if (req.user.role === "SUPER_ADMIN") return next();
-
   try {
     const salesDeptId = await resolveSalesDeptId();
-    if (salesDeptId === null || req.user.departmentId !== salesDeptId) {
-      return void res.status(403).json({ error: "Sales department access only" });
-    }
+    if (salesDeptId === null || req.user.departmentId !== salesDeptId) return void res.status(403).json({ error: "Sales department access only" });
     return next();
-  } catch {
-    return void res.status(500).json({ error: "Failed to verify department access" });
-  }
+  } catch { return void res.status(500).json({ error: "Failed to verify department access" }); }
 }
 
-// ─── KPI Definitions ─────────────────────────────────────────────────────────
-
 const SALES_KPI_DEFS = [
-  { id: 1, code: "S1", name: "Pipeline Coverage Ratio",          weight: 0.15, target: "≥3× quarterly target" },
-  { id: 2, code: "S2", name: "Lead-to-Opportunity Conversion",   weight: 0.10, target: "≥25%" },
-  { id: 3, code: "S3", name: "Opportunity-to-Win Conversion",    weight: 0.15, target: "≥30%" },
-  { id: 4, code: "S4", name: "Average Deal Size",                weight: 0.10, target: "≥ baseline +5%" },
-  { id: 5, code: "S5", name: "Sales Cycle Length",               weight: 0.10, target: "≤45 days" },
-  { id: 6, code: "S6", name: "Quota Attainment",                 weight: 0.20, target: "100%" },
-  { id: 7, code: "S7", name: "New Logo Acquisition",             weight: 0.10, target: "≥3 per quarter" },
-  { id: 8, code: "S8", name: "Forecast Accuracy",                weight: 0.10, target: "±10% variance" },
+  { id: 1, code: "S1", name: "New Sales Revenue (ACV)", weight: 0.30, target: "Annual ACV 750,000 JOD" },
+  { id: 2, code: "S2", name: "New Logos Acquired",      weight: 0.20, target: "6 logos / year (cumulative)" },
+  { id: 3, code: "S3", name: "Average Deal Margin",     weight: 0.10, target: ">= 15%" },
+  { id: 4, code: "S4", name: "T2 Qualified Meetings",   weight: 0.20, target: "6 / month (Mar-Dec)" },
+  { id: 5, code: "S5", name: "Pipeline Health",         weight: 0.20, target: "Coverage >=3x, Opps >=15, Conv >=20%" },
 ];
 
-// ─── Score Calculation ────────────────────────────────────────────────────────
+const ACV_TARGET: Record<number, number>     = { 1: 0, 2: 112500, 3: 262500, 4: 375000 };
+const LOGO_TARGET: Record<number, number>    = { 1: 0, 2: 1, 3: 3, 4: 6 };
+const MEETING_TARGET: Record<number, number> = { 1: 6, 2: 18, 3: 18, 4: 18 };
+const MARGIN_TARGET = 0.15, COVERAGE_TARGET = 3, OPPS_TARGET = 15, CONVERSION_TARGET = 0.20, CAP = 1.5;
 
 type MonthRow = {
-  month: number;
-  new_leads: number;
-  qualified_opportunities: number;
-  pipeline_value: number;
-  opportunities_won: number;
-  opportunities_lost: number;
-  closed_won_revenue: number;
-  new_logos: number;
-  forecast_revenue: number;
-  avg_sales_cycle_days: number;
+  month: number; acv_signed: number; employees_requested: number;
+  logos_signed: number; logos_fintech: number; logos_enterprise: number; logos_semigov: number;
+  deal_count: number; sum_margin_pct: number; t2_meetings: number;
+  pipeline_acv: number; remaining_target: number; qualified_opps: number;
+  proposals_cum: number; signed_from_proposals_cum: number;
 };
 
 function qMonthsOf(q: number) { return [(q - 1) * 3 + 1, (q - 1) * 3 + 2, (q - 1) * 3 + 3]; }
 
-function calculateSalesKpiScore(
-  kpiId: number,
-  quarter: number,
-  allMonthly: MonthRow[],
-  setup: { q1_target: number; q2_target: number; q3_target: number; q4_target: number; baseline_deal_size: number },
-): number | null {
+function calculateSalesKpiScore(kpiId: number, quarter: number, allMonthly: MonthRow[]): number | null {
   const qms = qMonthsOf(quarter);
   const qData = allMonthly.filter(m => qms.includes(Number(m.month)));
   if (qData.length === 0) return null;
-
-  const sum = <K extends keyof MonthRow>(k: K) =>
-    qData.reduce((s, m) => s + Number(m[k] ?? 0), 0);
-
-  const qTargetKey = `q${quarter}_target` as keyof typeof setup;
-  const qTarget = Number(setup[qTargetKey] ?? 0);
-
+  const sum = <K extends keyof MonthRow>(k: K) => qData.reduce((s, m) => s + Number(m[k] ?? 0), 0);
+  const lastInQ = [...qData].sort((a, b) => Number(b.month) - Number(a.month))[0];
   switch (kpiId) {
-    case 1: { // Pipeline Coverage ≥3× quarterly target
-      if (!qTarget) return null;
-      const pipeline = sum("pipeline_value");
-      return Math.min(pipeline / (3 * qTarget), 1.0);
+    case 1: { const v = sum("acv_signed"); const t = ACV_TARGET[quarter]; return t === 0 ? (v === 0 ? 1 : CAP) : Math.min(v / t, CAP); }
+    case 2: {
+      const upto = qms[qms.length - 1];
+      const cum = allMonthly.filter(m => Number(m.month) <= upto).reduce((s, m) => s + Number(m.logos_signed ?? 0), 0);
+      const t = LOGO_TARGET[quarter]; return t === 0 ? (cum === 0 ? 1 : CAP) : Math.min(cum / t, CAP);
     }
-    case 2: { // Lead-to-Opportunity Conversion ≥25%
-      const leads = sum("new_leads");
-      const opps  = sum("qualified_opportunities");
-      if (!leads) return null;
-      const rate = opps / leads;
-      return Math.min(rate / 0.25, 1.0);
-    }
-    case 3: { // Opportunity-to-Win Conversion ≥30%
-      const won  = sum("opportunities_won");
-      const lost = sum("opportunities_lost");
-      const total = won + lost;
-      if (!total) return null;
-      const rate = won / total;
-      return Math.min(rate / 0.30, 1.0);
-    }
-    case 4: { // Avg Deal Size ≥ baseline * 1.05
-      const won     = sum("opportunities_won");
-      const revenue = sum("closed_won_revenue");
-      if (!won || !setup.baseline_deal_size) return null;
-      const avgDeal  = revenue / won;
-      const target   = setup.baseline_deal_size * 1.05;
-      return Math.min(avgDeal / target, 1.0);
-    }
-    case 5: { // Sales Cycle Length ≤45 days (lower = better)
-      const validDays = qData.filter(m => Number(m.avg_sales_cycle_days) > 0);
-      if (!validDays.length) return null;
-      const avgCycle = validDays.reduce((s, m) => s + Number(m.avg_sales_cycle_days), 0) / validDays.length;
-      return Math.min(45 / avgCycle, 1.0);
-    }
-    case 6: { // Quota Attainment: revenue / q_target
-      if (!qTarget) return null;
-      const revenue = sum("closed_won_revenue");
-      return Math.min(revenue / qTarget, 1.0);
-    }
-    case 7: { // New Logo Acquisition ≥3 per quarter
-      const logos = sum("new_logos");
-      return Math.min(logos / 3, 1.0);
-    }
-    case 8: { // Forecast Accuracy ±10%
-      const actual   = sum("closed_won_revenue");
-      const forecast = sum("forecast_revenue");
-      if (actual === 0) return null;
-      const variancePct = Math.abs(forecast - actual) / actual;
-      if (variancePct === 0) return 1.0;
-      return Math.min(0.10 / variancePct, 1.0);
+    case 3: { const deals = sum("deal_count"); if (!deals) return null; const avg = sum("sum_margin_pct") / deals; return Math.min((avg / 100) / MARGIN_TARGET, CAP); }
+    case 4: { const v = sum("t2_meetings"); const t = MEETING_TARGET[quarter]; return t === 0 ? 1 : Math.min(v / t, CAP); }
+    case 5: {
+      const pa = Number(lastInQ.pipeline_acv ?? 0), opps = Number(lastInQ.qualified_opps ?? 0), prop = Number(lastInQ.proposals_cum ?? 0);
+      if (!pa && !opps && !prop) return null;
+      const rt = Number(lastInQ.remaining_target ?? 0);
+      const coverageScore = Math.min((rt === 0 ? 1 : pa / rt) / COVERAGE_TARGET, CAP);
+      const oppsScore = Math.min(opps / OPPS_TARGET, CAP);
+      let convScore: number | null = null;
+      if (quarter !== 1 && prop > 0) convScore = Math.min((Number(lastInQ.signed_from_proposals_cum ?? 0) / prop) / CONVERSION_TARGET, CAP);
+      if (quarter === 1 || convScore === null) return coverageScore * 0.5 + oppsScore * 0.5;
+      return coverageScore * 0.333 + oppsScore * 0.333 + convScore * 0.334;
     }
     default: return null;
   }
 }
-
-// ─── Scorecard Builder ────────────────────────────────────────────────────────
 
 async function buildSalesScorecard(year: number, viewQuarter?: number) {
   const [setupRows, monthlyRows] = await Promise.all([
     db.execute(sql`SELECT * FROM sales_ops_setup WHERE year = ${year}`),
     db.execute(sql`SELECT * FROM sales_ops_monthly WHERE year = ${year} ORDER BY month`),
   ]);
-
-  const defaultSetup = { q1_target: 0, q2_target: 0, q3_target: 0, q4_target: 0,
-    annual_target: 0, active_sales_reps: 0, baseline_deal_size: 0 };
-  const setup   = (rows(setupRows)[0] as typeof defaultSetup) ?? defaultSetup;
+  const defaultSetup = { annual_acv_target: 750000, annual_employee_target: 60, annual_logo_target: 6, t2_monthly_meeting_target: 6 };
+  const setup = (rows(setupRows)[0] as typeof defaultSetup) ?? defaultSetup;
   const monthly = rows(monthlyRows) as MonthRow[];
-
-  const quarterHasData = (q: number) => {
-    const qms = qMonthsOf(q);
-    return monthly.some(m => qms.includes(Number(m.month)));
-  };
-
+  const quarterHasData = (q: number) => { const qms = qMonthsOf(q); return monthly.some(m => qms.includes(Number(m.month))); };
   const kpiScores = SALES_KPI_DEFS.map(kpi => {
     const quarterScores: Record<number, number | null> = {};
-    for (const q of [1, 2, 3, 4]) {
-      quarterScores[q] = quarterHasData(q)
-        ? calculateSalesKpiScore(kpi.id, q, monthly, setup)
-        : null;
-    }
-
+    for (const q of [1, 2, 3, 4]) quarterScores[q] = quarterHasData(q) ? calculateSalesKpiScore(kpi.id, q, monthly) : null;
     const ytdByQuarter: Record<number, number | null> = {};
     for (const maxQ of [1, 2, 3, 4]) {
-      const scores = ([1, 2, 3, 4] as const)
-        .filter(q => q <= maxQ)
-        .map(q => quarterScores[q])
-        .filter((s): s is number => s !== null)
-        .map(s => Math.min(s, 1.0));
+      const scores = ([1, 2, 3, 4] as const).filter(q => q <= maxQ).map(q => quarterScores[q]).filter((s): s is number => s !== null).map(s => Math.min(s, CAP));
       ytdByQuarter[maxQ] = scores.length > 0 ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
     }
-
-    const lastDataQ = ([4, 3, 2, 1] as const)
-      .filter(q => viewQuarter === undefined || q <= viewQuarter)
-      .find(q => quarterScores[q] !== null) ?? 0;
+    const lastDataQ = ([4, 3, 2, 1] as const).filter(q => viewQuarter === undefined || q <= viewQuarter).find(q => quarterScores[q] !== null) ?? 0;
     const ytdQ = viewQuarter ?? lastDataQ;
-    const ytd  = ytdQ > 0 ? (ytdByQuarter[ytdQ] ?? null) : null;
-
+    const ytd = ytdQ > 0 ? (ytdByQuarter[ytdQ] ?? null) : null;
     return { ...kpi, q1: quarterScores[1], q2: quarterScores[2], q3: quarterScores[3], q4: quarterScores[4], ytd, ytdByQuarter };
   });
-
   const weightedTotals: Record<string, number | null> = {};
   for (const q of [1, 2, 3, 4]) {
     const hasAny = kpiScores.some(k => (k as any)[`q${q}`] !== null);
     if (!hasAny) { weightedTotals[`q${q}`] = null; continue; }
     let wSum = 0, wActive = 0;
-    for (const k of kpiScores) {
-      const score = (k as any)[`q${q}`] as number | null;
-      if (score !== null) { wSum += Math.min(score, 1.0) * k.weight; wActive += k.weight; }
-    }
+    for (const k of kpiScores) { const score = (k as any)[`q${q}`] as number | null; if (score !== null) { wSum += Math.min(score, CAP) * k.weight; wActive += k.weight; } }
     weightedTotals[`q${q}`] = wActive > 0 ? wSum / wActive : null;
   }
-
   const ytdQ = viewQuarter ?? ([4, 3, 2, 1].find(q => weightedTotals[`q${q}`] !== null) ?? 0);
-
-  return {
-    year, setup, kpiDefs: SALES_KPI_DEFS, kpiScores, weightedTotals,
-    ytd: ytdQ > 0 ? weightedTotals[`q${ytdQ}`] : null,
-    ytdQ,
-    quarterHasData: { 1: quarterHasData(1), 2: quarterHasData(2), 3: quarterHasData(3), 4: quarterHasData(4) },
-  };
+  return { year, setup, kpiDefs: SALES_KPI_DEFS, kpiScores, weightedTotals, ytd: ytdQ > 0 ? weightedTotals[`q${ytdQ}`] : null, ytdQ, quarterHasData: { 1: quarterHasData(1), 2: quarterHasData(2), 3: quarterHasData(3), 4: quarterHasData(4) } };
 }
 
-// ─── Routes ──────────────────────────────────────────────────────────────────
-
-// GET /api/sales-ops/scorecard
 router.get("/sales-ops/scorecard", requireAuth, async (req, res) => {
   try {
-    const year    = Number(req.query.year)    || new Date().getFullYear();
+    const year = Number(req.query.year) || new Date().getFullYear();
     const quarter = req.query.quarter ? Number(req.query.quarter) : undefined;
-    const scorecard = await buildSalesScorecard(year, quarter);
-    res.json(scorecard);
+    res.json(await buildSalesScorecard(year, quarter));
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to build scorecard" }); }
 });
 
-// GET /api/sales-ops/setup
 router.get("/sales-ops/setup", requireAuth, async (req, res) => {
   try {
     const year = Number(req.query.year) || new Date().getFullYear();
@@ -233,32 +129,19 @@ router.get("/sales-ops/setup", requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to fetch setup" }); }
 });
 
-// PUT /api/sales-ops/setup
 router.put("/sales-ops/setup", requireAuth, requireSalesAccess, async (req, res) => {
   try {
-    const { year = new Date().getFullYear(), annual_target, q1_target, q2_target, q3_target, q4_target,
-            active_sales_reps, baseline_deal_size } = req.body as Record<string, unknown>;
+    const b = req.body as Record<string, unknown>;
+    const year = Number(b.year ?? new Date().getFullYear());
     const r = await db.execute(sql`
-      INSERT INTO sales_ops_setup (year, annual_target, q1_target, q2_target, q3_target, q4_target, active_sales_reps, baseline_deal_size, updated_at)
-      VALUES (${Number(year)}, ${Number(annual_target ?? 0)}, ${Number(q1_target ?? 0)},
-              ${Number(q2_target ?? 0)}, ${Number(q3_target ?? 0)}, ${Number(q4_target ?? 0)},
-              ${Number(active_sales_reps ?? 0)}, ${Number(baseline_deal_size ?? 0)}, NOW())
-      ON CONFLICT (year) DO UPDATE SET
-        annual_target      = EXCLUDED.annual_target,
-        q1_target          = EXCLUDED.q1_target,
-        q2_target          = EXCLUDED.q2_target,
-        q3_target          = EXCLUDED.q3_target,
-        q4_target          = EXCLUDED.q4_target,
-        active_sales_reps  = EXCLUDED.active_sales_reps,
-        baseline_deal_size = EXCLUDED.baseline_deal_size,
-        updated_at         = NOW()
-      RETURNING *
-    `);
+      INSERT INTO sales_ops_setup (year, annual_acv_target, annual_employee_target, annual_logo_target, t2_monthly_meeting_target, updated_at)
+      VALUES (${year}, ${Number(b.annual_acv_target ?? 750000)}, ${Number(b.annual_employee_target ?? 60)}, ${Number(b.annual_logo_target ?? 6)}, ${Number(b.t2_monthly_meeting_target ?? 6)}, NOW())
+      ON CONFLICT (year) DO UPDATE SET annual_acv_target = EXCLUDED.annual_acv_target, annual_employee_target = EXCLUDED.annual_employee_target, annual_logo_target = EXCLUDED.annual_logo_target, t2_monthly_meeting_target = EXCLUDED.t2_monthly_meeting_target, updated_at = NOW()
+      RETURNING *`);
     res.json(rows(r)[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save setup" }); }
 });
 
-// GET /api/sales-ops/monthly
 router.get("/sales-ops/monthly", requireAuth, async (req, res) => {
   try {
     const year = Number(req.query.year) || new Date().getFullYear();
@@ -267,73 +150,41 @@ router.get("/sales-ops/monthly", requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to fetch monthly data" }); }
 });
 
-// POST /api/sales-ops/monthly
+async function upsertMonth(year: number, m: Record<string, unknown>) {
+  const month = Number(m.month);
+  if (!month || month < 1 || month > 12) return false;
+  const n = (k: string) => Number(m[k] ?? 0);
+  await db.execute(sql`
+    INSERT INTO sales_ops_monthly (year, month, acv_signed, employees_requested, logos_signed, logos_fintech, logos_enterprise, logos_semigov, deal_count, sum_margin_pct, t2_meetings, pipeline_acv, remaining_target, qualified_opps, proposals_cum, signed_from_proposals_cum, updated_at)
+    VALUES (${year}, ${month}, ${n("acv_signed")}, ${n("employees_requested")}, ${n("logos_signed")}, ${n("logos_fintech")}, ${n("logos_enterprise")}, ${n("logos_semigov")}, ${n("deal_count")}, ${n("sum_margin_pct")}, ${n("t2_meetings")}, ${n("pipeline_acv")}, ${n("remaining_target")}, ${n("qualified_opps")}, ${n("proposals_cum")}, ${n("signed_from_proposals_cum")}, NOW())
+    ON CONFLICT (year, month) DO UPDATE SET acv_signed=EXCLUDED.acv_signed, employees_requested=EXCLUDED.employees_requested, logos_signed=EXCLUDED.logos_signed, logos_fintech=EXCLUDED.logos_fintech, logos_enterprise=EXCLUDED.logos_enterprise, logos_semigov=EXCLUDED.logos_semigov, deal_count=EXCLUDED.deal_count, sum_margin_pct=EXCLUDED.sum_margin_pct, t2_meetings=EXCLUDED.t2_meetings, pipeline_acv=EXCLUDED.pipeline_acv, remaining_target=EXCLUDED.remaining_target, qualified_opps=EXCLUDED.qualified_opps, proposals_cum=EXCLUDED.proposals_cum, signed_from_proposals_cum=EXCLUDED.signed_from_proposals_cum, updated_at=NOW()`);
+  return true;
+}
+
 router.post("/sales-ops/monthly", requireAuth, requireSalesAccess, async (req, res) => {
   try {
-    const {
-      year = new Date().getFullYear(), month,
-      new_leads = 0, qualified_opportunities = 0, pipeline_value = 0,
-      opportunities_won = 0, opportunities_lost = 0, closed_won_revenue = 0,
-      new_logos = 0, forecast_revenue = 0, avg_sales_cycle_days = 0,
-    } = req.body as Record<string, unknown>;
-    if (!month) return void res.status(400).json({ error: "month is required" });
-    const r = await db.execute(sql`
-      INSERT INTO sales_ops_monthly
-        (year, month, new_leads, qualified_opportunities, pipeline_value,
-         opportunities_won, opportunities_lost, closed_won_revenue,
-         new_logos, forecast_revenue, avg_sales_cycle_days, updated_at)
-      VALUES (${Number(year)}, ${Number(month)}, ${Number(new_leads)},
-              ${Number(qualified_opportunities)}, ${Number(pipeline_value)},
-              ${Number(opportunities_won)}, ${Number(opportunities_lost)},
-              ${Number(closed_won_revenue)}, ${Number(new_logos)},
-              ${Number(forecast_revenue)}, ${Number(avg_sales_cycle_days)}, NOW())
-      ON CONFLICT (year, month) DO UPDATE SET
-        new_leads               = EXCLUDED.new_leads,
-        qualified_opportunities = EXCLUDED.qualified_opportunities,
-        pipeline_value          = EXCLUDED.pipeline_value,
-        opportunities_won       = EXCLUDED.opportunities_won,
-        opportunities_lost      = EXCLUDED.opportunities_lost,
-        closed_won_revenue      = EXCLUDED.closed_won_revenue,
-        new_logos               = EXCLUDED.new_logos,
-        forecast_revenue        = EXCLUDED.forecast_revenue,
-        avg_sales_cycle_days    = EXCLUDED.avg_sales_cycle_days,
-        updated_at              = NOW()
-      RETURNING *
-    `);
-    res.json(rows(r)[0]);
+    const b = req.body as Record<string, unknown>;
+    const ok = await upsertMonth(Number(b.year ?? new Date().getFullYear()), b);
+    if (!ok) return void res.status(400).json({ error: "valid month (1-12) is required" });
+    res.json({ ok: true });
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save monthly data" }); }
 });
 
-// GET /api/sales-ops/quarterly
-router.get("/sales-ops/quarterly", requireAuth, async (req, res) => {
+router.post("/sales-ops/import", requireAuth, requireSalesAccess, async (req, res) => {
   try {
-    const year = Number(req.query.year) || new Date().getFullYear();
-    const r = await db.execute(sql`SELECT * FROM sales_ops_quarterly WHERE year = ${year} ORDER BY quarter, kpi_id`);
-    res.json(rows(r));
-  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to fetch quarterly data" }); }
+    const b = req.body as { year?: unknown; months?: Array<Record<string, unknown>> };
+    const year = Number(b.year ?? new Date().getFullYear());
+    const months = Array.isArray(b.months) ? b.months : [];
+    if (!months.length) return void res.status(400).json({ error: "months array is required" });
+    let saved = 0;
+    for (const m of months) { if (await upsertMonth(year, m)) saved++; }
+    res.json({ ok: true, saved });
+  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to import monthly data" }); }
 });
 
-// POST /api/sales-ops/quarterly
-router.post("/sales-ops/quarterly", requireAuth, requireSalesAccess, async (req, res) => {
-  try {
-    const { year = new Date().getFullYear(), quarter, kpi_id, data = {} } = req.body as Record<string, unknown>;
-    if (!quarter || !kpi_id) return void res.status(400).json({ error: "quarter and kpi_id are required" });
-    const dataStr = JSON.stringify(data);
-    const r = await db.execute(sql`
-      INSERT INTO sales_ops_quarterly (year, quarter, kpi_id, data, updated_at)
-      VALUES (${Number(year)}, ${Number(quarter)}, ${Number(kpi_id)}, ${dataStr}::jsonb, NOW())
-      ON CONFLICT (year, quarter, kpi_id) DO UPDATE SET
-        data = EXCLUDED.data, updated_at = NOW()
-      RETURNING *
-    `);
-    res.json(rows(r)[0]);
-  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to save quarterly data" }); }
-});
-
-// GET /api/sales-ops/pipeline
 router.get("/sales-ops/pipeline", requireAuth, async (req, res) => {
   try {
-    const year    = Number(req.query.year)    || new Date().getFullYear();
+    const year = Number(req.query.year) || new Date().getFullYear();
     const quarter = Number(req.query.quarter) || undefined;
     const r = quarter
       ? await db.execute(sql`SELECT * FROM sales_ops_pipeline WHERE year = ${year} AND quarter = ${quarter} ORDER BY id`)
@@ -342,51 +193,39 @@ router.get("/sales-ops/pipeline", requireAuth, async (req, res) => {
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to fetch pipeline" }); }
 });
 
-// POST /api/sales-ops/pipeline
 router.post("/sales-ops/pipeline", requireAuth, requireSalesAccess, async (req, res) => {
   try {
-    const { year = new Date().getFullYear(), quarter, client_name = "", stage = "Lead",
-            deal_value = 0, expected_close_date = "", owner = "" } = req.body as Record<string, unknown>;
-    if (!quarter) return void res.status(400).json({ error: "quarter is required" });
+    const b = req.body as Record<string, unknown>;
+    if (!b.quarter) return void res.status(400).json({ error: "quarter is required" });
     const r = await db.execute(sql`
       INSERT INTO sales_ops_pipeline (year, quarter, client_name, stage, deal_value, expected_close_date, owner, updated_at)
-      VALUES (${Number(year)}, ${Number(quarter)}, ${String(client_name)}, ${String(stage)},
-              ${Number(deal_value)}, ${String(expected_close_date)}, ${String(owner)}, NOW())
-      RETURNING *
-    `);
+      VALUES (${Number(b.year ?? new Date().getFullYear())}, ${Number(b.quarter)}, ${String(b.client_name ?? "")}, ${String(b.stage ?? "Lead")}, ${Number(b.deal_value ?? 0)}, ${String(b.expected_close_date ?? "")}, ${String(b.owner ?? "")}, NOW())
+      RETURNING *`);
     res.status(201).json(rows(r)[0]);
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to create pipeline entry" }); }
 });
 
-// PUT /api/sales-ops/pipeline/:id
 router.put("/sales-ops/pipeline/:id", requireAuth, requireSalesAccess, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { client_name, stage, deal_value, expected_close_date, owner } = req.body as Record<string, unknown>;
+    const b = req.body as Record<string, unknown>;
     const r = await db.execute(sql`
       UPDATE sales_ops_pipeline SET
-        client_name         = COALESCE(${client_name !== undefined ? String(client_name) : null}, client_name),
-        stage               = COALESCE(${stage       !== undefined ? String(stage)       : null}, stage),
-        deal_value          = COALESCE(${deal_value  !== undefined ? Number(deal_value)  : null}, deal_value),
-        expected_close_date = COALESCE(${expected_close_date !== undefined ? String(expected_close_date) : null}, expected_close_date),
-        owner               = COALESCE(${owner       !== undefined ? String(owner)       : null}, owner),
-        updated_at          = NOW()
-      WHERE id = ${id}
-      RETURNING *
-    `);
+        client_name = COALESCE(${b.client_name !== undefined ? String(b.client_name) : null}, client_name),
+        stage = COALESCE(${b.stage !== undefined ? String(b.stage) : null}, stage),
+        deal_value = COALESCE(${b.deal_value !== undefined ? Number(b.deal_value) : null}, deal_value),
+        expected_close_date = COALESCE(${b.expected_close_date !== undefined ? String(b.expected_close_date) : null}, expected_close_date),
+        owner = COALESCE(${b.owner !== undefined ? String(b.owner) : null}, owner), updated_at = NOW()
+      WHERE id = ${id} RETURNING *`);
     const saved = rows(r)[0];
     if (!saved) return void res.status(404).json({ error: "Not found" });
     res.json(saved);
   } catch (err) { console.error(err); res.status(500).json({ error: "Failed to update pipeline entry" }); }
 });
 
-// DELETE /api/sales-ops/pipeline/:id
 router.delete("/sales-ops/pipeline/:id", requireAuth, requireSalesAccess, async (req, res) => {
-  try {
-    const id = Number(req.params.id);
-    await db.execute(sql`DELETE FROM sales_ops_pipeline WHERE id = ${id}`);
-    res.json({ ok: true });
-  } catch (err) { console.error(err); res.status(500).json({ error: "Failed to delete pipeline entry" }); }
+  try { await db.execute(sql`DELETE FROM sales_ops_pipeline WHERE id = ${Number(req.params.id)}`); res.json({ ok: true }); }
+  catch (err) { console.error(err); res.status(500).json({ error: "Failed to delete pipeline entry" }); }
 });
 
 export default router;

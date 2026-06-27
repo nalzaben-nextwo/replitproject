@@ -17,9 +17,11 @@ interface KpiScore extends KpiDef {
 }
 
 interface SalesSetup {
-  year: number; annual_target: number;
-  q1_target: number; q2_target: number; q3_target: number; q4_target: number;
-  active_sales_reps: number; baseline_deal_size: number;
+  year: number;
+  annual_acv_target: number;
+  annual_employee_target: number;
+  annual_logo_target: number;
+  t2_monthly_meeting_target: number;
 }
 
 interface Scorecard {
@@ -262,10 +264,10 @@ export function SalesKpiDashboardPage() {
           {scorecard.setup && (
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {[
-                { label: "Q Target",        val: `$${Number(([scorecard.setup.q1_target, scorecard.setup.q2_target, scorecard.setup.q3_target, scorecard.setup.q4_target][quarter - 1])).toLocaleString()}` },
-                { label: "Annual Target",   val: `$${Number(scorecard.setup.annual_target).toLocaleString()}` },
-                { label: "Sales Reps",      val: String(scorecard.setup.active_sales_reps) },
-                { label: "Baseline Deal",   val: `$${Number(scorecard.setup.baseline_deal_size).toLocaleString()}` },
+                { label: "Annual ACV Target",   val: `${Number(scorecard.setup.annual_acv_target ?? 0).toLocaleString()} JOD` },
+                { label: "Annual Logo Target",  val: String(scorecard.setup.annual_logo_target ?? 0) },
+                { label: "Employee Target",     val: String(scorecard.setup.annual_employee_target ?? 0) },
+                { label: "T2 Meetings / Month", val: String(scorecard.setup.t2_monthly_meeting_target ?? 0) },
               ].map(item => (
                 <div key={item.label} className="roblox-card p-4 text-center">
                   <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">{item.label}</p>

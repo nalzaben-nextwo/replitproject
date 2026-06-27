@@ -843,5 +843,56 @@ export async function runMigrations(): Promise<void> {
     )
   `);
 
+  // Sales Ops 2026 Tracker columns (S1-S5) - additive, idempotent
+  await db.execute(sql`
+    ALTER TABLE sales_ops_setup
+      ADD COLUMN IF NOT EXISTS annual_acv_target         NUMERIC(15,2) NOT NULL DEFAULT 750000,
+      ADD COLUMN IF NOT EXISTS annual_employee_target    INTEGER       NOT NULL DEFAULT 60,
+      ADD COLUMN IF NOT EXISTS annual_logo_target        INTEGER       NOT NULL DEFAULT 6,
+      ADD COLUMN IF NOT EXISTS t2_monthly_meeting_target INTEGER       NOT NULL DEFAULT 6
+  `);
+  await db.execute(sql`
+    ALTER TABLE sales_ops_monthly
+      ADD COLUMN IF NOT EXISTS acv_signed                NUMERIC(15,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS employees_requested       INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS logos_signed              INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS logos_fintech             INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS logos_enterprise          INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS logos_semigov             INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS deal_count                INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS sum_margin_pct            NUMERIC(10,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS t2_meetings               INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS pipeline_acv              NUMERIC(15,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS remaining_target          NUMERIC(15,2) NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS qualified_opps            INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS proposals_cum             INTEGER       NOT NULL DEFAULT 0,
+      ADD COLUMN IF NOT EXISTS signed_from_proposals_cum INTEGER       NOT NULL DEFAULT 0
+  `);
+  await db.execute(sql`
+    DO $$
+    BEGIN
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_ops_setup' AND column_name='annual_target') THEN
+        ALTER TABLE sales_ops_setup ALTER COLUMN annual_target DROP NOT NULL;
+        ALTER TABLE sales_ops_setup ALTER COLUMN q1_target DROP NOT NULL;
+        ALTER TABLE sales_ops_setup ALTER COLUMN q2_target DROP NOT NULL;
+        ALTER TABLE sales_ops_setup ALTER COLUMN q3_target DROP NOT NULL;
+        ALTER TABLE sales_ops_setup ALTER COLUMN q4_target DROP NOT NULL;
+        ALTER TABLE sales_ops_setup ALTER COLUMN active_sales_reps DROP NOT NULL;
+        ALTER TABLE sales_ops_setup ALTER COLUMN baseline_deal_size DROP NOT NULL;
+      END IF;
+      IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='sales_ops_monthly' AND column_name='new_leads') THEN
+        ALTER TABLE sales_ops_monthly ALTER COLUMN new_leads DROP NOT NULL;
+        ALTER TABLE sales_ops_monthly ALTER COLUMN qualified_opportunities DROP NOT NULL;
+        ALTER TABLE sales_ops_monthly ALTER COLUMN pipeline_value DROP NOT NULL;
+        ALTER TABLE sales_ops_monthly ALTER COLUMN opportunities_won DROP NOT NULL;
+        ALTER TABLE sales_ops_monthly ALTER COLUMN opportunities_lost DROP NOT NULL;
+        ALTER TABLE sales_ops_monthly ALTER COLUMN closed_won_revenue DROP NOT NULL;
+        ALTER TABLE sales_ops_monthly ALTER COLUMN new_logos DROP NOT NULL;
+        ALTER TABLE sales_ops_monthly ALTER COLUMN forecast_revenue DROP NOT NULL;
+        ALTER TABLE sales_ops_monthly ALTER COLUMN avg_sales_cycle_days DROP NOT NULL;
+      END IF;
+    END $$;
+  `);
+
   console.log("Migrations applied.");
 }
