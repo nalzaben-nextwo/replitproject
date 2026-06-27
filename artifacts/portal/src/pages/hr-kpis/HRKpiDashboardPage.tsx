@@ -33,6 +33,27 @@ interface ScorecardData {
   ytdTotal: number | null;
   hasData: { q1: boolean; q2: boolean; q3: boolean; q4: boolean };
   setup: { cohort_size: number; leadership_count: number };
+  odooSource?: "odoo" | "manual" | "error" | "unconfigured";
+  odooError?: string | null;
+  odooAsOf?: string | null;
+  odooCohort?: number | null;
+}
+
+function SourceBadge({ scorecard }: { scorecard: ScorecardData }) {
+  const src = scorecard.odooSource ?? "manual";
+  const when = scorecard.odooAsOf ? new Date(scorecard.odooAsOf).toLocaleString() : null;
+  const map: Record<string, { label: string; cls: string; title: string }> = {
+    odoo:         { label: "● Live · Reins",     cls: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30", title: when ? `HR1/HR2/HR4 from Odoo, as of ${when}` : "HR1/HR2/HR4 from Odoo" },
+    manual:       { label: "● Manual entry",     cls: "bg-amber-500/15 text-amber-400 border-amber-500/30",       title: "Odoo not applied - showing manually-entered values" },
+    unconfigured: { label: "● Manual (no Reins)", cls: "bg-amber-500/15 text-amber-400 border-amber-500/30",       title: "Odoo integration not configured" },
+    error:        { label: "● Sync error",       cls: "bg-rose-500/15 text-rose-400 border-rose-500/30",          title: scorecard.odooError ? `Odoo sync failed: ${scorecard.odooError}` : "Odoo sync failed - showing manual values" },
+  };
+  const b = map[src] ?? map.manual;
+  return (
+    <span title={b.title} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-black border whitespace-nowrap ${b.cls}`}>
+      {b.label}
+    </span>
+  );
 }
 
 // ─── KPI metadata ─────────────────────────────────────────────────────────────
@@ -226,7 +247,7 @@ export function HRKpiDashboardPage() {
       const data = (await res.json().catch(() => ({}))) as { message?: string; metrics?: { headcount?: number; attendanceRecords?: number; leaveDays?: number } };
       if (!res.ok) throw new Error(data.message ?? `HTTP ${res.status}`);
       toast({
-        title: "Odoo sync complete",
+        title: "Reins sync complete",
         description: `Headcount ${data.metrics?.headcount ?? "?"} | ${data.metrics?.attendanceRecords ?? 0} attendance records | ${data.metrics?.leaveDays ?? 0} leave days`,
       });
     } catch (e) {
@@ -280,16 +301,17 @@ export function HRKpiDashboardPage() {
           <p className="text-muted-foreground text-sm mt-0.5">
             Human Resources Operations · 7 KPIs · {year}
           </p>
+          {scorecard && <div className="mt-2"><SourceBadge scorecard={scorecard} /></div>}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button
               onClick={syncFromOdoo}
               disabled={syncing}
               className="rpg-input text-sm py-1.5 px-3 flex items-center gap-2 disabled:opacity-50"
-              title="Pull HR data from Odoo (headcount, attendance, leaves, payroll)"
+              title="Pull HR data from Reins (headcount, attendance, leaves, payroll)"
             >
               <RefreshCw size={14} className={syncing ? "animate-spin" : ""} />
-              {syncing ? "Syncing..." : "Sync from Odoo"}
+              {syncing ? "Syncing..." : "Reins Sync"}
             </button>
             <select value={year} onChange={e => { setYear(Number(e.target.value)); autoSwitched.current = null; }}
             className="rpg-input text-sm py-1.5 px-3 pr-8">
@@ -358,7 +380,7 @@ export function HRKpiDashboardPage() {
                 {[
                   { label: "KPIs with Data", val: `${kpisWithData}/7`,
                     icon: <CheckCircle className="w-4 h-4" />, color: "#4ade80" },
-                  { label: "Cohort Size", val: scorecard.setup.cohort_size ? String(scorecard.setup.cohort_size) : "—",
+                  { label: "Cohort Size", val: (scorecard.odooCohort ?? scorecard.setup.cohort_size) ? String(scorecard.odooCohort ?? scorecard.setup.cohort_size) : "—",
                     icon: <Users className="w-4 h-4" />, color: "#60a5fa" },
                   { label: "YTD Score", val: scorecard.ytdTotal !== null
                     ? `${scorePct(scorecard.ytdTotal)}%` : "—",

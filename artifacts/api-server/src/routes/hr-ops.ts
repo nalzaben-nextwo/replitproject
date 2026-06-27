@@ -14,7 +14,7 @@ const router: IRouter = Router();
  * relying on any hardcoded numeric constant and remains correct regardless of
  * the order departments were inserted or the environment they came from.
  */
-async function resolveHrDeptId(): Promise<number | null> {
+export async function resolveHrDeptId(): Promise<number | null> {
   const [hrDept] = await db
     .select({ id: departmentsTable.id })
     .from(departmentsTable)
@@ -200,7 +200,7 @@ function calculateKpiScore(
 // ─── Shared scorecard builder ──────────────────────────────────────────────────
 // viewQuarter: when provided, bounds `ytd` and `ytdTotal` to Q1..viewQuarter only.
 // This prevents future-quarter data from leaking into a prior quarter's YTD display.
-async function buildScorecardForDepartment(departmentId: number, year: number, viewQuarter?: number) {
+export async function buildScorecardForDepartment(departmentId: number, year: number, viewQuarter?: number) {
   const [setupRows, quarterlyRows, timesheetRows, monthlyRows] = await Promise.all([
     db.execute(sql`SELECT * FROM hr_ops_setup WHERE year = ${year}`),
     db.execute(sql`SELECT * FROM hr_ops_quarterly WHERE year = ${year} ORDER BY kpi_id, quarter`),
@@ -217,6 +217,10 @@ async function buildScorecardForDepartment(departmentId: number, year: number, v
   // Odoo cohort retention instead of manual values. Other KPIs stay manual. Odoo returns
   // percentages (e.g. 94.4); convert to the 0..1 rate scale calculateKpiScore uses.
   let odooOverlay: Record<number, Record<number, number | null>> | null = null;
+  let odooSource: "odoo" | "manual" | "error" | "unconfigured" = "manual";
+  let odooError: string | null = null;
+  let odooAsOf: string | null = null;
+  let odooCohort: number | null = null;
   try {
     if (await odooConfigured()) {
       const res = await getHrKpiData(year);
@@ -227,9 +231,17 @@ async function buildScorecardForDepartment(departmentId: number, year: number, v
         if (oq.leadershipRetentionPct != null) ov[4][oq.quarter] = oq.leadershipRetentionPct / 100;
       }
       odooOverlay = ov;
+      odooSource = "odoo";
+      odooAsOf = res.asOf ?? null;
+      const cur = res.quarters.find(q => q.cohortSize > 0);
+      odooCohort = cur ? cur.cohortSize : null;
+    } else {
+      odooSource = "unconfigured";
     }
   } catch (err) {
     console.error("Odoo HR KPI overlay failed; using manual values", err);
+    odooError = err instanceof Error ? err.message : String(err);
+    odooSource = "error";
     odooOverlay = null;
   }
 
@@ -327,7 +339,7 @@ async function buildScorecardForDepartment(departmentId: number, year: number, v
 
   const hasData = { q1: quarterHasData(1), q2: quarterHasData(2), q3: quarterHasData(3), q4: quarterHasData(4) };
 
-  return { year, setup, kpiScores, weightedTotals, ytdTotal, kpiDefs: KPI_DEFS, hasData };
+  return { year, setup, kpiScores, weightedTotals, ytdTotal, kpiDefs: KPI_DEFS, hasData, odooSource, odooError, odooAsOf, odooCohort };
 }
 
 // ─── GET /hr-ops/scorecard?year=2026&quarter=1 ───────────────────────────────

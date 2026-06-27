@@ -6,7 +6,93 @@ import { sql } from "drizzle-orm";
 import { openai } from "@workspace/integrations-openai-ai-server";
 import Anthropic from "@anthropic-ai/sdk";
 import { requireAuth } from "../middlewares/auth";
+import { odooConfigured, getHrKpiData, getHrKpiByBranch } from "../lib/odoo";
+import { buildScorecardForDepartment, resolveHrDeptId } from "./hr-ops";
+import { buildSalesScorecard, resolveSalesDeptId } from "./sales-ops";
 import "../types";
+
+const HR_KPI_INTENT = /retention|\bkpi\b|probation|leadership|turnover|attrition|cohort|underperform|worst|problem|issue|hr1|hr2|hr4|existing employee|new employee|which (branch|client|department|team)|(department|team|branch).*(perform|doing|problem)/i;
+
+const PERF_INTENT = /retention|\bkpis?\b|probation|leadership|turnover|attrition|cohort|underperform|scorecard|\btargets?\b|\bscores?\b|perform|hr[1-7]|\bs[1-5]\b|revenue|\bacv\b|\blogos?\b|pipeline|margin|\bdeals?\b|quota|meeting|problem|issue|behind|below|how.*(doing|performing)|why.*\d/i;
+const SALES_HINT = /sales|revenue|\bacv\b|\blogos?\b|pipeline|margin|\bdeals?\b|quota|meeting|\bs[1-5]\b/i;
+const HR_HINT = /\bhr\b|human|retention|probation|leadership|headcount|attrition|turnover|employee|staff|cohort|hr[1-7]/i;
+
+async function buildHrKpiContext(year: number): Promise<string> {
+  try {
+    if (!(await odooConfigured())) return "";
+    const overall = await getHrKpiData(year);
+    const perBranch = await getHrKpiByBranch(year);
+    const fmt = (v: number | null) => v == null ? "N/A" : `${v}%`;
+    const qLines = overall.quarters
+      .filter(q => q.cohortSize > 0 || q.existingEmployeeRetentionPct != null)
+      .map(q => `  Q${q.quarter}: Existing(HR1) ${fmt(q.existingEmployeeRetentionPct)} | Post-Probation(HR2) ${fmt(q.newEmployeePostProbationRetentionPct)} | Leadership(HR4) ${fmt(q.leadershipRetentionPct)} | cohort ${q.cohortSize}`)
+      .join("\n");
+    const bLines = perBranch.branches.slice(0, 30)
+      .map(b => `  - ${b.branch}: cohort ${b.cohortSize}, Existing ${fmt(b.hr1)}, Post-Prob ${fmt(b.hr2)}, Leadership ${fmt(b.hr4)}`)
+      .join("\n");
+    return `Overall client-cohort retention for ${year} (live from Odoo):
+${qLines || "  (no data yet)"}
+
+Per-client retention for Q${perBranch.quarter} (sorted worst Existing-retention first):
+${bLines || "  (no branch data)"}
+
+Targets: Existing Retention Q1>=97% / Q2>=95% / Q3>=92% / Q4>=90%; Post-Probation Q2>=95% / Q3>=92% / Q4>=90%; Leadership Retention 100%.
+Definitions: HR1 = Existing Employee Retention, HR2 = New Employee (Post-Probation) Retention, HR4 = Leadership Retention. Cohort = client-deployed payroll staff (internal Nextwo/T2 entities excluded).`;
+  } catch (err) {
+    console.error("[Ask Me] KPI context failed", err);
+    return "";
+  }
+}
+
+const _kpct = (v: number | null | undefined): string => (v == null ? "N/A" : `${Math.round(v * 100)}%`);
+
+// Full HR 7-KPI scorecard (HR1/HR2/HR4 live from Reins; HR3/HR5/HR6/HR7 manual)
+// plus per-client-branch retention drill-down.
+async function buildHrScorecardContext(year: number): Promise<string> {
+  try {
+    const hrId = await resolveHrDeptId();
+    if (hrId == null) return "";
+    const sc: any = await buildScorecardForDepartment(hrId, year);
+    const lines = (sc.kpiScores as any[])
+      .map(k => `  HR${k.id} ${k.name} (target ${k.target}, weight ${Math.round(k.weight * 100)}%): Q1 ${_kpct(k.q1)} | Q2 ${_kpct(k.q2)} | Q3 ${_kpct(k.q3)} | Q4 ${_kpct(k.q4)} | YTD ${_kpct(k.ytd)}`)
+      .join("\n");
+    const wt = sc.weightedTotals ?? {};
+    const total = `  OVERALL weighted HR score: Q1 ${_kpct(wt.q1)} | Q2 ${_kpct(wt.q2)} | Q3 ${_kpct(wt.q3)} | Q4 ${_kpct(wt.q4)} | YTD ${_kpct(sc.ytdTotal)}`;
+    let branch = "";
+    try {
+      const pb = await getHrKpiByBranch(year);
+      const bl = pb.branches.slice(0, 25)
+        .map(b => `    - ${b.branch}: cohort ${b.cohortSize}, Existing ${b.hr1 == null ? "N/A" : b.hr1 + "%"}, Post-Prob ${b.hr2 == null ? "N/A" : b.hr2 + "%"}, Leadership ${b.hr4 == null ? "N/A" : b.hr4 + "%"}`)
+        .join("\n");
+      if (bl) branch = `\n  Per-client-branch retention (Q${pb.quarter}, worst Existing-retention first):\n${bl}`;
+    } catch { /* per-branch optional */ }
+    return `HR DEPARTMENT — 7 KPIs for ${year} (HR1/HR2/HR4 live from Reins; HR3/HR5/HR6/HR7 manual):
+${lines}
+${total}${branch}
+Note: the OVERALL HR score is a weighted blend of all 7 KPIs. Retention (HR1/HR2/HR4) is usually high, so a sub-100% overall is typically driven by the manual KPIs — HR3 (resignation SLA), HR5 (timesheets), HR6 (engagement), HR7 (doc/audit compliance). When explaining an overall score, check which individual KPIs are below their target above.`;
+  } catch (err) {
+    console.error("[Ask Me] HR scorecard context failed", err);
+    return "";
+  }
+}
+
+// Sales S1-S5 tracker scorecard.
+async function buildSalesScorecardContext(year: number): Promise<string> {
+  try {
+    const sc: any = await buildSalesScorecard(year);
+    const lines = (sc.kpiScores as any[])
+      .map(k => `  ${k.code} ${k.name} (target ${k.target}, weight ${Math.round(k.weight * 100)}%): Q1 ${_kpct(k.q1)} | Q2 ${_kpct(k.q2)} | Q3 ${_kpct(k.q3)} | Q4 ${_kpct(k.q4)} | YTD ${_kpct(k.ytd)}`)
+      .join("\n");
+    const wt = sc.weightedTotals ?? {};
+    return `SALES DEPARTMENT — 5 KPIs (S1-S5) for ${year}:
+${lines}
+  OVERALL weighted Sales score: Q1 ${_kpct(wt.q1)} | Q2 ${_kpct(wt.q2)} | Q3 ${_kpct(wt.q3)} | Q4 ${_kpct(wt.q4)} | YTD ${_kpct(sc.ytd)}
+Scores are performance-vs-target ratios (100% = on target, capped at 150%). Below 100% means behind target.`;
+  } catch (err) {
+    console.error("[Ask Me] Sales scorecard context failed", err);
+    return "";
+  }
+}
 
 // Claude client — used for reasoning (chat completions)
 // OpenAI client is kept for embeddings only.
@@ -854,6 +940,27 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
     // This replaces every hardcoded name/email in the old system prompt.
     const ctx = await buildChatContext(userId, convo.departmentId ?? null);
 
+    // KPI-aware mode (all departments): inject the relevant live scorecards
+    // (HR 7-KPI, Sales S1-S5) so the assistant can analyse, diagnose, and propose ideas.
+    let kpiSection = "";
+    if (PERF_INTENT.test(body.content)) {
+      const yr = new Date().getFullYear();
+      const hrId = await resolveHrDeptId();
+      const salesId = await resolveSalesDeptId();
+      const wantHr = searchAll || (hrId != null && effectiveDeptId === hrId) || HR_HINT.test(body.content);
+      const wantSales = searchAll || (salesId != null && effectiveDeptId === salesId) || SALES_HINT.test(body.content);
+      const parts: string[] = [];
+      if (wantHr) { const c = await buildHrScorecardContext(yr); if (c) parts.push(c); }
+      if (wantSales) { const c = await buildSalesScorecardContext(yr); if (c) parts.push(c); }
+      if (!parts.length && (wantHr || wantSales)) { const c = await buildHrKpiContext(yr); if (c) parts.push(c); }
+      if (parts.length) {
+        kpiSection = `
+
+═══ LIVE PERFORMANCE & KPI DATA (${yr}) ═══
+${parts.join("\n\n")}`;
+      }
+    }
+
     // Primary escalation contact for this conversation's scoped department.
     const primaryEscalation = ctx.primaryContact
       ? formatContact(ctx.primaryContact)
@@ -887,17 +994,22 @@ Do NOT recommend contacts from other departments.`;
 - Role: ${ctx.userRole}
 - Department: ${ctx.userDeptName ?? "Not assigned"}
 
-This conversation is scoped EXCLUSIVELY to the **${deptLabel}** department.
+You answer TWO kinds of questions:
+  • POLICY & PROCEDURE questions → use the ${deptLabel} policy library below and cite it.
+  • KPI / PERFORMANCE questions (scores, targets, retention, sales numbers, "what's the problem", ideas) → use the LIVE PERFORMANCE & KPI DATA section below and give a direct analytical answer.
+Decide which kind each question is BEFORE answering. The policy scope of this conversation is the **${deptLabel}** department.
 
 ${contactSection}
+${kpiSection}
 
-═══ STRICT DEPARTMENT ISOLATION — NON-NEGOTIABLE ═══
-1. You ONLY answer from the **${deptLabel}** department policy excerpts provided below.
-2. You ONLY recommend the **${deptLabel}** contact listed above.
-3. NEVER mention managers, contacts, or names from other departments.
-4. If the question touches a topic covered by another department (e.g. an HRBP user asking something that sounds HR-related), still answer ONLY from ${deptLabel} policies and route to the ${deptLabel} contact — or say the topic is outside the ${deptLabel} policy scope.
+═══ POLICY MODE — DEPARTMENT ISOLATION ═══
+These rules govern POLICY & PROCEDURE answers and CONTACTS. They do NOT apply to KPI/performance answers.
+1. For policy questions, answer from the **${deptLabel}** department policy excerpts provided below.
+2. Recommend only the **${deptLabel}** contact listed above for policy escalations.
+3. NEVER mention managers, contacts, or names from other departments. NEVER invent names or emails — use only the contact(s) listed above.
+4. If a policy question touches another department's policy, say it is outside the ${deptLabel} policy scope and route to the ${deptLabel} contact.
 5. If a ${deptLabel} policy defines its own escalation path (e.g. "HR Business Manager → Account Manager → CEO"), USE THAT path — do not substitute generic "contact HR" advice.
-6. NEVER invent names or emails. Use only the contact(s) listed in the section above.
+These isolation rules are about POLICY TEXT and CONTACTS only. They do NOT forbid answering KPI/performance questions from the live data section.
 
 ═══ HOW TO ANSWER ═══
 1. **UNDERSTAND** what the employee is actually asking and their underlying need.
@@ -918,6 +1030,10 @@ Before writing ANY sentence like "this isn't covered", "I don't have information
 
 **If no specific policy covers the topic:**
 "I don't have a specific ${deptLabel} policy covering this yet. I recommend contacting **${primaryEscalation}** directly. In the meantime, [reasonable general guidance]."
+
+═══ PRECEDENCE RULE (read last, applies first) ═══
+If the question is about KPIs, scores, targets, retention, sales numbers, branch/department performance, "what's the problem", or improvement ideas → you are in KPI MODE. Answer DIRECTLY and analytically from the LIVE PERFORMANCE & KPI DATA section: state the actual figures, name which KPIs/branches are below target, explain likely drivers, ask 1-2 diagnostic questions, and propose prioritised ideas. You do NOT need a policy citation, and the "answer only from policy" rule does NOT apply in KPI MODE. If the LIVE PERFORMANCE & KPI DATA section contains the answer, NEVER reply "I only have access to policies" or route the user away — answer it yourself.
+If the question is about a policy or procedure → you are in POLICY MODE: cite policies and follow the isolation rules above.
 
 ── TRAILING META BLOCK (REQUIRED) ──
 After your answer body, emit exactly one META block:

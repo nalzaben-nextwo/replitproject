@@ -9,7 +9,7 @@ const router: IRouter = Router();
 
 function rows(r: unknown): unknown[] { return (r as { rows?: unknown[] }).rows ?? []; }
 
-async function resolveSalesDeptId(): Promise<number | null> {
+export async function resolveSalesDeptId(): Promise<number | null> {
   const [byCode] = await db.select({ id: departmentsTable.id }).from(departmentsTable).where(eq(departmentsTable.code, "SALES")).limit(1);
   if (byCode) return byCode.id;
   const fallback = await db.execute(sql`SELECT id FROM departments WHERE LOWER(name) = 'sales' LIMIT 1`);
@@ -79,7 +79,7 @@ function calculateSalesKpiScore(kpiId: number, quarter: number, allMonthly: Mont
   }
 }
 
-async function buildSalesScorecard(year: number, viewQuarter?: number) {
+export async function buildSalesScorecard(year: number, viewQuarter?: number) {
   const [setupRows, monthlyRows] = await Promise.all([
     db.execute(sql`SELECT * FROM sales_ops_setup WHERE year = ${year}`),
     db.execute(sql`SELECT * FROM sales_ops_monthly WHERE year = ${year} ORDER BY month`),

@@ -144,6 +144,7 @@ export async function runOdooHrSync(year: number, month: number): Promise<OdooHr
 
 // ─── HR KPI retrieval (computed on this side from standard Odoo reads) ───
 const HR_KPI_QUARTERS: Record<number, [number, number]> = { 1: [1, 3], 2: [4, 6], 3: [7, 9], 4: [10, 12] };
+const INTERNAL_BRANCHES = ["Nextwo","T2 - Telecom","T2 - MOM","MOOLA","Serv By T2","شركة تطبيقات المنتجات لتقنية المعلومات","T2 - Hub","T2 - Holding"];
 
 export interface HrKpiQuarter {
   quarter: number;
@@ -193,7 +194,7 @@ export async function getClientBranches(): Promise<OdooBranch[]> {
 export async function getHrKpiData(year: number, branchIds: number[] = []): Promise<HrKpiResult> {
   const domain: unknown[] = [["include_payroll", "=", "yes"]];
   if (branchIds.length) domain.push(["branch_id", "in", branchIds]);
-  else domain.push(["branch_id.client_code", "!=", false]); // default: all client branches
+  else { domain.push(["branch_id.client_code", "!=", false]); domain.push(["branch_id.name", "not in", INTERNAL_BRANCHES]); }
   domain.push(["branch_id.active", "=", true]); // exclude archived/closed client branches
 
   const rows = await odooSearchRead<OdooEmpRow>(
@@ -252,4 +253,65 @@ export async function getHrKpiData(year: number, branchIds: number[] = []): Prom
     });
   }
   return { year, branchIds, asOf: today.toISOString(), quarters };
+}
+
+export interface HrKpiBranchRow {
+  branchId: number; branch: string; cohortSize: number;
+  hr1: number | null; hr2: number | null; hr4: number | null;
+}
+
+// Per-client-branch retention for the latest-started quarter — ONE Odoo read.
+export async function getHrKpiByBranch(year: number): Promise<{ quarter: number; asOf: string; branches: HrKpiBranchRow[] }> {
+  const domain: unknown[] = [
+    ["include_payroll", "=", "yes"],
+    ["branch_id.client_code", "!=", false],
+    ["branch_id.name", "not in", INTERNAL_BRANCHES],
+    ["branch_id.active", "=", true],
+  ];
+  const rows = await odooSearchRead<OdooEmpRow>(
+    "hr.employee", domain,
+    ["joining_date", "resign_date", "active", "is_manager", "branch_id", "write_date"],
+    { context: { active_test: false }, limit: 20000 },
+  );
+  const today = new Date();
+  let quarter = 1;
+  for (const q of [1, 2, 3, 4]) { const [m1] = HR_KPI_QUARTERS[q]; if (new Date(Date.UTC(year, m1 - 1, 1)) <= today) quarter = q; }
+  const [m1, m2] = HR_KPI_QUARTERS[quarter];
+  const start = new Date(Date.UTC(year, m1 - 1, 1));
+  const end = new Date(Date.UTC(year, m2, 0));
+
+  type E = { join: Date | null; resign: Date | null; active: boolean; isManager: boolean };
+  const byBranch = new Map<number, { name: string; emps: E[] }>();
+  for (const r of rows) {
+    if (!r.branch_id) continue;
+    const [bid, bname] = r.branch_id;
+    let resign = _d(r.resign_date);
+    if (!resign && !r.active && r.write_date) resign = _d(String(r.write_date).slice(0, 10));
+    const e: E = { join: _d(r.joining_date), resign, active: !!r.active, isManager: !!r.is_manager };
+    if (!byBranch.has(bid)) byBranch.set(bid, { name: bname, emps: [] });
+    byBranch.get(bid)!.emps.push(e);
+  }
+  const employedOn = (emps: E[], dt: Date) => emps.filter(e => e.join && e.join <= dt && (e.active || (e.resign && e.resign >= dt)));
+  const leftInQ = (e: E) => !!(e.resign && e.resign >= start && e.resign <= end);
+
+  const branches: HrKpiBranchRow[] = [];
+  for (const [bid, b] of byBranch) {
+    const existing = employedOn(b.emps, start).filter(e => e.join && e.join < start);
+    const hr1 = _pct(existing.length, existing.filter(e => !leftInQ(e)).length);
+    const lead = employedOn(b.emps, start).filter(e => e.isManager);
+    const hr4 = _pct(lead.length, lead.filter(e => !leftInQ(e)).length);
+    let hr2: number | null = null;
+    if (quarter !== 1) {
+      const passed = b.emps.filter(e => {
+        if (!e.join) return false;
+        const pe = new Date(Date.UTC(e.join.getUTCFullYear(), e.join.getUTCMonth() + 3, e.join.getUTCDate()));
+        if (!(pe >= start && pe <= end)) return false;
+        return !(e.resign && e.resign < pe);
+      });
+      hr2 = _pct(passed.length, passed.filter(e => !(e.resign && e.resign <= end)).length);
+    }
+    branches.push({ branchId: bid, branch: b.name, cohortSize: existing.length, hr1, hr2, hr4 });
+  }
+  branches.sort((a, b) => (a.hr1 ?? 101) - (b.hr1 ?? 101));
+  return { quarter, asOf: today.toISOString(), branches };
 }
