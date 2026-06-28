@@ -26,6 +26,10 @@ interface EmployeeKpi {
   period_number: number;
   notes: string;
   status: "ON_TRACK" | "AT_RISK" | "ACHIEVED" | "MISSED" | "NA";
+  direction?: "higher" | "lower";
+  achievement?: number | null;
+  derived_status?: string;
+  score?: number | null;
   created_at: string;
 }
 
@@ -51,20 +55,23 @@ const PERIOD_NAMES: Record<string, (n: number) => string> = {
 };
 
 function achievement(kpi: EmployeeKpi): number | null {
-  if (kpi.status === "NA" || kpi.actual === null || kpi.actual === undefined) return null;
-  if (!kpi.target || kpi.target === 0) return null;
-  return Math.round((Number(kpi.actual) / Number(kpi.target)) * 100);
+  // Prefer the server-computed value (direction-aware + capped at 100%).
+  if (kpi.achievement !== undefined) return kpi.achievement;
+  if (kpi.actual === null || kpi.actual === undefined) return null;
+  if (!kpi.target || Number(kpi.target) <= 0) return null;
+  const lower = kpi.direction === "lower";
+  const pct = lower
+    ? (Number(kpi.actual) <= 0 ? 100 : (Number(kpi.target) / Number(kpi.actual)) * 100)
+    : (Number(kpi.actual) / Number(kpi.target)) * 100;
+  return Math.round(Math.min(pct, 100));
 }
 
 function weightedScore(kpis: EmployeeKpi[]): number | null {
-  const valid = kpis.filter(k => k.status !== "NA" && k.actual !== null && k.target > 0);
+  const valid = kpis.filter(k => achievement(k) !== null && Number(k.weight) > 0);
   if (!valid.length) return null;
   const totalWeight = valid.reduce((s, k) => s + Number(k.weight), 0);
   if (!totalWeight) return null;
-  const weighted = valid.reduce((s, k) => {
-    const pct = Math.round((Number(k.actual!) / Number(k.target)) * 100);
-    return s + pct * Number(k.weight);
-  }, 0);
+  const weighted = valid.reduce((s, k) => s + (achievement(k) ?? 0) * Number(k.weight), 0);
   return Math.round(weighted / totalWeight);
 }
 
@@ -72,6 +79,7 @@ function weightedScore(kpis: EmployeeKpi[]): number | null {
 interface KpiFormData {
   title: string; category: string; unit: string; target: string; actual: string;
   weight: string; period: string; year: string; period_number: string; notes: string; status: string;
+  direction: string;
 }
 
 interface DeptUser { id: number; username: string; email: string; avatarEmoji: string; }
@@ -100,6 +108,7 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, selfOnly, onCl
     period_number: kpi?.period_number !== undefined ? String(kpi.period_number) : String(defaultPNum),
     notes:         kpi?.notes ?? "",
     status:        kpi?.status ?? "ON_TRACK",
+    direction:     kpi?.direction ?? "higher",
   });
   const [busy,        setBusy]        = useState(false);
   const [error,       setError]       = useState("");
@@ -122,10 +131,11 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, selfOnly, onCl
   function autoStatus() {
     const a = Number(form.actual); const t = Number(form.target);
     if (!form.actual || !t) return;
-    const pct = (a / t) * 100;
+    const lower = form.direction === "lower";
+    const pct = Math.min(lower ? (a <= 0 ? 100 : (t / a) * 100) : (a / t) * 100, 100);
     if (pct >= 100) set("status", "ACHIEVED");
-    else if (pct >= 85) set("status", "ON_TRACK");
-    else if (pct >= 70) set("status", "AT_RISK");
+    else if (pct >= 80) set("status", "ON_TRACK");
+    else if (pct >= 60) set("status", "AT_RISK");
     else set("status", "MISSED");
   }
 
@@ -141,6 +151,7 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, selfOnly, onCl
         target: Number(form.target), actual: form.actual !== "" ? Number(form.actual) : null,
         weight: Number(form.weight), period: form.period, year: Number(form.year),
         period_number: Number(form.period_number), notes: form.notes, status: form.status,
+        direction: form.direction,
       };
       if (canAssign && targetUserId) body.user_id = targetUserId;
       const url    = isNew ? `${API}/api/employee-kpis` : `${API}/api/employee-kpis/${kpi!.id}`;
@@ -203,6 +214,13 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, selfOnly, onCl
                 {UNITS.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
             </div>
+          </div>
+          <div>
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Better when</label>
+            <select className="rpg-input text-sm w-full" value={form.direction} onChange={e => { set("direction", e.target.value); }}>
+              <option value="higher">Higher is better (e.g. satisfaction, hires, on-time %)</option>
+              <option value="lower">Lower is better (e.g. absenteeism days, time-to-hire, complaints)</option>
+            </select>
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div>

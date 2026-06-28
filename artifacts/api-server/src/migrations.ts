@@ -291,6 +291,8 @@ export async function runMigrations(): Promise<void> {
   await db.execute(sql`
     CREATE INDEX IF NOT EXISTS idx_employee_kpis_period ON employee_kpis (year, period, period_number)
   `);
+  // Direction: whether higher or lower actual is better (for correct achievement scoring).
+  await db.execute(sql`ALTER TABLE employee_kpis ADD COLUMN IF NOT EXISTS direction TEXT NOT NULL DEFAULT 'higher'`);
 
   // Object upload grants — server-controlled mapping of (objectPath → userId, departmentId)
   // Written only at presign time; used as the immutable trust anchor for private-file download auth.

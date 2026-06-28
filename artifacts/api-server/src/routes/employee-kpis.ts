@@ -18,6 +18,42 @@ async function getUserDept(userId: number): Promise<number | null> {
   return r[0]?.department_id ?? null;
 }
 
+// Server-side scoring (authoritative). achievement %: higher-is-better -> actual/target,
+// lower-is-better -> target/actual. Always CAPPED AT 100% so overperformance cannot mask misses.
+type KpiRow = { target?: unknown; actual?: unknown; weight?: unknown; direction?: unknown };
+const VALID_STATUS = ["ON_TRACK", "AT_RISK", "ACHIEVED", "MISSED", "NA"];
+const VALID_DIRECTION = ["higher", "lower"];
+function achievementOf(k: KpiRow): number | null {
+  const target = Number(k.target);
+  const actual = k.actual === null || k.actual === undefined || k.actual === "" ? null : Number(k.actual);
+  if (actual === null || !Number.isFinite(actual)) return null;
+  if (!Number.isFinite(target) || target <= 0) return null;
+  const lower = String(k.direction ?? "higher") === "lower";
+  const pct = lower ? (actual <= 0 ? 100 : (target / actual) * 100) : (actual / target) * 100;
+  return Math.round(Math.min(pct, 100) * 10) / 10;
+}
+function statusOf(a: number | null): string {
+  if (a === null) return "NA";
+  if (a >= 100) return "ACHIEVED";
+  if (a >= 80) return "ON_TRACK";
+  if (a >= 60) return "AT_RISK";
+  return "MISSED";
+}
+function overallScore(list: KpiRow[]): number | null {
+  let wSum = 0, wActive = 0;
+  for (const k of list) {
+    const a = achievementOf(k); const w = Number(k.weight);
+    if (a === null || !Number.isFinite(w) || w <= 0) continue;
+    wSum += a * w; wActive += w;
+  }
+  return wActive > 0 ? Math.round((wSum / wActive) * 10) / 10 : null;
+}
+function enrich<T extends KpiRow>(list: T[]): (T & { achievement: number | null; derived_status: string; score: number | null; total_weight: number })[] {
+  const score = overallScore(list);
+  const total_weight = list.reduce((s, k) => s + (Number.isFinite(Number(k.weight)) ? Number(k.weight) : 0), 0);
+  return list.map(k => { const a = achievementOf(k); return { ...k, achievement: a, derived_status: statusOf(a), score, total_weight }; });
+}
+
 // ─── GET /employee-kpis ────────────────────────────────────────────────────────
 // employee → own KPIs only
 // manager  → all KPIs for users in their department (optional ?userId=X filter)
@@ -45,7 +81,7 @@ router.get("/employee-kpis", requireAuth, async (req, res) => {
         WHERE 1=1 ${deptCond} ${userCond} ${yearCond} ${periodCond} ${pNumCond}
         ORDER BY ek.year DESC, ek.period_number DESC, ek.created_at DESC
       `);
-      return void res.json(rows(r));
+      return void res.json(enrich(rows(r)));
     }
 
     if (me.role === "MANAGER") {
@@ -62,7 +98,7 @@ router.get("/employee-kpis", requireAuth, async (req, res) => {
         WHERE u.department_id = ${myDept} ${userCond} ${yearCond} ${periodCond} ${pNumCond}
         ORDER BY ek.year DESC, ek.period_number DESC, ek.created_at DESC
       `);
-      return void res.json(rows(r));
+      return void res.json(enrich(rows(r)));
     }
 
     // Employee — own only
@@ -76,7 +112,7 @@ router.get("/employee-kpis", requireAuth, async (req, res) => {
       WHERE ek.user_id = ${me.id} ${yearCond} ${periodCond} ${pNumCond}
       ORDER BY ek.year DESC, ek.period_number DESC, ek.created_at DESC
     `);
-    res.json(rows(r));
+    res.json(enrich(rows(r)));
   } catch (err) { console.error(err); res.status(500).json({ message: "Failed to fetch KPIs" }); }
 });
 
@@ -91,7 +127,7 @@ router.post("/employee-kpis", requireAuth, async (req, res) => {
 
     const {
       user_id, title, category = "General", unit = "%",
-      target = 100, actual, weight = 0,
+      target = 100, actual, weight = 0, direction = "higher",
       period = "monthly", year = new Date().getFullYear(),
       period_number = 1, notes = "", status = "ON_TRACK"
     } = req.body as Record<string, unknown>;
@@ -113,12 +149,17 @@ router.post("/employee-kpis", requireAuth, async (req, res) => {
     }
 
     if (!title) return void res.status(400).json({ message: "title is required" });
+    const dir = String(direction);
+    if (!VALID_DIRECTION.includes(dir)) return void res.status(400).json({ message: "direction must be 'higher' or 'lower'" });
+    if (!VALID_STATUS.includes(String(status))) return void res.status(400).json({ message: "invalid status" });
+    if (!Number.isFinite(Number(target)) || Number(target) <= 0) return void res.status(400).json({ message: "target must be a positive number" });
+    if (!Number.isFinite(Number(weight)) || Number(weight) < 0 || Number(weight) > 100) return void res.status(400).json({ message: "weight must be between 0 and 100" });
 
     const r = await db.execute(sql`
       INSERT INTO employee_kpis
-        (user_id, title, category, unit, target, actual, weight, period, year, period_number, notes, status, created_at, updated_at)
+        (user_id, title, category, unit, direction, target, actual, weight, period, year, period_number, notes, status, created_at, updated_at)
       VALUES
-        (${ownerId}, ${String(title)}, ${String(category)}, ${String(unit)},
+        (${ownerId}, ${String(title)}, ${String(category)}, ${String(unit)}, ${dir},
          ${Number(target)}, ${actual !== undefined && actual !== null ? Number(actual) : null},
          ${Number(weight)}, ${String(period)}, ${Number(year)}, ${Number(period_number)},
          ${String(notes)}, ${String(status)}, NOW(), NOW())
@@ -156,15 +197,21 @@ router.patch("/employee-kpis/:id", requireAuth, async (req, res) => {
     }
 
     const {
-      title, category, unit, target, actual, weight,
+      title, category, unit, target, actual, weight, direction,
       period, year, period_number, notes, status
     } = req.body as Record<string, unknown>;
+
+    if (direction !== undefined && !VALID_DIRECTION.includes(String(direction))) return void res.status(400).json({ message: "direction must be 'higher' or 'lower'" });
+    if (status !== undefined && status !== null && !VALID_STATUS.includes(String(status))) return void res.status(400).json({ message: "invalid status" });
+    if (target !== undefined && target !== null && (!Number.isFinite(Number(target)) || Number(target) <= 0)) return void res.status(400).json({ message: "target must be a positive number" });
+    if (weight !== undefined && weight !== null && (!Number.isFinite(Number(weight)) || Number(weight) < 0 || Number(weight) > 100)) return void res.status(400).json({ message: "weight must be between 0 and 100" });
 
     const r = await db.execute(sql`
       UPDATE employee_kpis SET
         title         = COALESCE(${title ? String(title) : null}, title),
         category      = COALESCE(${category ? String(category) : null}, category),
         unit          = COALESCE(${unit ? String(unit) : null}, unit),
+        direction     = COALESCE(${direction ? String(direction) : null}, direction),
         target        = COALESCE(${target !== undefined ? Number(target) : null}, target),
         actual        = ${actual !== undefined ? (actual !== null ? Number(actual) : null) : sql`actual`},
         weight        = COALESCE(${weight !== undefined ? Number(weight) : null}, weight),
