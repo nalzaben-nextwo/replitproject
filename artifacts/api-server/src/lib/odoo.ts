@@ -184,6 +184,26 @@ function _pct(denom: number, retained: number): number | null {
   return Math.round((retained / denom) * 1000) / 10;
 }
 
+// Employees whose departure is a company TERMINATION (not a voluntary resignation),
+// read from the hr.resignation model (resignation_type = "termination"). Used to
+// exclude terminations from retention KPIs (voluntary-retention basis).
+async function getTerminatedEmployeeIds(): Promise<Set<number>> {
+  try {
+    const rows = await odooSearchRead<{ employee_id: [number, string] | false }>(
+      "hr.resignation",
+      [["resignation_type", "=", "termination"], ["state", "!=", "cancel"]],
+      ["employee_id"],
+      { limit: 20000 },
+    );
+    const s = new Set<number>();
+    for (const r of rows) if (r.employee_id) s.add(r.employee_id[0]);
+    return s;
+  } catch (err) {
+    console.error("getTerminatedEmployeeIds failed; counting all departures as resignations", err);
+    return new Set<number>();
+  }
+}
+
 export async function getClientBranches(): Promise<OdooBranch[]> {
   const rows = await odooSearchRead<{ id: number; name: string; client_code: string | false }>(
     "hr.branch", [["client_code", "!=", false]], ["name", "client_code"], { limit: 300 },
@@ -207,6 +227,7 @@ export async function getHrKpiData(year: number, branchIds: number[] = []): Prom
     let resign = _d(r.resign_date);
     if (!resign && !r.active && r.write_date) resign = _d(String(r.write_date).slice(0, 10));
     return {
+      id: r.id,
       join: _d(r.joining_date),
       resign,
       active: !!r.active,
@@ -214,6 +235,7 @@ export async function getHrKpiData(year: number, branchIds: number[] = []): Prom
     };
   });
 
+  const terminated = await getTerminatedEmployeeIds();
   const today = new Date();
   const quarters: HrKpiQuarter[] = [];
   for (const q of [1, 2, 3, 4]) {
@@ -226,12 +248,13 @@ export async function getHrKpiData(year: number, branchIds: number[] = []): Prom
     }
     const employedOn = (dt: Date) => emps.filter((e) => e.join && e.join <= dt && (e.active || (e.resign && e.resign >= dt)));
     const leftInQ = (e: { resign: Date | null }) => !!(e.resign && e.resign >= start && e.resign <= end);
+    const leftTerminated = (e: { id: number; resign: Date | null }) => terminated.has(e.id) && leftInQ(e);
 
     const existing = employedOn(start).filter((e) => e.join && e.join < start);
-    const hr1 = _pct(existing.length, existing.filter((e) => !leftInQ(e)).length);
+    const hr1 = _pct(existing.filter((e) => !leftTerminated(e)).length, existing.filter((e) => !leftInQ(e)).length);
 
     const lead = employedOn(start).filter((e) => e.isManager);
-    const hr4 = _pct(lead.length, lead.filter((e) => !leftInQ(e)).length);
+    const hr4 = _pct(lead.filter((e) => !leftTerminated(e)).length, lead.filter((e) => !leftInQ(e)).length);
 
     let hr2: number | null = null;
     if (q !== 1) {
@@ -273,6 +296,7 @@ export async function getHrKpiByBranch(year: number): Promise<{ quarter: number;
     ["joining_date", "resign_date", "active", "is_manager", "branch_id", "write_date"],
     { context: { active_test: false }, limit: 20000 },
   );
+  const terminated = await getTerminatedEmployeeIds();
   const today = new Date();
   let quarter = 1;
   for (const q of [1, 2, 3, 4]) { const [m1] = HR_KPI_QUARTERS[q]; if (new Date(Date.UTC(year, m1 - 1, 1)) <= today) quarter = q; }
@@ -280,26 +304,27 @@ export async function getHrKpiByBranch(year: number): Promise<{ quarter: number;
   const start = new Date(Date.UTC(year, m1 - 1, 1));
   const end = new Date(Date.UTC(year, m2, 0));
 
-  type E = { join: Date | null; resign: Date | null; active: boolean; isManager: boolean };
+  type E = { id: number; join: Date | null; resign: Date | null; active: boolean; isManager: boolean };
   const byBranch = new Map<number, { name: string; emps: E[] }>();
   for (const r of rows) {
     if (!r.branch_id) continue;
     const [bid, bname] = r.branch_id;
     let resign = _d(r.resign_date);
     if (!resign && !r.active && r.write_date) resign = _d(String(r.write_date).slice(0, 10));
-    const e: E = { join: _d(r.joining_date), resign, active: !!r.active, isManager: !!r.is_manager };
+    const e: E = { id: r.id, join: _d(r.joining_date), resign, active: !!r.active, isManager: !!r.is_manager };
     if (!byBranch.has(bid)) byBranch.set(bid, { name: bname, emps: [] });
     byBranch.get(bid)!.emps.push(e);
   }
   const employedOn = (emps: E[], dt: Date) => emps.filter(e => e.join && e.join <= dt && (e.active || (e.resign && e.resign >= dt)));
   const leftInQ = (e: E) => !!(e.resign && e.resign >= start && e.resign <= end);
+  const leftTerminated = (e: E) => terminated.has(e.id) && leftInQ(e); // company termination, removed from cohort
 
   const branches: HrKpiBranchRow[] = [];
   for (const [bid, b] of byBranch) {
     const existing = employedOn(b.emps, start).filter(e => e.join && e.join < start);
-    const hr1 = _pct(existing.length, existing.filter(e => !leftInQ(e)).length);
+    const hr1 = _pct(existing.filter(e => !leftTerminated(e)).length, existing.filter(e => !leftInQ(e)).length);
     const lead = employedOn(b.emps, start).filter(e => e.isManager);
-    const hr4 = _pct(lead.length, lead.filter(e => !leftInQ(e)).length);
+    const hr4 = _pct(lead.filter(e => !leftTerminated(e)).length, lead.filter(e => !leftInQ(e)).length);
     let hr2: number | null = null;
     if (quarter !== 1) {
       const passed = b.emps.filter(e => {
