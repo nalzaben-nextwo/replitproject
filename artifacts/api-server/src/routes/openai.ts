@@ -763,7 +763,7 @@ router.get("/openai/conversations/:id", requireAuth, async (req, res) => {
       return;
     }
 
-    const msgs = await db.select().from(messages).where(eq(messages.conversationId, id));
+    const msgs = await db.select().from(messages).where(eq(messages.conversationId, id)).orderBy(asc(messages.id));
 
     res.json({
       id: convo.id,
@@ -893,7 +893,7 @@ router.post("/openai/conversations/:id/messages", requireAuth, async (req, res) 
 
     const allMsgs = await db.select().from(messages)
       .where(eq(messages.conversationId, id))
-      .orderBy(asc(messages.createdAt));
+      .orderBy(asc(messages.id));
 
     // Cap the history window sent to OpenAI to the most recent 20 messages to
     // prevent cost exhaustion from unbounded conversation replay.
