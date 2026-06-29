@@ -104,15 +104,16 @@ interface DeptUser { id: number; username: string; email: string; avatarEmoji: s
 
 interface SavedPeriod { period: string; year: number; period_number: number; }
 
-function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, selfOnly, onClose, onSaved }: {
+function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, selfOnly, defaultUserId, onClose, onSaved }: {
   kpi?: EmployeeKpi; defaultPeriod: string; defaultYear: number; defaultPNum: number;
-  selfOnly?: boolean;
+  selfOnly?: boolean; defaultUserId?: number;
   onClose: () => void; onSaved: (created: SavedPeriod) => void;
 }) {
   const { user }  = useAuth();
   const isNew     = !kpi;
-  // selfOnly=true means "add for yourself" — skip the employee picker even for managers
-  const canAssign = !selfOnly && isNew && (user?.role === "SUPER_ADMIN" || user?.role === "MANAGER");
+  // selfOnly=true means "add for yourself" — skip the employee picker.
+  // Otherwise any non-employee (managers/admins) can assign a new KPI to a chosen employee.
+  const canAssign = !selfOnly && isNew && user?.role !== "EMPLOYEE";
 
   const [form, setForm] = useState<KpiFormData>({
     title:         kpi?.title ?? "",
@@ -131,7 +132,7 @@ function KpiModal({ kpi, defaultPeriod, defaultYear, defaultPNum, selfOnly, onCl
   const [busy,        setBusy]        = useState(false);
   const [error,       setError]       = useState("");
   const [deptUsers,   setDeptUsers]   = useState<DeptUser[]>([]);
-  const [targetUserId, setTargetUserId] = useState<number | undefined>(user?.id);
+  const [targetUserId, setTargetUserId] = useState<number | undefined>(defaultUserId ?? user?.id);
 
   useEffect(() => {
     if (!canAssign) return;
@@ -448,6 +449,17 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
   const [editing,   setEditing]   = useState<EmployeeKpi | null | "new">(null);
   const [deleting,  setDeleting]  = useState<EmployeeKpi | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [roster,     setRoster]     = useState<DeptUser[]>([]);
+  const [viewUserId, setViewUserId] = useState<number | "all">("all");
+
+  // Managers/admins: load the employee roster so they can pick whose dashboard to view / assign KPIs to.
+  useEffect(() => {
+    if (isEmployee) return;
+    fetch(`${API}/api/users`, { credentials: "include" })
+      .then(r => r.ok ? r.json() : [])
+      .then((us: DeptUser[]) => setRoster(Array.isArray(us) ? us : []))
+      .catch(() => {});
+  }, [isEmployee]);
 
   const load = useCallback(async () => {
     if (!user) return;
@@ -471,12 +483,15 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
     await load();
   }
 
-  const score       = weightedScore(kpis);
+  // Which employee's KPIs to display. Employees: always self. Managers/admins: the selected employee, or "all" (grouped).
+  const viewKpis    = (isEmployee || viewUserId === "all") ? kpis : kpis.filter(k => Number((k as any).user_id) === viewUserId);
+  const showGrouped = !isEmployee && viewUserId === "all";
+  const score       = weightedScore(viewKpis);
   const scoreColor  = score === null ? "#94a3b8" : score >= 90 ? "#4ade80" : score >= 70 ? "#60a5fa" : score >= 50 ? "#fb923c" : "#f87171";
   const periodLabel = PERIOD_NAMES[period]?.(periodNum) ?? `Period ${periodNum}`;
   const maxPNum     = period === "weekly" ? 52 : period === "monthly" ? 12 : 4;
 
-  const byStatus = Object.keys(STATUSES).map(k => ({ key: k, ...STATUSES[k], count: kpis.filter(ki => ki.status === k).length }));
+  const byStatus = Object.keys(STATUSES).map(k => ({ key: k, ...STATUSES[k], count: viewKpis.filter(ki => ki.status === k).length }));
 
   return (
     <div className="space-y-5 pb-12">
@@ -524,6 +539,16 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
             <option key={n} value={n}>{PERIOD_NAMES[period]?.(n) ?? n}</option>
           ))}
         </select>
+        {!isEmployee && (
+          <select className="rpg-input text-sm py-2 font-bold" value={String(viewUserId)}
+            onChange={e => setViewUserId(e.target.value === "all" ? "all" : Number(e.target.value))}
+            title="Select an employee to view their KPI dashboard">
+            <option value="all">👥 All employees</option>
+            {roster.map(u => (
+              <option key={u.id} value={u.id}>{u.avatarEmoji ? `${u.avatarEmoji} ` : ""}{u.username}</option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Divider */}
@@ -538,10 +563,12 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
       {/* Content */}
       {loading ? (
         <div className="flex justify-center py-16"><Loader2 className="animate-spin text-primary w-8 h-8" /></div>
-      ) : kpis.length === 0 ? (
+      ) : viewKpis.length === 0 ? (
         <div className="roblox-card py-16 text-center">
           <div className="text-4xl mb-3">🎯</div>
-          <p className="font-black text-muted-foreground">No {label} KPIs for {periodLabel} {year}</p>
+          <p className="font-black text-muted-foreground">
+            No {label} KPIs for {viewUserId !== "all" && !isEmployee ? (roster.find(u => u.id === viewUserId)?.username ?? "this employee") + " — " : ""}{periodLabel} {year}
+          </p>
           {isEmployee
             ? <p className="text-xs text-muted-foreground mt-1">Your manager will add KPIs for you to track here.</p>
             : (
@@ -563,7 +590,7 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
             <ScoreGauge score={score} color={scoreColor} size={110} />
             <div className="flex-1 w-full">
               <div className="text-[10px] font-black uppercase tracking-widest text-muted-foreground mb-2">
-                Status Breakdown — {kpis.length} KPI{kpis.length !== 1 ? "s" : ""}
+                {showGrouped ? "Team Status Breakdown" : "Status Breakdown"} — {viewKpis.length} KPI{viewKpis.length !== 1 ? "s" : ""}
               </div>
               <div className="space-y-1.5">
                 {byStatus.filter(s => s.count > 0).map(s => (
@@ -572,7 +599,7 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
                     <div className="flex-1 bg-white/5 rounded-full h-4 overflow-hidden relative">
                       <div className="h-4 rounded-full flex items-center transition-all duration-500"
                         style={{
-                          width: `${(s.count / kpis.length) * 100}%`,
+                          width: `${(s.count / viewKpis.length) * 100}%`,
                           background: s.bg,
                           borderRight: `2px solid ${s.color}`,
                           minWidth: "2rem",
@@ -581,17 +608,17 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
                       </div>
                     </div>
                     <div className="text-[10px] text-muted-foreground w-8 text-right shrink-0">
-                      {Math.round((s.count / kpis.length) * 100)}%
+                      {Math.round((s.count / viewKpis.length) * 100)}%
                     </div>
                   </div>
                 ))}
               </div>
               <div className="mt-3 pt-3 border-t border-border/50 flex flex-wrap gap-4 text-[10px]">
                 {[
-                  { label: "Total KPIs",  val: kpis.length,                                                              color: "#94a3b8" },
-                  { label: "Total Weight", val: `${kpis.filter(k => k.status !== "NA").reduce((s, k) => s + Number(k.weight), 0)}%`, color: color },
-                  { label: "Achieved",    val: kpis.filter(k => k.status === "ACHIEVED").length,                         color: "#4ade80" },
-                  { label: "At Risk",     val: kpis.filter(k => k.status === "AT_RISK" || k.status === "MISSED").length, color: "#f87171" },
+                  { label: "Total KPIs",  val: viewKpis.length,                                                              color: "#94a3b8" },
+                  { label: "Total Weight", val: `${viewKpis.filter(k => k.status !== "NA").reduce((s, k) => s + Number(k.weight), 0)}%`, color: color },
+                  { label: "Achieved",    val: viewKpis.filter(k => k.status === "ACHIEVED").length,                         color: "#4ade80" },
+                  { label: "At Risk",     val: viewKpis.filter(k => k.status === "AT_RISK" || k.status === "MISSED").length, color: "#f87171" },
                 ].map(s => (
                   <div key={s.label} className="flex items-center gap-1.5">
                     <div className="w-2 h-2 rounded-full" style={{ background: s.color }} />
@@ -616,9 +643,9 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
               </button>
             )}
           </div>
-          {isEmployee ? (
+          {!showGrouped ? (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {kpis.map(kpi => (
+              {viewKpis.map(kpi => (
                 <KpiCard key={kpi.id} kpi={kpi} color={color}
                   onEdit={() => setEditing(kpi)} onDelete={() => setDeleting(kpi)} isEmployee={isEmployee} />
               ))}
@@ -657,7 +684,7 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
         <KpiModal
           kpi={editing === "new" ? undefined : editing}
           defaultPeriod={period} defaultYear={year} defaultPNum={periodNum}
-          selfOnly
+          defaultUserId={!isEmployee && viewUserId !== "all" ? viewUserId : undefined}
           onClose={() => setEditing(null)}
           onSaved={(created) => {
             setEditing(null);
