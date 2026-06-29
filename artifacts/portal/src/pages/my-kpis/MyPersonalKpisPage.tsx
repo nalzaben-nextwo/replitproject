@@ -367,15 +367,20 @@ function ScoreGauge({ score, color, size = 110 }: { score: number | null; color:
 }
 
 // ─── KPI Card ─────────────────────────────────────────────────────────────────
-function KpiCard({ kpi, color, onEdit, onDelete, isEmployee }: {
+function KpiCard({ kpi, color, onEdit, onDelete, isEmployee, selectable, selected, onToggleSelect }: {
   kpi: EmployeeKpi; color: string; onEdit: () => void; onDelete: () => void; isEmployee: boolean;
+  selectable?: boolean; selected?: boolean; onToggleSelect?: () => void;
 }) {
   const s     = STATUSES[kpi.status] ?? STATUSES.NA;
   const ach   = achievement(kpi);
   const pct   = ach !== null ? Math.min(ach, 100) : null;
   return (
-    <div className="roblox-card p-4 flex flex-col gap-3 hover:border-primary/20 transition-all duration-200 group">
+    <div className={cn("roblox-card p-4 flex flex-col gap-3 hover:border-primary/20 transition-all duration-200 group", selected && "ring-2 ring-destructive/70")}>
       <div className="flex items-start justify-between gap-2">
+        {selectable && (
+          <input type="checkbox" checked={!!selected} onChange={onToggleSelect}
+            className="mt-1 w-4 h-4 cursor-pointer flex-shrink-0" style={{ accentColor: color }} />
+        )}
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-1.5 mb-1 flex-wrap">
             <span className="text-[9px] font-black px-2 py-0.5 rounded-full border"
@@ -451,6 +456,9 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
   const [showImport, setShowImport] = useState(false);
   const [roster,     setRoster]     = useState<DeptUser[]>([]);
   const [viewUserId, setViewUserId] = useState<number | "all">("all");
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkConfirm, setBulkConfirm] = useState(false);
+  useEffect(() => { setSelectedIds([]); }, [viewUserId]);
 
   // Managers/admins: load the employee roster so they can pick whose dashboard to view / assign KPIs to.
   useEffect(() => {
@@ -464,6 +472,7 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
   const load = useCallback(async () => {
     if (!user) return;
     setLoading(true);
+    setSelectedIds([]);
     try {
       const params = new URLSearchParams({
         period, year: String(year), period_number: String(periodNum),
@@ -486,6 +495,15 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
   // Which employee's KPIs to display. Employees: always self. Managers/admins: the selected employee, or "all" (grouped).
   const viewKpis    = (isEmployee || viewUserId === "all") ? kpis : kpis.filter(k => Number((k as any).user_id) === viewUserId);
   const showGrouped = !isEmployee && viewUserId === "all";
+  const toggleSelect    = (id: number) => setSelectedIds(s => s.includes(id) ? s.filter(x => x !== id) : [...s, id]);
+  const allSelected     = viewKpis.length > 0 && selectedIds.length === viewKpis.length;
+  const toggleSelectAll = () => setSelectedIds(allSelected ? [] : viewKpis.map(k => k.id));
+  async function doBulkDelete() {
+    setBulkConfirm(false);
+    await Promise.all(selectedIds.map(id => fetch(`${API}/api/employee-kpis/${id}`, { method: "DELETE", credentials: "include" })));
+    setSelectedIds([]);
+    await load();
+  }
   const score       = weightedScore(viewKpis);
   const scoreColor  = score === null ? "#94a3b8" : score >= 90 ? "#4ade80" : score >= 70 ? "#60a5fa" : score >= 50 ? "#fb923c" : "#f87171";
   const periodLabel = PERIOD_NAMES[period]?.(periodNum) ?? `Period ${periodNum}`;
@@ -631,23 +649,39 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
           </div>
 
           {/* KPI cards grid */}
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">
               KPI Cards — {periodLabel} {year}
             </span>
             {!isEmployee && (
-              <button onClick={() => setEditing("new")}
-                className="roblox-btn roblox-btn-blue text-xs flex items-center gap-1.5 py-1.5 px-3"
-                style={{ background: color, borderColor: color }}>
-                <Plus size={12} /> Add KPI
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                {viewKpis.length > 0 && (
+                  <label className="flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground cursor-pointer select-none">
+                    <input type="checkbox" checked={allSelected} onChange={toggleSelectAll}
+                      className="w-4 h-4 cursor-pointer" style={{ accentColor: color }} />
+                    Select all
+                  </label>
+                )}
+                {selectedIds.length > 0 && (
+                  <button onClick={() => setBulkConfirm(true)}
+                    className="roblox-btn text-xs flex items-center gap-1.5 py-1.5 px-3 border-destructive/60 text-destructive hover:bg-destructive/10">
+                    <Trash2 size={12} /> Delete {selectedIds.length}
+                  </button>
+                )}
+                <button onClick={() => setEditing("new")}
+                  className="roblox-btn roblox-btn-blue text-xs flex items-center gap-1.5 py-1.5 px-3"
+                  style={{ background: color, borderColor: color }}>
+                  <Plus size={12} /> Add KPI
+                </button>
+              </div>
             )}
           </div>
           {!showGrouped ? (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
               {viewKpis.map(kpi => (
                 <KpiCard key={kpi.id} kpi={kpi} color={color}
-                  onEdit={() => setEditing(kpi)} onDelete={() => setDeleting(kpi)} isEmployee={isEmployee} />
+                  onEdit={() => setEditing(kpi)} onDelete={() => setDeleting(kpi)} isEmployee={isEmployee}
+                  selectable={!isEmployee} selected={selectedIds.includes(kpi.id)} onToggleSelect={() => toggleSelect(kpi.id)} />
               ))}
             </div>
           ) : (
@@ -668,7 +702,8 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
                     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {g.kpis.map(kpi => (
                         <KpiCard key={kpi.id} kpi={kpi} color={color}
-                          onEdit={() => setEditing(kpi)} onDelete={() => setDeleting(kpi)} isEmployee={isEmployee} />
+                          onEdit={() => setEditing(kpi)} onDelete={() => setDeleting(kpi)} isEmployee={isEmployee}
+                          selectable={!isEmployee} selected={selectedIds.includes(kpi.id)} onToggleSelect={() => toggleSelect(kpi.id)} />
                       ))}
                     </div>
                   </div>
@@ -702,6 +737,10 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
       )}
       {deleting && (
         <ConfirmDelete label={deleting.title} onClose={() => setDeleting(null)} onConfirm={() => doDelete(deleting)} />
+      )}
+      {bulkConfirm && (
+        <ConfirmDelete label={`${selectedIds.length} selected KPI${selectedIds.length !== 1 ? "s" : ""}`}
+          onClose={() => setBulkConfirm(false)} onConfirm={doBulkDelete} />
       )}
       {showImport && (
         <EmployeeKpiImportModal
