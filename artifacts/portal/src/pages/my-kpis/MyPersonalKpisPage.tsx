@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "@/hooks/use-auth-context";
-import { Loader2, Plus, Edit2, Trash2, Save, X, TrendingUp, AlertTriangle, Upload } from "lucide-react";
+import { Loader2, Plus, Edit2, Trash2, Save, X, TrendingUp, AlertTriangle, Upload, ClipboardList } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { EmployeeKpiImportModal } from "@/pages/employee-kpis/EmployeeKpiImportModal";
+import { KPI_CATALOG } from "./kpiCatalog";
 import { useToast } from "@/hooks/use-toast";
 
 const API = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -437,6 +438,102 @@ function KpiCard({ kpi, color, onEdit, onDelete, isEmployee, selectable, selecte
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
+// Add-from-Template (Catalog) Modal
+function CatalogModal({ defaultUserId, defaultPeriod, defaultYear, defaultPNum, roster, color, onClose, onDone }: {
+  defaultUserId?: number; defaultPeriod: string; defaultYear: number; defaultPNum: number;
+  roster: DeptUser[]; color: string; onClose: () => void; onDone: () => void;
+}) {
+  const { user }  = useAuth();
+  const [role, setRole]   = useState(KPI_CATALOG[0]?.role ?? "");
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [targetUserId, setTargetUserId] = useState<number | undefined>(defaultUserId ?? user?.id);
+  const [busy, setBusy]   = useState(false);
+  const [done, setDone]   = useState(0);
+  const roleData = KPI_CATALOG.find(r => r.role === role) ?? KPI_CATALOG[0];
+  const items    = roleData?.items ?? [];
+  const groups   = [...new Set(items.map(i => i.group))];
+  const allSel   = items.length > 0 && picked.size === items.length;
+  const toggle      = (i: number) => setPicked(p => { const n = new Set(p); n.has(i) ? n.delete(i) : n.add(i); return n; });
+  const toggleAll   = () => setPicked(allSel ? new Set() : new Set(items.map((_, i) => i)));
+  const groupIdxs   = (g: string) => items.map((it, i) => ({ it, i })).filter(x => x.it.group === g).map(x => x.i);
+  const toggleGroup = (g: string) => { const ix = groupIdxs(g); const all = ix.every(i => picked.has(i)); setPicked(p => { const n = new Set(p); ix.forEach(i => all ? n.delete(i) : n.add(i)); return n; }); };
+  async function add() {
+    if (!targetUserId || picked.size === 0) return;
+    setBusy(true); setDone(0);
+    const chosen = [...picked].sort((a, b) => a - b).map(i => items[i]);
+    for (const it of chosen) {
+      await fetch(`${API}/api/employee-kpis`, { method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: it.title, category: it.kind === "comp" ? "Competency" : it.group, unit: it.unit, target: it.target, actual: null, weight: it.weight, period: defaultPeriod, year: defaultYear, period_number: defaultPNum, notes: it.note, status: "ON_TRACK", direction: "higher", user_id: targetUserId }) });
+      setDone(d => d + 1);
+    }
+    setBusy(false); onDone();
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={onClose} />
+      <div className="roblox-card w-full max-w-2xl z-10 flex flex-col max-h-[90vh] overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border flex-shrink-0">
+          <h2 className="font-black text-base">Add KPIs from Template</h2>
+          <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
+        </div>
+        <div className="px-5 py-3 border-b border-border flex flex-wrap items-end gap-3 flex-shrink-0">
+          <div className="flex-1 min-w-[160px]">
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Role Template</label>
+            <select className="rpg-input text-sm w-full" value={role} onChange={e => { setRole(e.target.value); setPicked(new Set()); }}>
+              {KPI_CATALOG.map(r => <option key={r.role} value={r.role}>{r.role} ({r.items.length})</option>)}
+            </select>
+          </div>
+          <div className="flex-1 min-w-[160px]">
+            <label className="text-[10px] font-black uppercase tracking-wider text-muted-foreground mb-1 block">Assign To *</label>
+            <select className="rpg-input text-sm w-full" value={targetUserId ?? ""} onChange={e => setTargetUserId(Number(e.target.value))}>
+              {!targetUserId && <option value="">Select employee...</option>}
+              {roster.map(u => <option key={u.id} value={u.id}>{u.avatarEmoji ? `${u.avatarEmoji} ` : ""}{u.username}</option>)}
+            </select>
+          </div>
+          <label className="flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground cursor-pointer pb-2">
+            <input type="checkbox" checked={allSel} onChange={toggleAll} className="w-4 h-4" style={{ accentColor: color }} /> Select all
+          </label>
+        </div>
+        <div className="overflow-y-auto flex-1 p-4 space-y-4">
+          {groups.map(g => (
+            <div key={g}>
+              <label className="flex items-center gap-2 mb-2 cursor-pointer">
+                <input type="checkbox" checked={groupIdxs(g).every(i => picked.has(i))} onChange={() => toggleGroup(g)} className="w-4 h-4" style={{ accentColor: color }} />
+                <span className="text-[11px] font-black uppercase tracking-wider" style={{ color }}>{g}</span>
+              </label>
+              <div className="space-y-1.5 pl-1">
+                {items.map((it, i) => it.group === g && (
+                  <label key={i} className={cn("flex items-start gap-2 p-2 rounded-lg border cursor-pointer transition-colors", picked.has(i) ? "border-primary/40 bg-primary/5" : "border-border hover:bg-white/5")}>
+                    <input type="checkbox" checked={picked.has(i)} onChange={() => toggle(i)} className="mt-0.5 w-4 h-4 flex-shrink-0" style={{ accentColor: color }} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-foreground">{it.title}</span>
+                        <span className="text-[10px] font-black flex-shrink-0" style={{ color }}>{it.weight}% / {it.target}{it.unit}</span>
+                      </div>
+                      {it.note && <p className="text-[10px] text-muted-foreground mt-0.5">{it.note}</p>}
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="px-5 py-3 border-t border-border flex items-center justify-between gap-3 flex-shrink-0">
+          <span className="text-xs text-muted-foreground">{busy ? `Adding ${done}/${picked.size}...` : `${picked.size} selected`}</span>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="roblox-btn text-sm">Cancel</button>
+            <button onClick={add} disabled={busy || picked.size === 0 || !targetUserId}
+              className="roblox-btn roblox-btn-blue text-sm flex items-center gap-1.5 disabled:opacity-50"
+              style={{ background: color, borderColor: color }}>
+              {busy ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />} Add {picked.size} KPI{picked.size !== 1 ? "s" : ""}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
   const { user } = useAuth();
   const { toast } = useToast();
@@ -454,6 +551,7 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
   const [editing,   setEditing]   = useState<EmployeeKpi | null | "new">(null);
   const [deleting,  setDeleting]  = useState<EmployeeKpi | null>(null);
   const [showImport, setShowImport] = useState(false);
+  const [showCatalog, setShowCatalog] = useState(false);
   const [roster,     setRoster]     = useState<DeptUser[]>([]);
   const [viewUserId, setViewUserId] = useState<number | "all">("all");
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
@@ -525,6 +623,10 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
         </div>
         {!isEmployee && (
           <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button onClick={() => setShowCatalog(true)}
+              className="roblox-btn flex items-center gap-2 text-sm">
+              <ClipboardList size={14} /> From Template
+            </button>
             <button onClick={() => setShowImport(true)}
               className="roblox-btn flex items-center gap-2 text-sm">
               <Upload size={14} /> Import
@@ -741,6 +843,14 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
       {bulkConfirm && (
         <ConfirmDelete label={`${selectedIds.length} selected KPI${selectedIds.length !== 1 ? "s" : ""}`}
           onClose={() => setBulkConfirm(false)} onConfirm={doBulkDelete} />
+      )}
+      {showCatalog && (
+        <CatalogModal
+          defaultUserId={!isEmployee && viewUserId !== "all" ? viewUserId : undefined}
+          defaultPeriod={period} defaultYear={year} defaultPNum={periodNum}
+          roster={roster} color={color}
+          onClose={() => setShowCatalog(false)}
+          onDone={() => { setShowCatalog(false); void load(); }} />
       )}
       {showImport && (
         <EmployeeKpiImportModal
