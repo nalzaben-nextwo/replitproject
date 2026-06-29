@@ -75,6 +75,24 @@ function weightedScore(kpis: EmployeeKpi[]): number | null {
   return Math.round(weighted / totalWeight);
 }
 
+// Group a flat KPI list into one bucket per employee (for the manager/admin team view).
+const DEPT_KW: Record<string, string[]> = { hr: ["hr", "human"], am: ["am", "account"], sales: ["sales"] };
+interface EmpGroup { uid: number; name: string; avatar: string; email: string; kpis: EmployeeKpi[]; }
+function groupByEmployee(kpis: EmployeeKpi[], dept: string, role?: string): EmpGroup[] {
+  let list = kpis;
+  if (role === "SUPER_ADMIN") {
+    const kws = DEPT_KW[dept] ?? [];
+    if (kws.length) list = kpis.filter(k => kws.some(kw => String((k as any).department_name ?? "").toLowerCase().includes(kw)));
+  }
+  const m = new Map<number, EmpGroup>();
+  for (const k of list) {
+    const uid = Number((k as any).user_id);
+    if (!m.has(uid)) m.set(uid, { uid, name: (k as any).username ?? `User ${uid}`, avatar: (k as any).avatar_emoji ?? "🧑", email: (k as any).email ?? "", kpis: [] });
+    m.get(uid)!.kpis.push(k);
+  }
+  return [...m.values()].sort((a, b) => ((weightedScore(b.kpis) ?? -1) - (weightedScore(a.kpis) ?? -1)));
+}
+
 // ─── KPI Add/Edit Modal ───────────────────────────────────────────────────────
 interface KpiFormData {
   title: string; category: string; unit: string; target: string; actual: string;
@@ -437,8 +455,9 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
     try {
       const params = new URLSearchParams({
         period, year: String(year), period_number: String(periodNum),
-        userId: String(user.id),
       });
+      // Employees see only their own; managers/admins load the whole team (grouped per employee below).
+      if (user.role === "EMPLOYEE") params.set("userId", String(user.id));
       const res = await fetch(`${API}/api/employee-kpis?${params}`, { credentials: "include" });
       if (res.ok) setKpis(await res.json());
     } finally { setLoading(false); }
@@ -465,10 +484,10 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="font-display text-3xl text-foreground">
-            My <span style={{ color }}>{ label }</span> KPIs
+            {isEmployee ? "My" : "Team"} <span style={{ color }}>{ label }</span> KPIs
           </h1>
           <p className="text-muted-foreground text-sm mt-0.5">
-            Your personal {label} performance · {periodLabel} {year}
+            {isEmployee ? "Your personal" : "Your team's"} {label} performance · {periodLabel} {year}
           </p>
         </div>
         {!isEmployee && (
@@ -597,14 +616,39 @@ export function MyPersonalKpisPage({ dept }: { dept: "hr" | "am" | "sales" }) {
               </button>
             )}
           </div>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-            {kpis.map(kpi => (
-              <KpiCard key={kpi.id} kpi={kpi} color={color}
-                onEdit={() => setEditing(kpi)}
-                onDelete={() => setDeleting(kpi)}
-                isEmployee={isEmployee} />
-            ))}
-          </div>
+          {isEmployee ? (
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+              {kpis.map(kpi => (
+                <KpiCard key={kpi.id} kpi={kpi} color={color}
+                  onEdit={() => setEditing(kpi)} onDelete={() => setDeleting(kpi)} isEmployee={isEmployee} />
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {groupByEmployee(kpis, dept, user?.role).map(g => {
+                const gScore = weightedScore(g.kpis);
+                const gColor = gScore === null ? "#94a3b8" : gScore >= 90 ? "#4ade80" : gScore >= 70 ? "#60a5fa" : gScore >= 50 ? "#fb923c" : "#f87171";
+                return (
+                  <div key={g.uid} className="roblox-card p-4">
+                    <div className="flex items-center gap-3 mb-4 pb-3 border-b border-border/50">
+                      <div className="text-2xl flex-shrink-0">{g.avatar}</div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-black text-sm text-foreground truncate">{g.name}</p>
+                        <p className="text-[10px] text-muted-foreground truncate">{g.email} · {g.kpis.length} KPI{g.kpis.length !== 1 ? "s" : ""}</p>
+                      </div>
+                      <ScoreGauge score={gScore} color={gColor} size={72} />
+                    </div>
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {g.kpis.map(kpi => (
+                        <KpiCard key={kpi.id} kpi={kpi} color={color}
+                          onEdit={() => setEditing(kpi)} onDelete={() => setDeleting(kpi)} isEmployee={isEmployee} />
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
