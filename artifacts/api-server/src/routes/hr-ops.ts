@@ -3,7 +3,7 @@ import type { Request, Response, NextFunction } from "express";
 import { db, departmentsTable } from "@workspace/db";
 import { sql, eq } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
-import { odooConfigured, getHrKpiData } from "../lib/odoo";
+import { odooConfigured, getHrKpiData, getHeadcountReport } from "../lib/odoo";
 import "../types";
 
 const router: IRouter = Router();
@@ -355,6 +355,21 @@ router.get("/hr-ops/scorecard", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: "Failed to calculate scorecard" });
+  }
+});
+
+// GET /hr-ops/headcount?year=2026&quarter=1&scope=cohort|all  (joiners & leavers from Odoo)
+router.get("/hr-ops/headcount", requireAuth, requireRole("SUPER_ADMIN", "MANAGER"), requireHrAccess, async (req, res) => {
+  try {
+    if (!(await odooConfigured())) return void res.status(503).json({ message: "Odoo is not configured." });
+    const year    = Number(req.query.year) || 2026;
+    const quarter = Math.min(4, Math.max(1, Number(req.query.quarter) || 1));
+    const scope   = req.query.scope === "all" ? "all" : "cohort";
+    const data    = await getHeadcountReport(year, quarter, scope as "cohort" | "all");
+    res.json(data);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Failed to load joiners & leavers report" });
   }
 });
 

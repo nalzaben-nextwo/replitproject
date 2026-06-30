@@ -340,3 +340,52 @@ export async function getHrKpiByBranch(year: number): Promise<{ quarter: number;
   branches.sort((a, b) => (a.hr1 ?? 101) - (b.hr1 ?? 101));
   return { quarter, asOf: today.toISOString(), branches };
 }
+
+// Joiners & Leavers report (per quarter, from Odoo)
+export interface HeadcountPerson { id: number; name: string; branch: string; date: string; type?: "Resignation" | "Termination"; }
+export interface HeadcountReport {
+  year: number; quarter: number; scope: "cohort" | "all"; start: string; end: string; asOf: string;
+  hires: HeadcountPerson[]; leavers: HeadcountPerson[];
+  hiresCount: number; resignationsCount: number; terminationsCount: number; leftCount: number; net: number;
+}
+
+export async function getHeadcountReport(year: number, quarter: number, scope: "cohort" | "all"): Promise<HeadcountReport> {
+  const [m1, m2] = HR_KPI_QUARTERS[quarter] ?? [1, 3];
+  const start    = `${year}-${String(m1).padStart(2, "0")}-01`;
+  const endExcl  = m2 === 12 ? `${year + 1}-01-01` : `${year}-${String(m2 + 1).padStart(2, "0")}-01`;
+  const endShown = new Date(Date.UTC(year, m2, 0)).toISOString().slice(0, 10);
+
+  const cohort: unknown[] = scope === "all" ? [] : [
+    ["include_payroll", "=", "yes"],
+    ["branch_id.client_code", "!=", false],
+    ["branch_id.name", "not in", INTERNAL_BRANCHES],
+    ["branch_id.active", "=", true],
+  ];
+  const ctx = { context: { active_test: false }, limit: 20000 };
+
+  type Row = { id: number; name: string; branch_id: [number, string] | false; joining_date?: string | false; resign_date?: string | false };
+  const hireRows = await odooSearchRead<Row>("hr.employee",
+    [...cohort, ["joining_date", ">=", start], ["joining_date", "<", endExcl]],
+    ["name", "branch_id", "joining_date"], ctx);
+  const leaveRows = await odooSearchRead<Row>("hr.employee",
+    [...cohort, ["resign_date", ">=", start], ["resign_date", "<", endExcl]],
+    ["name", "branch_id", "resign_date"], ctx);
+
+  const terminated = await getTerminatedEmployeeIds();
+  const hires = hireRows.filter(r => r.joining_date).map(r => ({
+    id: r.id, name: r.name, branch: r.branch_id ? r.branch_id[1] : "-", date: String(r.joining_date),
+  })).sort((a, b) => a.date.localeCompare(b.date));
+  const leavers = leaveRows.filter(r => r.resign_date).map(r => ({
+    id: r.id, name: r.name, branch: r.branch_id ? r.branch_id[1] : "-", date: String(r.resign_date),
+    type: (terminated.has(r.id) ? "Termination" : "Resignation") as "Termination" | "Resignation",
+  })).sort((a, b) => a.date.localeCompare(b.date));
+
+  const terminationsCount = leavers.filter(l => l.type === "Termination").length;
+  return {
+    year, quarter, scope, start, end: endShown, asOf: new Date().toISOString(),
+    hires, leavers,
+    hiresCount: hires.length, terminationsCount,
+    resignationsCount: leavers.length - terminationsCount,
+    leftCount: leavers.length, net: hires.length - leavers.length,
+  };
+}

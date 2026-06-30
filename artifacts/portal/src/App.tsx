@@ -19,6 +19,7 @@ import { ShopPage } from "@/pages/shop/ShopPage";
 import { SpinPage } from "@/pages/spin/SpinPage";
 import { HRKpiPage } from "@/pages/hr-kpis/HRKpiPage";
 import { HRKpiDashboardPage } from "@/pages/hr-kpis/HRKpiDashboardPage";
+import { HeadcountPage } from "@/pages/hr-kpis/HeadcountPage";
 import { PoliciesPage } from "@/pages/policies/PoliciesPage";
 import { MyHRKpisPage, MyAMKpisPage, MySalesKpisPage } from "@/pages/my-kpis/MyPersonalKpisPage";
 import { AMDashboardHome } from "@/pages/am-kpis/AMDashboardHome";
@@ -100,6 +101,9 @@ function Router() {
       </Route>
       <Route path="/hr-kpis/data">
         <Layout><ProtectedRoute component={HRKpiPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
+      </Route>
+      <Route path="/hr-joiners-leavers">
+        <Layout><ProtectedRoute component={HeadcountPage} allowedRoles={["SUPER_ADMIN", "MANAGER"]} allowedDeptKeywords={["hr", "human"]} /></Layout>
       </Route>
       <Route path="/my-kpis">
         <Layout><ProtectedRoute component={MyHRKpisPage} allowedDeptKeywords={["hr", "human"]} /></Layout>

@@ -80,6 +80,7 @@ const KPI_SECTIONS: KpiSection[] = [
     deptKeywords: ["hr"],
     items: [
       { label: "My HR KPIs", emoji: "🎯", href: "/my-kpis", role: null },
+      { label: "Joiners & Leavers", emoji: "🔄", href: "/hr-joiners-leavers", role: "manage" },
       { label: "Policies", emoji: "📋", href: "/policies?dept=HR", role: null },
     ],
   },
