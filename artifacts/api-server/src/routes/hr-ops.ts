@@ -365,7 +365,8 @@ router.get("/hr-ops/headcount", requireAuth, requireRole("SUPER_ADMIN", "MANAGER
     const year    = Number(req.query.year) || 2026;
     const quarter = Math.min(4, Math.max(1, Number(req.query.quarter) || 1));
     const scope   = req.query.scope === "all" ? "all" : "cohort";
-    const data    = await getHeadcountReport(year, quarter, scope as "cohort" | "all");
+    const inPayroll = req.query.payroll === "1" || req.query.payroll === "true";
+    const data    = await getHeadcountReport(year, quarter, scope as "cohort" | "all", inPayroll);
     res.json(data);
   } catch (err) {
     console.error(err);

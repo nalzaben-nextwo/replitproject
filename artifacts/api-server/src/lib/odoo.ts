@@ -349,7 +349,7 @@ export interface HeadcountReport {
   hiresCount: number; resignationsCount: number; terminationsCount: number; leftCount: number; net: number;
 }
 
-export async function getHeadcountReport(year: number, quarter: number, scope: "cohort" | "all"): Promise<HeadcountReport> {
+export async function getHeadcountReport(year: number, quarter: number, scope: "cohort" | "all", inPayroll = false): Promise<HeadcountReport> {
   const [m1, m2] = HR_KPI_QUARTERS[quarter] ?? [1, 3];
   const start    = `${year}-${String(m1).padStart(2, "0")}-01`;
   const endExcl  = m2 === 12 ? `${year + 1}-01-01` : `${year}-${String(m2 + 1).padStart(2, "0")}-01`;
@@ -364,8 +364,11 @@ export async function getHeadcountReport(year: number, quarter: number, scope: "
   const ctx = { context: { active_test: false }, limit: 20000 };
 
   type Row = { id: number; name: string; branch_id: [number, string] | false; joining_date?: string | false; resign_date?: string | false };
+  // include_payroll is reliable for active employees (hires). For exited staff the
+  // flag is wiped on resignation, so the leaver side approximates it by branch below.
+  const payrollClause: unknown[] = inPayroll ? [["include_payroll", "=", "yes"]] : [];
   const hireRows = await odooSearchRead<Row>("hr.employee",
-    [...cohort, ["joining_date", ">=", start], ["joining_date", "<", endExcl]],
+    [...cohort, ...payrollClause, ["joining_date", ">=", start], ["joining_date", "<", endExcl]],
     ["name", "branch_id", "joining_date"], ctx);
   // Leavers come from hr.resignation (expected_revealing_date = last working day).
   // hr.employee.resign_date is not reliably populated in this Odoo, so we read the
@@ -395,6 +398,7 @@ export async function getHeadcountReport(year: number, quarter: number, scope: "
   const leavers = resRows
     .filter(r => r.employee_id && r.expected_revealing_date)
     .filter(r => !cohortBranchIds || (!!r.branch_id && cohortBranchIds.has((r.branch_id as [number, string])[0])))
+    .filter(r => !inPayroll || (!!r.branch_id && !INTERNAL_BRANCHES.includes((r.branch_id as [number, string])[1])))
     .filter(r => { const eid = (r.employee_id as [number, string])[0]; if (seenLeaver.has(eid)) return false; seenLeaver.add(eid); return true; })
     .map(r => ({
       id: (r.employee_id as [number, string])[0],

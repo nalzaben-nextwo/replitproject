@@ -25,6 +25,7 @@ export function HeadcountPage() {
   const [year, setYear]       = useState(now.getFullYear());
   const [quarter, setQuarter] = useState(Math.ceil((now.getMonth() + 1) / 3));
   const [scope, setScope]     = useState<"cohort" | "all">("cohort");
+  const [inPayroll, setInPayroll] = useState(false);
   const [data, setData]       = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError]     = useState<string | null>(null);
@@ -32,12 +33,12 @@ export function HeadcountPage() {
   const load = useCallback(async () => {
     setLoading(true); setError(null);
     try {
-      const r = await fetch(`${API}/api/hr-ops/headcount?year=${year}&quarter=${quarter}&scope=${scope}`, { credentials: "include" });
+      const r = await fetch(`${API}/api/hr-ops/headcount?year=${year}&quarter=${quarter}&scope=${scope}&payroll=${inPayroll ? 1 : 0}`, { credentials: "include" });
       if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(j.message || "Failed to load"); }
       setData(await r.json());
     } catch (e) { setError(e instanceof Error ? e.message : "Failed to load"); setData(null); }
     finally { setLoading(false); }
-  }, [year, quarter, scope]);
+  }, [year, quarter, scope, inPayroll]);
   useEffect(() => { load(); }, [load]);
 
   const exportCsv = () => {
@@ -61,7 +62,7 @@ export function HeadcountPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="font-display text-3xl text-foreground">Joiners &amp; Leavers</h1>
-          <p className="text-muted-foreground text-sm mt-0.5">Hires and departures from Odoo &middot; Q{quarter} {year} &middot; {scope === "cohort" ? "client cohort" : "all Odoo"}</p>
+          <p className="text-muted-foreground text-sm mt-0.5">Hires and departures from Odoo &middot; Q{quarter} {year} &middot; {scope === "cohort" ? "client cohort" : "all Odoo"}{inPayroll ? " · in payroll" : ""}</p>
         </div>
         <button onClick={exportCsv} disabled={!data}
           className="roblox-btn flex items-center gap-2 text-sm self-start disabled:opacity-50">
@@ -86,6 +87,9 @@ export function HeadcountPage() {
               {s === "cohort" ? "Client cohort" : "All Odoo"}</button>
           ))}
         </div>
+        <button onClick={() => setInPayroll(v => !v)}
+          className={`px-4 py-2 text-xs font-black rounded-xl border transition-colors ${inPayroll ? "bg-primary text-primary-foreground border-primary" : "border-border text-muted-foreground hover:bg-white/5"}`}>
+          In payroll only</button>
         <button onClick={load} className="roblox-btn flex items-center gap-1.5 text-xs py-2"><RefreshCw size={12} /> Refresh</button>
       </div>
 
