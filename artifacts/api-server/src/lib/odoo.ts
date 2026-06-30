@@ -367,18 +367,42 @@ export async function getHeadcountReport(year: number, quarter: number, scope: "
   const hireRows = await odooSearchRead<Row>("hr.employee",
     [...cohort, ["joining_date", ">=", start], ["joining_date", "<", endExcl]],
     ["name", "branch_id", "joining_date"], ctx);
-  const leaveRows = await odooSearchRead<Row>("hr.employee",
-    [...cohort, ["resign_date", ">=", start], ["resign_date", "<", endExcl]],
-    ["name", "branch_id", "resign_date"], ctx);
+  // Leavers come from hr.resignation (expected_revealing_date = last working day).
+  // hr.employee.resign_date is not reliably populated in this Odoo, so we read the
+  // resignation workflow directly. resignation_type classifies Resignation vs Termination.
+  type ResRow = { employee_id: [number, string] | false; branch_id: [number, string] | false; resignation_type: string; expected_revealing_date: string | false };
+  const resRows = await odooSearchRead<ResRow>("hr.resignation",
+    [["state", "!=", "cancel"], ["expected_revealing_date", ">=", start], ["expected_revealing_date", "<", endExcl]],
+    ["employee_id", "branch_id", "resignation_type", "expected_revealing_date"], { limit: 20000 });
 
-  const terminated = await getTerminatedEmployeeIds();
+  // A leaver counts for the cohort if their resignation BRANCH is a client branch
+  // (same client-branch criteria as the hire cohort). We key off the resignation
+  // record's branch rather than the archived employee record, which often loses its
+  // payroll/branch attributes on exit and would otherwise drop real cohort leavers.
+  let cohortBranchIds: Set<number> | null = null;
+  if (scope !== "all") {
+    const cb = await odooSearchRead<{ id: number }>("hr.branch",
+      [["client_code", "!=", false], ["name", "not in", INTERNAL_BRANCHES], ["active", "=", true]],
+      ["id"], { limit: 1000 });
+    cohortBranchIds = new Set(cb.map(b => b.id));
+  }
+
   const hires = hireRows.filter(r => r.joining_date).map(r => ({
     id: r.id, name: r.name, branch: r.branch_id ? r.branch_id[1] : "-", date: String(r.joining_date),
   })).sort((a, b) => a.date.localeCompare(b.date));
-  const leavers = leaveRows.filter(r => r.resign_date).map(r => ({
-    id: r.id, name: r.name, branch: r.branch_id ? r.branch_id[1] : "-", date: String(r.resign_date),
-    type: (terminated.has(r.id) ? "Termination" : "Resignation") as "Termination" | "Resignation",
-  })).sort((a, b) => a.date.localeCompare(b.date));
+
+  const seenLeaver = new Set<number>();
+  const leavers = resRows
+    .filter(r => r.employee_id && r.expected_revealing_date)
+    .filter(r => !cohortBranchIds || (!!r.branch_id && cohortBranchIds.has((r.branch_id as [number, string])[0])))
+    .filter(r => { const eid = (r.employee_id as [number, string])[0]; if (seenLeaver.has(eid)) return false; seenLeaver.add(eid); return true; })
+    .map(r => ({
+      id: (r.employee_id as [number, string])[0],
+      name: (r.employee_id as [number, string])[1],
+      branch: r.branch_id ? r.branch_id[1] : "-",
+      date: String(r.expected_revealing_date),
+      type: (r.resignation_type === "termination" ? "Termination" : "Resignation") as "Termination" | "Resignation",
+    })).sort((a, b) => a.date.localeCompare(b.date));
 
   const terminationsCount = leavers.filter(l => l.type === "Termination").length;
   return {
