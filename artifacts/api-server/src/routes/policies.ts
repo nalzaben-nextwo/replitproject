@@ -1156,6 +1156,55 @@ Required JSON shape (omit any key that has no relevant content):
 }
 
 // ─── POST /policies/import — extract + parse uploaded file ────────────────────
+// --- DOCX AI fallback helpers ------------------------------------------------
+// Convert sectioned HTML to structured plain text (headings, bullets and table
+// rows preserved) so the AI parser can route sections/tables correctly.
+function htmlToAiText(html: string): string {
+  return htmlDecode(
+    html
+      .replace(/<h([1-6])[^>]*>/gi, "\n\n## ")
+      .replace(/<li[^>]*>/gi, "\n- ")
+      .replace(/<\/t[dh]>\s*<t[dh][^>]*>/gi, " | ")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+  ).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// Total characters of substantive content captured by a parse. Used to detect a
+// lossy deterministic parse and decide whether to fall back to the AI parser.
+function capturedTextLength(p: ParsedPolicy): number {
+  let n = (p.purpose ?? "").length + (p.scope ?? "").length + (p.policy_statement ?? "").length
+        + (p.roles_responsibilities ?? "").length + (p.compliance_exceptions ?? "").length;
+  for (const d of p.definitions ?? []) n += (d.term?.length ?? 0) + (d.definition?.length ?? 0);
+  for (const s of p.procedures ?? []) n += (s.step?.length ?? 0) + (s.description?.length ?? 0);
+  for (const r of p.references ?? []) n += (r.title?.length ?? 0);
+  for (const h of p.revision_history ?? []) n += (h.changes?.length ?? 0);
+  return n;
+}
+
+// Prefer the AI's richer content fields; keep whichever metadata each parser found.
+function mergeParsed(base: ParsedPolicy, ai: ParsedPolicy): ParsedPolicy {
+  const has = (v: unknown) =>
+    v !== undefined && v !== null &&
+    !(Array.isArray(v) && v.length === 0) &&
+    !(typeof v === "string" && v.trim() === "");
+  const aiFirst   = <K extends keyof ParsedPolicy>(k: K): ParsedPolicy[K] => (has(ai[k]) ? ai[k] : base[k]);
+  const baseFirst = <K extends keyof ParsedPolicy>(k: K): ParsedPolicy[K] => (has(base[k]) ? base[k] : ai[k]);
+  return {
+    title: base.title || ai.title,
+    doc_id: baseFirst("doc_id"), version: baseFirst("version"),
+    effective_date: baseFirst("effective_date"), review_date: baseFirst("review_date"),
+    owner: baseFirst("owner"),
+    purpose: aiFirst("purpose"), scope: aiFirst("scope"), definitions: aiFirst("definitions"),
+    policy_statement: aiFirst("policy_statement"), procedures: aiFirst("procedures"),
+    roles_responsibilities: aiFirst("roles_responsibilities"),
+    compliance_exceptions: aiFirst("compliance_exceptions"),
+    references: aiFirst("references"), revision_history: aiFirst("revision_history"),
+    tags: aiFirst("tags"),
+  };
+}
+
 router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN"), upload.single("file"), async (req, res) => {
   try {
     const file = req.file;
@@ -1178,6 +1227,21 @@ router.post("/policies/import", requireAuth, requireRole("MANAGER", "SUPER_ADMIN
       if (html.length > 2_000_000) return void res.status(422).json({ message: "File content is too large to process." });
 
       const parsed = parseDocxHtml(html, file.originalname);
+
+      // Coverage check: if the deterministic parser captured less than half of the
+      // document (e.g. multi-section leave/HR policies where tables and many H2
+      // sections confuse it), fall back to the AI parser and merge the results so
+      // metadata (doc ref, version, dates) from the deterministic pass is kept.
+      const sourceLen   = stripHtml(html).replace(/\s+/g, " ").trim().length;
+      const capturedLen = capturedTextLength(parsed);
+      if (sourceLen > 600 && capturedLen < sourceLen * 0.5) {
+        try {
+          const aiParsed = await parseWithAI(htmlToAiText(html), file.originalname);
+          if (capturedTextLength(aiParsed) > capturedLen) {
+            return void res.json({ filename: file.originalname, parsed: mergeParsed(parsed, aiParsed) });
+          }
+        } catch (e) { console.error("docx AI fallback failed:", e); }
+      }
       return void res.json({ filename: file.originalname, parsed });
     }
 
